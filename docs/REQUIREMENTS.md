@@ -856,3 +856,9 @@ residency even when generation finishes the whole course before riding.
 | ID | Requirement |
 |---|---|
 | R303 | Refines R186 (2026-11-28, #698): a friend whose ORQWA **stops for a while**, for less than the connection's 30 s timeout (the process frozen, the computer briefly asleep or overloaded), **rides on over the same connection**, as after the same time without network: the organizer keeps them in the group and nobody is told. Everything the organizer sent meanwhile arrives at once when ORQWA runs again and is taken in, not mistaken for a flood. A fallback whose computer stalls, alone or with friends, stays with the organizer it can reach again and takes nobody over (#696, R187, R251). A longer stop is a lost connection, reconnected as R186 says. |
+
+## Trainer compatibility
+
+| ID | Requirement |
+|---|---|
+| R302 | Extends R5 and R6 (2026-11-28): the **Cycplus R200** smart trainer connects through the existing **FTMS** driver, with power, cadence and speed readings, slope simulation, ERG target power, fixed resistance and reconnection. Discovery recognizes it by its advertised name `R200 <serial>` where a platform leaves service UUIDs out of the advertisement. Its protocol handling is tested with a recorded R200 notification and control response; hardware validation is pending. The optional BC2 shifter's proprietary native gear notifications are not used yet. [Trainer support](trainers.md) records the model and its status. |
