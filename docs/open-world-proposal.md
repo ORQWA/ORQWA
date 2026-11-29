@@ -103,7 +103,7 @@ settings a road-bounded free ride needs.</sub>
 **Entry points.**
 
 | Where | What it does |
-|---|---|
+| --- | --- |
 | Course page | **Ride** follows the course. **Free ride** rides its road, changing lane, with no finish. |
 | Ride anywhere | A map, a place or road search, a pin that snaps to the nearest ridable road, **Ride here** and **Surprise me**. |
 | Session panel | The current world session: solo, private group or online, the invite code and who is present. |
@@ -122,7 +122,7 @@ settings a road-bounded free ride needs.</sub>
 rider is doing:
 
 | Page | Settings |
-|---|---|
+| --- | --- |
 | **Riding → Steering** | Mode (auto-follow, manual, phone); sensitivity; dead zone; recentre; invert; gamepad; whether the plain arrows steer or move the camera |
 | **Riding → Surfaces & sound** | Surface audio volume and layers (tyre, gravel, cobbles, dirt); live weather opt-in; time of day |
 | **World → Downloads** | Prepared areas and their size; storage limit; prefetch ahead; delete an area; allow downloads over mobile data |

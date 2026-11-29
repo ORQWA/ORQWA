@@ -1775,7 +1775,7 @@ msgstr ""
 msgid "Free"
 msgstr ""
 
-#: app/ui/workout_editor.gd app/ui/workout_panel.gd
+#: app/scenes/course_detail.gd app/ui/workout_editor.gd app/ui/workout_panel.gd
 msgid "Free ride"
 msgstr ""
 
@@ -3181,6 +3181,10 @@ msgstr ""
 
 #: app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd
 msgid "Ride summary"
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Ride the course's road free of its line, with no finish"
 msgstr ""
 
 #: app/scenes/course_edit_dialog.gd

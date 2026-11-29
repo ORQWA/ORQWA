@@ -1498,6 +1498,9 @@ msgstr "Fahrteinstellungen"
 msgid "Ride summary"
 msgstr "Zusammenfassung der Aktivität"
 
+msgid "Ride the course's road free of its line, with no finish"
+msgstr "Die Strasse des Kurses frei von seiner Linie fahren, ohne Ziel"
+
 msgid "Ride this course along a video of it"
 msgstr "Diese Route mit einem Video davon fahren"
 
