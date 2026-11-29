@@ -100,7 +100,7 @@ func _check(ok: bool, what: String) -> void:
 
 
 func _write_route(path: String) -> void:
-	# 800 m gaining 100 m: a 12.5 % climb, sent as 6.25 % at the default 50 % difficulty.
+	# 800 m gaining 100 m: a 12.5 % climb, sent as about 6.25 % at 50 % difficulty.
 	var xml: String = "<gpx><trk><name>R200 climb</name><trkseg>"
 	for i: int in range(41):
 		var lat: float = 46.0 + i * 20.0 / 111195.0
