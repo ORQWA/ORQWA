@@ -2763,6 +2763,29 @@ impl OrqwaApp {
         self.start_course_ride(difficulty, flat_descents, &ghost, false)
     }
 
+    /// Starts riding the loaded course's road free of its line (R308, ADR 0047): the rider
+    /// moves along the carriageway, changes lane and turns round at its end, and the ground
+    /// under the wheels sets the gradient and the rolling resistance. There is no finish and
+    /// the rider never leaves the road. Emits `failed` and returns false if it cannot start.
+    #[func]
+    fn start_free_ride(&mut self, difficulty: f64, flat_descents: bool) -> bool {
+        let descent = if flat_descents {
+            DescentMode::Flat
+        } else {
+            DescentMode::Coast
+        };
+        self.command(|app| app.start_free_ride(Percent(difficulty), descent))
+    }
+
+    /// Turns a free ride's handlebar: −1 fully left, 0 straight, 1 fully right. It changes
+    /// lane within the carriageway. Ignored on a course.
+    #[func]
+    fn steer(&mut self, steering: f64) {
+        if let Some(app) = self.app.as_mut() {
+            app.steer(steering);
+        }
+    }
+
     /// Continues the loaded course with today's metrics starting at zero, including video.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // Godot dictionaries arrive by value
@@ -3482,6 +3505,7 @@ impl OrqwaApp {
     /// while `distance_m`, HUD measurements and recording remain live. `assistance` contains
     /// normalized applied `drafting` (0..1) and `together` (-1 braking..1 support) strengths.
     #[func]
+    #[allow(clippy::too_many_lines)] // the ride state reads as one table
     fn ride_state(&self) -> VarDictionary {
         let Some(app) = self.app.as_ref() else {
             return VarDictionary::new();
@@ -3527,6 +3551,32 @@ impl OrqwaApp {
             }),
             "workout" => &state.workout.as_ref().map_or_else(Variant::nil, workout_state),
         };
+        // A free ride is on the route's road, not at a distance presented as the course.
+        if let Some(free) = state.free {
+            let curvature = app
+                .route()
+                .map_or(0.0, |route| route.position(free.along).curvature);
+            dict.extend_dictionary(
+                &vdict! {
+                    "free" => true,
+                    "along_m" => free.along.0,
+                    "lateral_m" => free.lateral,
+                    "x" => free.east,
+                    "y" => free.north,
+                    "rider_x" => free.east,
+                    "rider_y" => free.north,
+                    "elevation_m" => free.elevation.0,
+                    "heading" => free.heading,
+                    "grade" => free.grade.0,
+                    "curvature" => curvature,
+                    "surface" => free.surface.name(),
+                    "ghost" => &Variant::nil(),
+                    "climb" => &Variant::nil(),
+                },
+                true,
+            );
+            return dict;
+        }
         // A ride without a route (a workout on its own) has no place: the loaded route, if
         // any, is not the one ridden.
         let (Some(_), Some(route)) = (state.position, app.route()) else {

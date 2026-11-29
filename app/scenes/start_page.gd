@@ -305,11 +305,13 @@ func _start_ride() -> void:
 	_pending_ride = []
 	var difficulty: float = options["difficulty"]
 	var flat_descents: bool = options["flat_descents"]
-	var started: bool = (
-		_orqwa.continue_ride(difficulty, flat_descents, ghost)
-		if options.get("continue_course", false)
-		else _orqwa.start_ride(difficulty, flat_descents, ghost)
-	)
+	var started: bool = false
+	if options.get("free", false):
+		started = _orqwa.start_free_ride(difficulty, flat_descents)
+	elif options.get("continue_course", false):
+		started = _orqwa.continue_ride(difficulty, flat_descents, ghost)
+	else:
+		started = _orqwa.start_ride(difficulty, flat_descents, ghost)
 	if started:
 		ride_started.emit(options)
 

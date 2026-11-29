@@ -38,6 +38,9 @@ var _records: Label = Label.new()
 var _options: RideOptions = RideOptions.new()
 var _ghost: GhostPicker = GhostPicker.new()
 var _ride_button: Button = Button.new()
+## Ride the course's road free of its line (R308): no finish, change lane within the road.
+var _free_button: Button = Button.new()
+var _free_ride: bool = false
 var _continuation: VBoxContainer = VBoxContainer.new()
 var _progress_label: Label = Label.new()
 var _progress_bar: ProgressBar = ProgressBar.new()
@@ -107,6 +110,7 @@ func open(course: Dictionary) -> void:
 	_ride_button.show()
 	_log.clear()
 	_ride_button.disabled = true
+	_free_button.disabled = true
 	_loading_route = true
 	_spinner.show()
 	_status.text = tr("Loading the course") + " …"
@@ -155,6 +159,7 @@ func rides_along_video() -> bool:
 func show_scene_progress(done: int, total: int) -> void:
 	_preparing_scene = true
 	_ride_button.disabled = true
+	_free_button.disabled = true
 	_set_continuation_disabled(true)
 	_loading_bar.value = float(done) / float(maxi(total, 1))
 	_loading_bar.show()
@@ -170,6 +175,7 @@ func finish_preparation() -> void:
 		_log.finish()
 	_status.text = ""
 	_ride_button.disabled = _loading_route or _regenerating
+	_free_button.disabled = _ride_button.disabled
 	_set_continuation_disabled(_ride_button.disabled)
 
 
@@ -193,6 +199,7 @@ func _regenerate_world() -> void:
 
 func _show_building() -> void:
 	_ride_button.disabled = true
+	_free_button.disabled = true
 	_set_continuation_disabled(true)
 	_loading_bar.value = 0.0
 	_loading_bar.show()
@@ -306,7 +313,20 @@ func _init() -> void:
 	var right_scroll: ScrollContainer = UiTheme.scrolling(right)
 	right_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel_content.add_child(right_scroll)
-	panel_content.add_child(_ride_button)
+	# Ride follows the course; Free ride follows its road, changing lane, with no finish.
+	var ride_row: HBoxContainer = HBoxContainer.new()
+	ride_row.add_theme_constant_override("separation", 10)
+	_ride_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_free_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_free_button.text = tr("Free ride")
+	_free_button.tooltip_text = tr("Ride the course's road free of its line, with no finish")
+	_free_button.custom_minimum_size = Vector2(0, 56)
+	_free_button.add_theme_font_size_override("font_size", 22)
+	_free_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_free_button.pressed.connect(_on_free_pressed)
+	ride_row.add_child(_ride_button)
+	ride_row.add_child(_free_button)
+	panel_content.add_child(ride_row)
 	_continuation.add_theme_constant_override("separation", 12)
 	_progress_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_continuation.add_child(_progress_label)
@@ -464,6 +484,7 @@ func _show_route() -> void:
 	_loading_route = false
 	_spinner.hide()
 	_ride_button.disabled = _regenerating
+	_free_button.disabled = _regenerating
 	_regenerate.visible = not _regenerating and _orqwa.kept_world_outdated(_path)
 	_show_option_groups()
 	_show_figures()
@@ -579,7 +600,15 @@ func _show_option_groups() -> void:
 
 
 func _on_ride_pressed() -> void:
+	_free_ride = false
 	_choose_ride(false)
+
+
+## Free ride: the course's world without its line. It always rides the 3D scene, never a video.
+func _on_free_pressed() -> void:
+	_free_ride = true
+	_continuing = false
+	_ride(false)
 
 
 func _choose_ride(continuing: bool) -> void:
@@ -603,6 +632,8 @@ func _ride(along_video: bool) -> void:
 	_along_video = along_video
 	var options: Dictionary = _options.options()
 	options["continue_course"] = _continuing
+	options["free"] = _free_ride
+	_free_ride = false
 	ride_requested.emit(options, _ghost.choice())
 
 
@@ -614,6 +645,7 @@ func _show_continuation() -> void:
 func _show_continuation_point(point: Dictionary) -> void:
 	_continuation.visible = not point.is_empty()
 	_ride_button.visible = point.is_empty()
+	_free_button.visible = point.is_empty()
 	_set_continuation_disabled(_building or _regenerating or _preparing_scene)
 	if point.is_empty():
 		_profile.set_rider_distance(0.0)

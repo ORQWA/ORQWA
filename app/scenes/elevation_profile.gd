@@ -68,6 +68,8 @@ var jumpable: bool = false:
 ## `(distance m, elevation m)` points.
 var _profile: PackedVector2Array = PackedVector2Array()
 var _rider_distance: float = 0.0
+## Whether the rider is on the course; a free ride is off its line (R308).
+var _rider_shown: bool = true
 var _ghost_distance: float = -1.0
 var _peers: Array[Dictionary] = []
 ## `[start m, end m, colour]` per climb.
@@ -119,6 +121,12 @@ func set_ghost_distance(distance_m: float) -> void:
 
 func set_rider_distance(distance_m: float) -> void:
 	_rider_distance = distance_m
+	queue_redraw()
+
+
+## Shows or hides the rider's place, for a ride off the course's line (R308).
+func set_rider_visible(shown: bool) -> void:
+	_rider_shown = shown
 	queue_redraw()
 
 
@@ -179,10 +187,11 @@ func _draw() -> void:
 	if _ghost_distance >= 0.0:
 		var ghost: Vector2 = _to_screen(Vector2(_ghost_distance, _elevation_at(_ghost_distance)))
 		draw_circle(ghost, 4.0, UiTheme.GHOST_COLOR)
-	var rider: Vector2 = _to_screen(Vector2(_rider_distance, _elevation_at(_rider_distance)))
-	draw_line(Vector2(rider.x, 0), Vector2(rider.x, bottom), Color(UiTheme.ACCENT, 0.9), 1.5)
-	draw_circle(rider, 5.0, Color.WHITE)
-	draw_circle(rider, 3.0, UiTheme.ACCENT)
+	if _rider_shown:
+		var rider: Vector2 = _to_screen(Vector2(_rider_distance, _elevation_at(_rider_distance)))
+		draw_line(Vector2(rider.x, 0), Vector2(rider.x, bottom), Color(UiTheme.ACCENT, 0.9), 1.5)
+		draw_circle(rider, 5.0, Color.WHITE)
+		draw_circle(rider, 3.0, UiTheme.ACCENT)
 
 
 ## The area colour for a gradient in percent (R241): yellow on the flat, through green to dark

@@ -508,6 +508,7 @@ mod tests {
             },
             workout: None,
             gear: None,
+            free: None,
         };
         let value = |state: &RideState, id: &str| {
             values(
@@ -563,6 +564,7 @@ mod tests {
             },
             workout: None,
             gear: None,
+            free: None,
         }
     }
 

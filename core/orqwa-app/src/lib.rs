@@ -53,9 +53,10 @@ use orqwa_domain::battery::Battery;
 use orqwa_domain::files::UsedFiles;
 use orqwa_domain::profile::{Drivetrain, Profile};
 use orqwa_domain::recording::{RideSummary, Sample};
+use orqwa_domain::riding::GroundSurface;
 use orqwa_domain::shifting::{ButtonMap, Control, Navigation, Shift, ShiftInput};
 use orqwa_domain::telemetry::{CadenceSource, Telemetry, TrainerControl};
-use orqwa_domain::units::{Meters, MetersPerSecond, Percent, Watts};
+use orqwa_domain::units::{GradePercent, Meters, MetersPerSecond, Percent, Watts};
 use orqwa_physics::{DescentMode, RiderSetup, VirtualGears};
 use orqwa_routes::{Climb, ElevationProfile, ElevationSource, LocalProjection, Route};
 use orqwa_session::analysis::{
@@ -75,7 +76,7 @@ use orqwa_storage::rides::{self, ClimbTime, RideRecord};
 use orqwa_terrain::{Terrain, TileSource};
 pub use orqwa_video::Frame;
 use orqwa_video::Video;
-use orqwa_world::World;
+use orqwa_world::{TerrainChunk, World};
 use tracing::warn;
 pub use video::SyncMark;
 
@@ -858,6 +859,9 @@ pub struct App {
     /// themselves: that much around the group's start is built before a rider is ready.
     group_radius: Meters,
     road_widths: orqwa_world::RoadWidths,
+    /// The chunk read last for a free ride's ground, kept so a moving rider does not read it
+    /// again every frame.
+    ground_chunk: Option<(usize, TerrainChunk)>,
     driving_left: Vec<Option<bool>>,
     /// The world file of the loaded route, if it is a world's (R282).
     authored: Option<Arc<authored::Authored>>,
@@ -981,6 +985,7 @@ impl App {
             world: None,
             chunks: None,
             road_widths: orqwa_world::RoadWidths::default(),
+            ground_chunk: None,
             driving_left: Vec::new(),
             authored: None,
             worlds: authored::Library::default(),
@@ -2403,6 +2408,7 @@ impl App {
             self.drop_world(chunks);
         }
         self.road_widths = orqwa_world::RoadWidths::default();
+        self.ground_chunk = None;
         self.driving_left.clear();
         self.authored = None;
         self.route = None;
@@ -2451,6 +2457,7 @@ impl App {
         self.added_structures.clear();
         self.world = Some(world);
         self.chunks = Some(chunks);
+        self.ground_chunk = None;
     }
 
     /// The world being ridden is complete, its parts built whole `rest`: it gets every
@@ -3529,6 +3536,109 @@ impl App {
         Ok(())
     }
 
+    /// Starts riding the loaded course's road free of its line (R308, ADR 0047): the rider
+    /// moves along the carriageway, changes lane and turns round at its end, and the ground
+    /// under the wheels sets the gradient and the rolling resistance. There is no finish and
+    /// the rider never leaves the road.
+    ///
+    /// # Errors
+    /// [`AppError::NoRoute`] or [`AppError::NoTrainer`] if either is missing, or
+    /// [`AppError::CourseNotReady`] if the world is not ready.
+    pub fn start_free_ride(
+        &mut self,
+        difficulty: Percent,
+        descent: DescentMode,
+    ) -> Result<(), AppError> {
+        self.check_group_start()?;
+        let route = self.route.clone().ok_or(AppError::NoRoute)?;
+        if self.trainer.is_none() {
+            return Err(AppError::NoTrainer);
+        }
+        if !self.prepare_ride() || (self.builds.failed && self.view == View::World) {
+            return Err(AppError::CourseNotReady);
+        }
+        self.view = View::World;
+        let ride = Ride::free(route, self.ride_config(difficulty, descent));
+        self.begin(ride, None, RouteRecords::default(), None, (None, None));
+        Ok(())
+    }
+
+    /// Turns a free ride's handlebar: −1 fully left, 0 straight, 1 fully right. It changes
+    /// lane within the carriageway. Ignored on a course.
+    pub fn steer(&mut self, steering: f64) {
+        if let Some(active) = &mut self.ride {
+            active.ride.steer(steering);
+        }
+    }
+
+    /// The road under a free ride: half its drawn width, how far its middle lies right of the
+    /// route's line, the ground there and the road's gradient. `None` where the route or the
+    /// world is not ready.
+    fn free_road(
+        &mut self,
+        free: &orqwa_session::FreeState,
+    ) -> Option<(Meters, f64, Meters, GradePercent, GroundSurface)> {
+        // The road's own elevation a few metres either side, so the gradient is the slope
+        // under the wheels rather than the step from one mesh vertex to the next.
+        const STEP: f64 = 5.0;
+        let (half_width, offset, grade) = {
+            let route = self.route.as_ref()?;
+            let position = route.position(free.along);
+            let (center_east, center_north) =
+                LocalProjection::for_route(route).project(position.lat, position.lon);
+            let (middle_east, middle_north) =
+                self.road_widths
+                    .middle(center_east, center_north, position.elevation);
+            let offset = (middle_east - center_east) * position.heading.cos()
+                - (middle_north - center_north) * position.heading.sin();
+            let half_width = Meters(
+                self.road_widths
+                    .at(middle_east, middle_north, position.elevation)
+                    .0
+                    / 2.0,
+            );
+            let length = route.length().0;
+            let ahead_at = Meters((free.along.0 + STEP).min(length));
+            let behind_at = Meters((free.along.0 - STEP).max(0.0));
+            let ahead = route.position(ahead_at);
+            let behind = route.position(behind_at);
+            let span = ahead_at.0 - behind_at.0;
+            let grade = if span > 1e-6 {
+                GradePercent((ahead.elevation.0 - behind.elevation.0) / span * 100.0)
+            } else {
+                position.grade
+            };
+            (half_width, offset, grade)
+        };
+        let (elevation, surface) = self.ground_point(free.east, free.north, free.elevation)?;
+        Some((half_width, offset, elevation, grade, surface))
+    }
+
+    /// The height and cover of the drawn world at a point: the road ridden first, then the
+    /// chunk's streets, tracks and terrain.
+    fn ground_point(
+        &mut self,
+        east: f64,
+        north: f64,
+        elevation: Meters,
+    ) -> Option<(Meters, GroundSurface)> {
+        if let Some(height) = self.road_widths.on_road(east, north, elevation) {
+            return Some((height, GroundSurface::Asphalt));
+        }
+        let chunks = self.chunks.as_ref()?;
+        let half = orqwa_world::CHUNK_SIZE / 2.0;
+        let index = chunks.centres().iter().position(|center| {
+            (east - f64::from(center[0])).abs() <= half
+                && (-north - f64::from(center[2])).abs() <= half
+        })?;
+        if self.ground_chunk.as_ref().map(|(held, _)| *held) != Some(index) {
+            let chunk = chunks.get(index)?.into_owned();
+            self.ground_chunk = Some((index, chunk));
+        }
+        let ground = self.ground_chunk.as_ref()?.1.ground_at(east, north)?;
+        Some((ground.elevation, ground.surface))
+    }
+
     /// Starts `workout` as the active rider (R56, R58): on the loaded course in its 3D world
     /// if `on_course` (the gradient then sets only the speed), otherwise on its own on a flat
     /// road, going into the history as `name`. The clock starts once the trainer is connected.
@@ -4500,12 +4610,26 @@ impl App {
     }
 
     /// Processes everything that happened since the last call and advances the ride by `dt`.
+    #[allow(clippy::too_many_lines)] // one frame: poll, feed the road, step, report
     pub fn update(&mut self, dt: Duration) -> Vec<AppEvent> {
         let mut events = Vec::new();
         self.poll_events(&mut events);
         self.check_entering(&mut events);
         self.report_growth(&mut events);
         self.pace_build();
+        // A free ride moves along the road, so the road and the ground under it are read
+        // before each step.
+        if let Some(free) = self
+            .ride
+            .as_ref()
+            .and_then(|active| active.ride.free_state())
+            && let Some((half_width, offset, elevation, grade, surface)) = self.free_road(&free)
+            && let Some(active) = &mut self.ride
+        {
+            active
+                .ride
+                .set_road(half_width, offset, elevation, grade, surface);
+        }
 
         if let Some(active) = &mut self.ride
             && active.started.is_some()
