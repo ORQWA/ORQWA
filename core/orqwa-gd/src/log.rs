@@ -24,7 +24,7 @@ fn level() -> Level {
     })
 }
 
-/// Writes events at info level and above (debug on Android) as
+/// Writes events at info level and above, debug too on Android or with `ORQWA_LOG=debug`, as
 /// `ORQWA WARN target: message key=value`.
 pub struct StderrLog;
 
