@@ -469,6 +469,7 @@ impl Driver {
                             self.tacx_controls.replace(commands);
                         } else {
                             for command in commands {
+                                debug!(device = %self.device.name, bytes = ?command, "control write");
                                 peripheral.write(control_point, &command, WriteType::WithResponse).await?;
                             }
                         }
@@ -765,6 +766,7 @@ impl Driver {
             .await?;
         if let Some(control) = &self.last_control {
             let command = ftms::encode_control(control, self.resistance_range);
+            debug!(device = %self.device.name, bytes = ?command, "restored control");
             peripheral
                 .write(&control_point, &command, WriteType::WithResponse)
                 .await?;
