@@ -57,8 +57,38 @@ graph:
 - Leaving the network is not possible. A short driveway or a missing link is handled by the
   graph, not by cutting across the ground.
 
-This rule shapes every stage below; Stage 1 replaces the route's single road with the area's road
-graph.
+This rule shapes every stage below; Stage 1c replaces the route's single road with the area's
+road graph.
+
+## Implementation invariants
+
+These must hold before an area is rideable. Each is a test, not a convention.
+
+1. **One fitted line, two products.** A road's graph and its drawn carriageway come from the same
+   fitted centreline. The graph adds topology and edge IDs; the mesh adds surface, width and
+   height. A test walks every graph sample and requires `RoadWidths::on_road` to find the drawn
+   road at that height. Generated separately, the two drift at junctions, bridges and village
+   pinch points, and the rider floats or clips.
+2. **Stable edge identity.** An edge is named by the map way it comes from and its segment range,
+   never by array order. Rebuilding the same area keeps every edge ID, so saved rides, ghosts,
+   group peers and area hashes agree. The area key carries the graph version.
+3. **Direction and lane are part of the position.** An edge knows its direction, one-way status,
+   traffic side and lane count. A free position is `(edge, distance, lane, direction)`, and the
+   lane is relative to the direction of travel. Turning round mirrors the lane instead of leaving
+   the rider on the oncoming side.
+4. **One frame per session.** A ride chooses one projection origin for the whole session. An
+   area's chunks are placed in that frame; a boundary is a chunk boundary, not a new origin. If
+   an area must carry its own origin, the streamer rebases every loaded chunk, the rider, ghosts
+   and peers in one step, and the transition is tested.
+5. **Height comes from the drawn road.** A road's elevation and grade are read from its drawn
+   surface — terrain, bridge deck or tunnel — not from a route profile. The trainer's grade and
+   the rolling resistance use that height.
+6. **The build is deterministic.** Every chunk is a pure function of the area key, the map tiles,
+   the elevation samples and the generator version. Parallelism may change the order chunks
+   finish, never their bytes. A rebuild test hashes every chunk.
+7. **The live state has a migration.** Moving from `(along, lateral)` to `(edge, distance, lane)`
+   changes `ride_state`, the HUD, saved positions, ghosts and group state. The old fields stay
+   for one release or are translated at the boundary; a saved free ride reopens on the same edge.
 
 ## How the rider chooses a direction
 
@@ -204,8 +234,10 @@ acceptance items. That is a maintainer decision, not a technical dependency.
 
 | Stage | Outcome | Size (rough) |
 | --- | --- | --- |
-| 0. Free ride on the corridor's road | Road-following with auto-follow and manual steering, surface resistance and trainer grade proven in the current world | 4 PRs done; steer intent next |
-| 1. Area builder | A rideable world around any point, with all roads in the area | 6–10 PRs |
+| 0. Free ride on the corridor's road | Road-following with auto-follow and manual steering, surface resistance and trainer grade proven in the current world | done |
+| 1a. Area world | A world around any point, built without a route | 3–5 PRs |
+| 1b. Road graph | Every ridable road as a connected graph with stable IDs | 4–6 PRs |
+| 1c. Rider on the graph | A free ride across the area, junctions and wander | 3–5 PRs |
 | 2. Ring streaming | Seamless movement across area boundaries with bounded memory | 4–6 PRs |
 | 3. Ride anywhere | Choose a place, ride without a route, save the ride | 3–4 PRs |
 | 4. Surface, sound, weather | The place is felt: resistance, tyre sound, live conditions | 4–6 PRs |
@@ -227,13 +259,13 @@ changes the world pipeline.
 - A `GroundSurface` value in `orqwa-domain` and a rolling-resistance factor per surface. Stage 4
   takes the classification from map tags; Stage 0 only needs the value and the factor.
 - The route's road becomes a small road graph: distance along it, lane offset, and the ability
-  to turn round. Side roads join it in Stage 1.
-- `Ride::free` keeps a road position, not a free 2D position. One steering value drives lane and
-  direction, so auto-follow, the keyboard and the phone sensor can share the same code.
-- Auto-follow keeps the bike on the route's road and turns round at its end; manual steering
-  changes the lane and can turn round.
-- `RoadWidths::on_road` and the road mesh supply the surface and grade; the rider cannot leave
-  the carriageway.
+  to turn round. Side roads join it in Stage 1b.
+- `Ride::free` keeps a road position, not a free 2D position. One steering value changes the
+  lane, so auto-follow, the keyboard and the phone sensor can share the same code.
+- Auto-follow keeps the bike on the route's road and holds the middle of the lane; manual
+  steering changes the lane. Both turn round at either end.
+- `RoadWidths::on_road` and the road mesh supply the surface and the ground under the wheels;
+  the route's elevation supplies the grade. The rider cannot leave the carriageway.
 - No finish, no route distance, no records tied to a route line; the ride saves with a GPS
   track.
 
@@ -247,42 +279,84 @@ changes the world pipeline.
 - The trainer's resistance follows the road's grade.
 - The ride can be saved and reopened.
 
-**Status.** The road-bounded prototype is on `feat/open-world`. The rider moves along the route's
+**Status.** Stage 0 is done on `feat/open-world`. The rider moves along the route's
 carriageway, changes lane within it, turns round at either end, and the ground under the wheels
 sets the grade and the rolling resistance. Auto-follow holds the lane and hands it back after a
-turn by hand, and the ride screen names the mode and the surface. The shared steer intent above
-is next; Stage 1 then replaces the single road with the area's road graph.
+turn by hand, and the ride screen names the mode and the surface. A free ride saves as a track
+with no route records. The phone handlebar stays optional; Stage 1a starts the area world.
 
-## Stage 1 — Area builder
+## Stage 1 — Area world, road graph, rider
 
-**Purpose.** Make `orqwa-world` able to build a world from an area, not only from a route.
+Stage 1 is three deliverables, each reviewable on its own. The first two can land without
+changing the ride.
+
+### Stage 1a — Area world
+
+**Purpose.** Build the existing world from an area, with no route and no rider.
 
 **Scope.**
 
 - An `AreaKey` (projection origin, size, source zoom, generator version) and an area manifest.
-- A **routable road graph** for every road in the area, built from `MapData::roads`, with
-  junctions, bridges, tunnels, surfaces, widths, traffic side and connectivity. The existing
-  route road becomes one path through that graph.
-- The rider's free position is on the graph: an edge, a distance and a lane offset. Auto-follow
-  keeps the current road and picks a branch at junctions; manual steering overrides it. There is
-  no off-road movement.
-- The seeded **wander** from the steering section, so a group can ride the same generated loop.
-- Reuse the current chunk pipeline: terrain, land cover, buildings, urban surfaces, water,
-  vegetation, props, barriers, earthworks.
-- A deterministic build: the same inputs and generator version produce the same world. This is
-  what makes caching, verification and sharing possible later.
-- Area chunks written to the existing world store, indexed by area key.
+- `orqwa_world::generate_area` beside `generate`: the same chunk pipeline — terrain, land cover,
+  buildings, urban surfaces, water, vegetation, props, barriers, earthworks — driven by the
+  area's bounds and `Osm::area`, not a `Route`.
+- A fixed test path through the area for the builder and the render tools, so the area can be
+  inspected before a rider exists.
+- A deterministic build and chunk hashes (invariant 6).
+- Area chunks written to the existing world store, indexed by `AreaKey`.
 
 **Acceptance.**
 
 - Build a 2 × 2 km area around a point with no GPX file.
-- Ride across it on the generated roads; junctions connect; no holes at the edges.
-- The rider cannot leave the road graph; a branch is taken by auto-follow or by steering, not
-  by crossing the verge.
-- A wander ride leaves the start, crosses several junctions and returns without leaving the
-  graph or entering a dead end it cannot leave.
+- Terrain, roads, buildings and water match the same area built from a route through it.
 - The same area built twice produces the same chunk hashes.
-- A prepared area rides offline from its cached terrain and map tiles.
+- A prepared area renders offline from its cached terrain and map tiles.
+- Existing route worlds still build and ride unchanged.
+
+### Stage 1b — Routable road graph
+
+**Purpose.** Turn the area's mapped roads into a graph the rider can be placed on.
+
+**Scope.**
+
+- A graph of edges and nodes from `MapData::roads`, with junctions, bridges, tunnels, surfaces,
+  widths, one-way and traffic side, layers and connectivity.
+- One fitted centreline per edge, shared with the drawn road (invariant 1); each graph sample
+  carries its edge ID, distance, width and height.
+- Stable edge IDs from the map way and segment range (invariant 2).
+- Dead ends, turn restrictions, ferries and private ways are classified, not invented.
+- Validation: every edge connects, every sample is on the drawn carriageway, stacked roads are
+  separated by height, and a rebuild keeps every ID.
+
+**Acceptance.**
+
+- A 2 × 2 km area's graph connects every ridable road; only mapped islands stay separate.
+- Every graph sample passes `RoadWidths::on_road` at the sample's height.
+- A rebuild keeps every edge ID and every chunk hash.
+- The graph reports dead ends, ferries and private ways instead of routing through them.
+
+### Stage 1c — Rider on the graph
+
+**Purpose.** Move the free ride from one route road to the graph.
+
+**Scope.**
+
+- `FreeState` becomes `(edge, distance, lane, direction)` (invariant 3); the lane is relative to
+  travel, and turning round mirrors it.
+- Auto-follow holds the current edge and picks a branch at junctions; manual steering changes
+  lane and takes a branch; the seeded **wander** uses the graph's preferences.
+- The HUD, minimap, saved track, ghost and group state read the new position (invariant 7).
+- The route's own road is one path through the graph; existing route rides still work.
+
+**Acceptance.**
+
+- Ride across the area on the generated roads; junctions connect; no holes at the edges.
+- The rider cannot leave the graph; a branch is taken by auto-follow or by steering, not by
+  crossing the verge.
+- A wander ride leaves the start, crosses several junctions and returns without entering a dead
+  end it cannot leave.
+- A saved free ride reopens on the same edge.
+- A rider crossing a tile boundary keeps a continuous position (invariant 4).
 - Existing route worlds still build and ride unchanged.
 
 **Open questions.**
@@ -290,6 +364,7 @@ is next; Stage 1 then replaces the single road with the area's road graph.
 - How much detail at the edge: build a margin beyond the playable area so the horizon and
   prefetch have data.
 - How to handle borders, coastlines and very dense cities without a route to guide the build.
+- How are edge IDs versioned when OpenStreetMap splits a way differently in a later extract?
 
 ## Stage 2 — Ring streaming
 
@@ -303,6 +378,9 @@ is next; Stage 1 then replaces the single road with the area's road graph.
   the roads that leave the current one.
 - Seamless terrain and road stitching across tiles; shared elevation and map inputs; the road
   graph stays connected across the boundary.
+- One session frame (invariant 4): the projection origin is chosen once per ride and every
+  area's chunks are placed in it. Crossing a boundary changes chunks, not coordinates. If an
+  area must carry its own origin, rebase the loaded chunks, rider, ghosts and peers in one step.
 - The existing quality presets and memory checks apply; Android keeps its storage and memory
   guards.
 - A coarse horizon that fills gaps while detailed chunks arrive, as the current distant land
@@ -315,6 +393,8 @@ is next; Stage 1 then replaces the single road with the area's road graph.
 - Ride 20 km along roads through town and countryside without a visible loading pause.
 - Memory stays within the same budget as a long route today.
 - No cracks, doubled roads, missing buildings or broken junctions at tile boundaries.
+- A rider crossing a tile boundary keeps a continuous position, heading and speed; nothing
+  jumps when the frame or the area changes.
 - Turning round and riding back reuses cached chunks.
 
 ## Stage 3 — Ride anywhere
@@ -388,10 +468,11 @@ a set of riders. It has three modes:
   internet with the same codes. A joiner who lacks the area can receive a bounded, verified
   area bundle from the host over the local connection; otherwise each rider prepares the area
   from their own cache.
-- **Online with other people.** An opt-in area session that other ORQWA riders in the same area
-  can find, or join by invitation. Public listing is a separate choice from riding online;
-  friends-only and invite-only sessions stay private. A small rendezvous directory can come
-  later; it is not required for the first version.
+- **Online with other people.** The first version is **invite-only over the internet**: the same
+  codes and authenticated transport as a private group, with riders in different places. Public
+  discovery — listing an area session so nearby riders can find it — is a later, separate
+  decision; friends-only and invite-only sessions stay private. A small rendezvous directory can
+  come later; it is not required for the first version.
 
 **Scope.**
 
@@ -409,7 +490,8 @@ a set of riders. It has three modes:
 - Solo riding works with no network at all.
 - A private group rides together on a LAN with no internet, including when one rider needs the
   area bundle from the host.
-- An online session shows riders in the same area on the same roads; public listing is opt-in.
+- An online session shows invited riders in the same area on the same roads; public listing is
+  opt-in, separate and later.
 - A dropped rider reconnects or disappears without ending the local ride.
 - A rider with a different area, road graph or generator is refused with a clear message.
 - No remote message can change local physics, trainer control or the saved activity.
@@ -569,17 +651,17 @@ the same idea: a believable world, real physics, and the freedom to choose which
 
 ## Delivery and decision requested
 
-**Proposed order.** Finish Stage 0's auto-follow, then start Stage 1 as the next major world
-task. Stages 3 and 4 can follow in either order once an area can be ridden. Stage 5 depends on
-Stages 1 and 2. Stage 6 depends on the area manifest and a stable generator. Stage 7 is optional
-and last.
+**Proposed order.** Stage 0 is done. Start Stage 1a (the area world) as the next major world
+task, then 1b and 1c. Stages 3 and 4 can follow in either order once an area can be ridden.
+Stage 5 depends on Stages 1 and 2. Stage 6 depends on the area manifest and a stable generator.
+Stage 7 is optional and last.
 
 **Decisions requested from the maintainers.**
 
 1. Approve the direction: the world becomes the primary object; routes remain a supported way
    to ride.
-2. Approve an ADR for the open-world direction (proposed ADR 0048) and assign requirement IDs
-   when the scope is agreed.
+2. Approve an ADR for the open-world direction ([ADR 0048](adr/0048-open-world.md), proposed)
+   and assign requirement IDs when the scope is agreed.
 3. Choose the next step:
    - **A (recommended):** an area-builder spike behind `AreaKey`, with a small 2 × 2 km test
      area, a road graph and a test rider that cannot leave it. No UI changes.
@@ -589,10 +671,9 @@ and last.
 5. Confirm the priority against the current roadmap (authored worlds and the shop, group-ride
    polish, graphics work) so the work does not compete silently with committed items.
 
-**What the next PR would contain.** An ADR draft, an `AreaKey` type, a road graph built from
-synthetic roads, a single `Steer` intent driven by a stub auto-follow, a test that a free rider
-follows an edge and cannot leave it, and a short design note on how the road graph replaces the
-route road. No UI, no networking, no new dependency.
+**What the next PR would contain.** An `AreaKey` type, `orqwa_world::generate_area` beside
+`generate`, a fixed test path through a small 2 × 2 km area, and a chunk-hash test that builds
+the area twice. No rider, no road graph, no UI, no networking, no new dependency.
 
 ## Appendix — alternatives considered
 

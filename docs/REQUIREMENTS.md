@@ -844,3 +844,9 @@ residency even when generation finishes the whole course before riding.
 | ID | Requirement |
 |---|---|
 | R301 | Extends R86 and R276 (2026-11-27, #684): riders can assign **Camera round to the left**, **Camera round to the right**, **Camera nearer** and **Camera further away** to phone remote buttons. Each press works like the corresponding button on the ride's camera bar, including in first person and when the ride bar is folded. Camera controls act only while the ride shows a 3D world. Existing assignments are preserved. |
+
+## Free ride on a course's road
+
+| ID | Requirement |
+|---|---|
+| R308 | Extends R8 and R27 (2026-11-29, [ADR 0047](adr/0047-free-ride.md)): on a loaded course, a rider can start a **free ride** on its road without following its line. The rider moves along the carriageway, changes lane within its drawn width, and turns round at either end; auto-follow holds the lane by default, and a turn by hand takes it and hands it back after a few seconds. The ground under the wheels sets the trainer's gradient and the rolling resistance (asphalt 1.0, paved 1.3, gravel 2.5, grass 5.0). There is no finish, route distance, climb or ghost, and the rider never leaves the road. The ride saves as a FIT activity with its GPS track and sets no route records. The phone handlebar is optional and comes later. |

@@ -1321,6 +1321,22 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [ ] Stage 3: an editor; `.oqc` courses as a starting point
 - **Exit:** a rider imports a world file and rides each of its routes offline, as authored
 
+### Phase 15 — Open world, Stage 0: free ride (R308, [ADR 0047](adr/0047-free-ride.md))
+
+A ride without a route on the loaded course's road. The direction and the later stages are in
+the [open-world proposal](open-world-proposal.md); this phase is its Stage 0.
+
+- [x] `GroundSurface` in `orqwa-domain` and the rolling-resistance factor: asphalt 1.0, paved
+  1.3, gravel 2.5, grass 5.0
+- [x] The drawn ground and carriageway under a point (`RoadWidths`, `TerrainChunk::ground_at`)
+- [x] `Ride::free`: distance along the road, lane within the carriageway, turn-round at the
+  ends; the trainer and the rolling resistance follow the ground
+- [x] Auto-follow holds the lane and hands it back after a turn by hand; the keyboard steers;
+  the ride screen names the mode and the surface
+- [x] A free ride records its place and saves as a FIT track with no route records
+- [x] Session and app tests, and the ride smoke test
+- [ ] Stage 1: area world, road graph and the rider on the graph (proposal Stages 1a–1c)
+
 ### The name ORQWA (R102, [ADR 0026](adr/0026-the-name-orqwa.md))
 The project is named ORQWA (orca, torque and watt).
 - [x] Code identifiers: crates `orqwa-*`, `OrqwaApp` and the extension `orqwa_gd`, `ORQWA_*`
