@@ -2,9 +2,11 @@
 
 ORQWA controls Bluetooth smart trainers through **FTMS** or **Tacx FE-C over Bluetooth**.
 A trainer that follows either protocol generally works even if it is not listed here. The
-table records what has been checked on hardware and what ORQWA implements for it.
+table records which models were connected and ridden with ORQWA, and what ORQWA drives them
+with: the last column is the implementation, not a list of everything separately verified on
+that model.
 
-| Trainer | Protocol | Status | Notes |
+| Trainer | Protocol | Status | What ORQWA uses |
 |---|---|---|---|
 | Wahoo KICKR CORE 2 | FTMS | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection |
 | Tacx NEO 2 Smart | Tacx FE-C over Bluetooth | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R110, [ADR 0028](adr/0028-tacx-bluetooth.md)) |
@@ -35,8 +37,8 @@ Power (`0x05`), Start or Resume (`0x07`) and Set Indoor Bike Simulation (`0x11`)
 Resistance Level Range (`0x2AD6`) is read when the trainer offers it.
 
 **Tacx FE-C** sends ANT-framed pages over the Tacx UART service: simulation alternates wind and
-track pages, while ERG and resistance repeat the latest target. No ANT+ radio or dongle is
-needed.
+track pages at four writes per second, while ERG and resistance repeat the latest target. No
+ANT+ radio or dongle is needed.
 
 Both paths use the same discovery, remembered-device and reconnection behaviour. After a drop,
 the last control is restored when the trainer is back.

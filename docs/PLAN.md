@@ -150,9 +150,8 @@ scripts/                   container helpers: checks, builds (GDExtension, FFmpe
 - [x] Tacx FE-C over Bluetooth driver (R110, ADR 0028): NEO 2 Smart discovery, power/cadence/
   speed, SIM / ERG / resistance, latest control restored after reconnection; protocol tests
 - [x] NEO 2 Smart discovery, readings, control modes and reconnection confirmed on hardware
-- [x] Cycplus R200 (R304, [trainer support](trainers.md)): FTMS discovery by its name where
-  services are omitted, power/cadence/speed, SIM / ERG / resistance and reconnection; a recorded
-  R200 notification and control responses are tests
+- [x] Cycplus R200 (R304, [trainer support](trainers.md)): through the existing FTMS driver,
+  with discovery by its name where services are omitted; a recorded R200 notification is a test
 - [x] Cycplus R200 hardware check (R304): discovery, power/cadence/speed, SIM, ERG,
   resistance and reconnection confirmed with `orqwa-cli` on an R200 30646; ERG and fixed
   resistance accepted and ridden
