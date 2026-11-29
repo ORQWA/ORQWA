@@ -47,6 +47,8 @@ const LANE_RATE: f64 = 2.0;
 const LANE_SPEED: f64 = 5.0;
 /// How far the rider's centre stays from the carriageway's edge, in metres.
 const RIDER_CLEARANCE: f64 = 0.4;
+/// How long a turn by hand holds the lane before auto-follow takes it back, in seconds.
+const MANUAL_HOLD: f64 = 4.0;
 
 /// Settings for one ride.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -133,6 +135,8 @@ pub struct FreeState {
     pub grade: GradePercent,
     /// What the wheels are on.
     pub surface: GroundSurface,
+    /// Whether auto-follow holds the lane, rather than the rider's own turn.
+    pub auto: bool,
 }
 
 /// A free ride's own state, kept beside the ride's.
@@ -146,6 +150,10 @@ struct Free {
     steering: f64,
     /// The steering actually turned, smoothed towards `steering`.
     turning: f64,
+    /// Whether auto-follow holds the lane; a turn by hand clears it.
+    auto: bool,
+    /// Seconds left before auto-follow takes the lane back after a turn by hand.
+    manual: f64,
     /// +1 along the route, −1 back after turning round at an end.
     direction: f64,
     /// Half the drawn carriageway's width.
@@ -242,6 +250,8 @@ impl Ride {
             lateral: 0.0,
             steering: 0.0,
             turning: 0.0,
+            auto: true,
+            manual: 0.0,
             direction: 1.0,
             half_width: 3.0,
             offset: 0.0,
@@ -253,10 +263,15 @@ impl Ride {
     }
 
     /// Turns the handlebar: −1 fully left, 0 straight, 1 fully right. It changes lane within
-    /// the carriageway, never the road taken. Ignored on a course.
+    /// the carriageway, never the road taken. A turn by hand takes the lane from auto-follow,
+    /// which hands it back after a few seconds without one. Ignored on a course.
     pub fn steer(&mut self, steering: f64) {
         if let Some(free) = &mut self.free {
             free.steering = steering.clamp(-1.0, 1.0);
+            if free.steering != 0.0 {
+                free.auto = false;
+                free.manual = MANUAL_HOLD;
+            }
         }
     }
 
@@ -303,6 +318,7 @@ impl Ride {
             },
             grade: free.grade,
             surface: free.surface,
+            auto: free.auto,
         })
     }
 
@@ -427,11 +443,22 @@ impl Ride {
         if let Some(free) = &mut self.free {
             let seconds = dt.as_secs_f64();
             let speed = self.motion.speed().0;
-            // Change lane within the carriageway: the handlebar moves the rider across it,
-            // more quickly the faster they go, and never past its edge.
+            // Auto-follow holds the middle of the carriageway; a turn by hand hands the lane
+            // back after a few seconds without one.
+            if free.manual > 0.0 {
+                free.manual = (free.manual - seconds).max(0.0);
+                free.auto = free.manual == 0.0;
+            }
             free.turning += (free.steering - free.turning) * (seconds * STEER_RESPONSE).min(1.0);
             let rate = LANE_RATE * (speed / LANE_SPEED).min(1.0);
-            free.lateral += free.turning * rate * seconds;
+            if free.auto {
+                free.turning = 0.0;
+                free.lateral -= free.lateral.clamp(-rate * seconds, rate * seconds);
+            } else {
+                // Change lane within the carriageway: the handlebar moves the rider across it,
+                // more quickly the faster they go, and never past its edge.
+                free.lateral += free.turning * rate * seconds;
+            }
             let limit = (free.half_width - RIDER_CLEARANCE).max(0.0);
             free.lateral = free.lateral.clamp(-limit, limit);
             // Ride along the road, and turn round at either end rather than leaving it.
@@ -1295,16 +1322,57 @@ mod tests {
             GroundSurface::Asphalt,
         );
 
-        ride.steer(1.0);
-        pedal(&mut ride, 250.0, 10);
+        ride.on_telemetry(&meter(250.0, Some(90.0)));
+        // Hold the handlebar right: auto-follow yields for as long as the rider turns.
+        for _ in 0..40 {
+            ride.steer(1.0);
+            ride.tick(Duration::from_millis(250));
+        }
 
         let free = ride.free_state().unwrap();
+        assert!(!free.auto, "auto-follow did not yield: {free:?}");
         assert!(free.lateral > 0.0, "did not change lane: {free:?}");
         assert!(
             free.lateral <= 3.0 - 0.4 + 1e-9,
             "left the carriageway: {free:?}"
         );
         assert!(free.along.0 > 0.0);
+    }
+
+    #[tokio::test]
+    async fn auto_follow_takes_the_lane_back_after_a_turn_by_hand() {
+        let mut ride = Ride::free(route(&[0.0], 5000.0).await, RideConfig::default());
+        ride.set_road(
+            Meters(3.0),
+            0.0,
+            Meters(500.0),
+            GradePercent(0.0),
+            GroundSurface::Asphalt,
+        );
+        ride.on_telemetry(&meter(250.0, Some(90.0)));
+        assert!(
+            ride.free_state().unwrap().auto,
+            "a free ride follows at first"
+        );
+
+        for _ in 0..8 {
+            ride.steer(1.0);
+            ride.tick(Duration::from_millis(250));
+        }
+        let turned = ride.free_state().unwrap();
+        assert!(turned.lateral > 0.0 && !turned.auto, "{turned:?}");
+
+        // Let go: auto-follow straightens the bars and brings the rider back to the middle.
+        for _ in 0..40 {
+            ride.steer(0.0);
+            ride.tick(Duration::from_millis(250));
+        }
+        let back = ride.free_state().unwrap();
+        assert!(
+            back.auto,
+            "auto-follow did not take the lane back: {back:?}"
+        );
+        assert!(back.lateral.abs() < 0.2, "not back in the middle: {back:?}");
     }
 
     #[tokio::test]
