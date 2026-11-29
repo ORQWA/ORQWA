@@ -47,7 +47,8 @@ resistance moves in ten steps and a given percentage lands on the nearest one. E
 target within about 10 % at a normal cadence, but the trainer's own control loop is coarse below
 roughly 60 rpm: it briefly releases resistance and grabs again, which feels like a step. That is
 the trainer's behaviour rather than the commands ORQWA sends; a faster cadence in a larger gear
-smooths it.
+smooths it. Engaging ERG while the flywheel is still applies heavy resistance until it turns, so
+start pedalling before setting a target.
 
 ## Checking a trainer on hardware
 
