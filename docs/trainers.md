@@ -15,7 +15,8 @@ table records what has been checked on hardware and what ORQWA implements for it
 **Checked on hardware** means the trainer was connected and ridden with ORQWA, not merely
 recognized. An unlisted FTMS trainer that offers Indoor Bike Data and a writable Fitness
 Machine Control Point can work too; so can another Tacx trainer that speaks FE-C over
-Bluetooth. If one does not, please open an issue with a `RUST_LOG=orqwa_devices=debug` log.
+Bluetooth. If one does not, please open an issue with a log from the app started with
+`ORQWA_LOG=debug`, or from `orqwa-cli` with `RUST_LOG=orqwa_devices=debug`.
 
 ## How trainers are found
 
@@ -52,12 +53,16 @@ An ERG target set while the flywheel is stopped asks for torque nobody can turn 
 ## Checking a trainer on hardware
 
 Use a native CI-built app or CLI (Docker on macOS has no Bluetooth). Close other trainer apps,
-run `orqwa-cli scan`, then connect in the app's Trainer row. With
-`RUST_LOG=orqwa_devices=debug`, record the firmware, advertised services, power, cadence and
-speed, slope simulation on flat roads, climbs and descents, ERG targets, fixed resistance,
-release on pause, virtual gears and reconnection. `orqwa-cli ride` sends a grade as typed, so it
-tests the trainer at full difficulty; the app scales grades by trainer difficulty, 50 % by
-default (R14).
+run `orqwa-cli scan`, then connect in the app's Trainer row. Start the app with `ORQWA_LOG=debug`
+or the CLI with `RUST_LOG=orqwa_devices=debug` to see every control write, then record the
+firmware, advertised services, power, cadence and speed, slope simulation on flat roads, climbs
+and descents, ERG targets, fixed resistance, release on pause, virtual gears and reconnection.
+`orqwa-cli ride` sends a grade as typed, so it tests the trainer at full difficulty; the app
+scales grades by trainer difficulty, 50 % by default (R14).
+
+`app/tests/r200_app_check.gd` does the app's part without a rider: it imports a climbing course,
+connects the trainer, starts the ride, shifts two gears and pauses. It is not part of CI and
+needs the trainer switched on.
 
 A model that passes joins the table above and the wiki's tested devices. Protocol and packet
 tests run without a radio with `cargo test -p orqwa-devices`.

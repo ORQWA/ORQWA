@@ -154,10 +154,12 @@ scripts/                   container helpers: checks, builds (GDExtension, FFmpe
   services are omitted, power/cadence/speed, SIM / ERG / resistance and reconnection; a recorded
   R200 notification and control responses are tests
 - [x] Cycplus R200 hardware check (R304): discovery, power/cadence/speed, SIM, ERG,
-  resistance and reconnection confirmed with `orqwa-cli` on an R200 30646; ERG tracks its
-  target at a normal cadence and is coarse below about 60 rpm, which is the trainer's own loop
-- [ ] Cycplus R200 in the app (R304): a course ride with slope, virtual gears and release on
-  pause; the BC2's native gear notifications stay out of scope for now
+  resistance and reconnection confirmed with `orqwa-cli` on an R200 30646; ERG held
+  113–136 W against 120 W at 88–95 rpm and 89–97 W against 100 W at 40 rpm
+- [x] Cycplus R200 in the app (R304, `app/tests/r200_app_check.gd`): a course ride sent the
+  12.5 % climb as 6.24 % at 50 % difficulty, followed it to 7.42 %, kept the grade through
+  two virtual gear shifts, released resistance on pause and resent the grade on resume; the
+  BC2's native gear notifications stay out of scope for now
 - [x] Fake trainer
 - [x] `orqwa-cli scan` / `orqwa-cli ride`
 - [x] macOS CLI artifact from CI

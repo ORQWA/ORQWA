@@ -3,10 +3,26 @@
 //! as a video that cannot be decoded would go nowhere.
 
 use std::fmt::Write as _;
+use std::sync::OnceLock;
 
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Metadata, Subscriber};
+
+/// The most detailed level written: debug on Android, where it goes to the platform log, and
+/// otherwise info unless `ORQWA_LOG` asks for `debug` or `trace` — which a hardware check or a
+/// bug report may need. Read once, so the environment cannot change it mid-ride.
+fn level() -> Level {
+    static LEVEL: OnceLock<Level> = OnceLock::new();
+    *LEVEL.get_or_init(|| {
+        let verbose = matches!(std::env::var("ORQWA_LOG").as_deref(), Ok("debug" | "trace"));
+        if cfg!(target_os = "android") || verbose {
+            Level::DEBUG
+        } else {
+            Level::INFO
+        }
+    })
+}
 
 /// Writes events at info level and above (debug on Android) as
 /// `ORQWA WARN target: message key=value`.
@@ -14,12 +30,7 @@ pub struct StderrLog;
 
 impl Subscriber for StderrLog {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        let level = if cfg!(target_os = "android") {
-            Level::DEBUG
-        } else {
-            Level::INFO
-        };
-        *metadata.level() <= level && metadata.target().starts_with("orqwa")
+        *metadata.level() <= level() && metadata.target().starts_with("orqwa")
     }
 
     fn new_span(&self, _span: &Attributes<'_>) -> Id {
