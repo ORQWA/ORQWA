@@ -121,7 +121,7 @@ pub struct RideState {
 pub struct FreeState {
     /// Distance along the route.
     pub along: Meters,
-    /// Metres right of the carriageway's middle, within its width.
+    /// Metres right of the carriageway's middle in the direction of travel, within its width.
     pub lateral: f64,
     /// Metres east of the route's origin.
     pub east: f64,
@@ -131,7 +131,7 @@ pub struct FreeState {
     pub elevation: Meters,
     /// Direction of travel in radians, clockwise from north.
     pub heading: f64,
-    /// Gradient of the road ahead.
+    /// Gradient of the road ahead in the direction of travel.
     pub grade: GradePercent,
     /// What the wheels are on.
     pub surface: GroundSurface,
@@ -144,7 +144,7 @@ pub struct FreeState {
 struct Free {
     /// Distance along the route, clamped to its length.
     along: f64,
-    /// Metres right of the carriageway's middle, within its width.
+    /// Metres right of the carriageway's middle in the direction of travel, within its width.
     lateral: f64,
     /// The handlebar, −1 left to 1 right, as the rider asks.
     steering: f64,
@@ -316,7 +316,7 @@ impl Ride {
             } else {
                 position.heading + std::f64::consts::PI
             },
-            grade: free.grade,
+            grade: GradePercent(free.grade.0 * free.direction),
             surface: free.surface,
             auto: free.auto,
         })
@@ -470,10 +470,14 @@ impl Ride {
             let clamped = wanted.clamp(0.0, length);
             self.distance = Meters(self.distance.0 + (clamped - free.along).abs());
             free.along = clamped;
-            if length > 0.0 && wanted >= length {
+            // Turn round rather than leave the road. The lane is relative to travel, so it
+            // mirrors with the direction: the rider keeps the same side of the road.
+            if length > 0.0 && free.direction > 0.0 && wanted >= length {
                 free.direction = -1.0;
-            } else if wanted <= 0.0 {
+                free.lateral = -free.lateral;
+            } else if length > 0.0 && free.direction < 0.0 && wanted <= 0.0 {
                 free.direction = 1.0;
+                free.lateral = -free.lateral;
             }
         } else {
             self.distance = Meters(self.distance.0 + covered.0);
@@ -777,11 +781,16 @@ impl Ride {
         })
     }
 
-    /// The gradient the rider feels: the ground under a free ride, else the route's.
+    /// The gradient the rider feels: the ground under a free ride in the direction of travel,
+    /// else the route's.
     fn grade(&self) -> GradePercent {
         self.free.map_or_else(
             || self.road_grade(),
-            |free| self.config.descent.apply(free.grade),
+            |free| {
+                self.config
+                    .descent
+                    .apply(GradePercent(free.grade.0 * free.direction))
+            },
         )
     }
 
@@ -1417,6 +1426,71 @@ mod tests {
         assert!(
             ride.state().distance.0 > 60.0,
             "did not turn round and ride back: {free:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn gravel_is_slower_than_asphalt_at_the_same_power() {
+        let mut road = Ride::free(route(&[0.0], 5000.0).await, RideConfig::default());
+        road.set_road(
+            Meters(3.0),
+            0.0,
+            Meters(500.0),
+            GradePercent(0.0),
+            GroundSurface::Asphalt,
+        );
+        let mut gravel = Ride::free(route(&[0.0], 5000.0).await, RideConfig::default());
+        gravel.set_road(
+            Meters(3.0),
+            0.0,
+            Meters(500.0),
+            GradePercent(0.0),
+            GroundSurface::Gravel,
+        );
+
+        pedal(&mut road, 200.0, 60);
+        pedal(&mut gravel, 200.0, 60);
+
+        let (asphalt_m, gravel_m) = (road.state().distance.0, gravel.state().distance.0);
+        assert!(
+            gravel_m < asphalt_m - 5.0,
+            "gravel is not slower: {gravel_m} m against {asphalt_m} m"
+        );
+    }
+
+    #[tokio::test]
+    async fn turning_round_mirrors_the_lane_and_the_grade() {
+        let mut ride = Ride::free(route(&[2.0], 30.0).await, RideConfig::default());
+        ride.set_road(
+            Meters(3.0),
+            0.0,
+            Meters(500.0),
+            GradePercent(2.0),
+            GroundSurface::Asphalt,
+        );
+        ride.on_telemetry(&meter(250.0, Some(90.0)));
+
+        // Hold the right of the carriageway and ride to the end.
+        let mut turned = None;
+        let mut last = 0.0;
+        for _ in 0..400 {
+            ride.steer(1.0);
+            ride.tick(Duration::from_millis(250));
+            let free = ride.free_state().unwrap();
+            if free.along.0 < last - 1e-9 {
+                turned = Some(free);
+                break;
+            }
+            last = free.along.0;
+        }
+        let free = turned.expect("did not turn round");
+        // The lane is relative to travel: on the way back the rider is still on the right,
+        // which is the other side of the route's forward direction.
+        assert!(free.lateral < 0.0, "the lane did not mirror: {free:?}");
+        // The slope ahead is the other way round too, so the trainer feels a descent.
+        assert!(
+            (free.grade.0 + 2.0).abs() < 1e-9,
+            "the grade did not follow the direction of travel: {free:?}"
         );
     }
 
