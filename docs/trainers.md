@@ -2,17 +2,17 @@
 
 ORQWA controls Bluetooth smart trainers through **FTMS** or **Tacx FE-C over Bluetooth**.
 A trainer that follows either protocol generally works even if it is not listed here. The
-table records which models were connected and ridden with ORQWA, and what ORQWA drives them
-with: the last column is the implementation, not a list of everything separately verified on
-that model.
+table records which models were connected and ridden with ORQWA, and what each check
+exercised; the protocol sections below describe the modes every trainer of that protocol
+gets.
 
-| Trainer | Protocol | Status | What ORQWA uses |
+| Trainer | Protocol | Status | What was checked |
 |---|---|---|---|
-| Wahoo KICKR CORE 2 | FTMS | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection |
+| Wahoo KICKR CORE 2 | FTMS | Checked on hardware | Power, cadence and slope simulation |
 | Tacx NEO 2 Smart | Tacx FE-C over Bluetooth | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R110, [ADR 0028](adr/0028-tacx-bluetooth.md)) |
 | Elite Direto X | FTMS | Checked on hardware | Trainer, power and cadence |
-| Cycplus R200 | FTMS | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R304); the BC2 shifter's native gear notifications are not used yet |
-| Fake trainer | Built in | Always available | Development and rides without hardware (R10) |
+| Cycplus R200 | FTMS | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R304) |
+| Fake trainer | Built in | Always available | Rides and workouts without hardware (R10) |
 
 **Checked on hardware** means the trainer was connected and ridden with ORQWA, not merely
 recognized. An unlisted FTMS trainer that offers Indoor Bike Data and a writable Fitness
@@ -48,7 +48,7 @@ the last control is restored when the trainer is back.
 **Cycplus R200.** The trainer reports a Supported Resistance Level Range of 0.1–1.0, and the
 control point's 0.1 steps turn that into ten levels, so a given percentage lands on the nearest
 one. ERG, slope simulation and fixed resistance were all accepted and ridden in the hardware
-check.
+check. The BC2 shifter's native gear notifications are not used yet.
 
 ## Checking a trainer on hardware
 
