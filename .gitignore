@@ -25,3 +25,5 @@ __pycache__/
 
 # Worlds built by art/worlds scripts before packing
 art/worlds/build/
+
+.env
