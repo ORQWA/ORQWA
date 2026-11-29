@@ -9,7 +9,7 @@ table records what has been checked on hardware and what ORQWA implements for it
 | Wahoo KICKR CORE 2 | FTMS | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection |
 | Tacx NEO 2 Smart | Tacx FE-C over Bluetooth | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R110, [ADR 0028](adr/0028-tacx-bluetooth.md)) |
 | Elite Direto X | FTMS | Checked on hardware | Trainer, power and cadence |
-| Cycplus R200 | FTMS | Implemented, hardware check pending | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R302); the BC2 shifter's native gear notifications are not used yet |
+| Cycplus R200 | FTMS | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R302); the BC2 shifter's native gear notifications are not used yet |
 | Fake trainer | Built in | Always available | Development and rides without hardware (R10) |
 
 **Checked on hardware** means the trainer was connected and ridden with ORQWA, not merely
@@ -40,13 +40,24 @@ needed.
 Both paths use the same discovery, remembered-device and reconnection behaviour. After a drop,
 the last control is restored when the trainer is back.
 
+## Model notes
+
+**Cycplus R200.** The trainer reports a Supported Resistance Level Range of 0.1–1.0, so fixed
+resistance moves in ten steps and a given percentage lands on the nearest one. ERG holds its
+target within about 10 % at a normal cadence, but the trainer's own control loop is coarse below
+roughly 60 rpm: it briefly releases resistance and grabs again, which feels like a step. That is
+the trainer's behaviour rather than the commands ORQWA sends; a faster cadence in a larger gear
+smooths it.
+
 ## Checking a trainer on hardware
 
 Use a native CI-built app or CLI (Docker on macOS has no Bluetooth). Close other trainer apps,
 run `orqwa-cli scan`, then connect in the app's Trainer row. With
 `RUST_LOG=orqwa_devices=debug`, record the firmware, advertised services, power, cadence and
 speed, slope simulation on flat roads, climbs and descents, ERG targets, fixed resistance,
-release on pause, virtual gears and reconnection.
+release on pause, virtual gears and reconnection. `orqwa-cli ride` sends a grade as typed, so it
+tests the trainer at full difficulty; the app scales grades by trainer difficulty, 50 % by
+default (R14).
 
 A model that passes joins the table above and the wiki's tested devices. Protocol and packet
 tests run without a radio with `cargo test -p orqwa-devices`.
