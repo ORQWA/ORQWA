@@ -17,13 +17,14 @@ pub mod workout;
 use std::time::Duration;
 
 use orqwa_domain::recording::{Location, Sample};
+use orqwa_domain::riding::GroundSurface;
 use orqwa_domain::shifting::Shift;
 use orqwa_domain::telemetry::{CadenceSource, Telemetry, TrainerControl};
 use orqwa_domain::units::{GradePercent, Meters, MetersPerSecond, Percent, Rpm, Watts};
 use orqwa_physics::{
     DescentMode, GEARS, GroupEffect, Motion, RiderSetup, VirtualGears, trainer_grade,
 };
-use orqwa_routes::{Route, RoutePosition};
+use orqwa_routes::{LocalProjection, Route, RoutePosition};
 use workout::{Workout, WorkoutControl, WorkoutState};
 
 /// Trainers need time to change resistance; more frequent updates only add traffic.
@@ -36,6 +37,16 @@ const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 /// A shifter's button changes the trainer difficulty this much a press (#139): two steps of
 /// the settings' slider, enough to feel at once.
 const DIFFICULTY_STEP: f64 = 10.0;
+
+/// How quickly a free ride's lane change follows the handlebar (1 / seconds).
+const STEER_RESPONSE: f64 = 6.0;
+/// How fast a full handlebar moves the rider across the carriageway, in metres per second,
+/// and the speed at which that is reached: a bicycle changes lane more quickly the faster it
+/// goes.
+const LANE_RATE: f64 = 2.0;
+const LANE_SPEED: f64 = 5.0;
+/// How far the rider's centre stays from the carriageway's edge, in metres.
+const RIDER_CLEARANCE: f64 = 0.4;
 
 /// Settings for one ride.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,6 +109,52 @@ pub struct RideState {
     pub workout: Option<WorkoutState>,
     /// The virtual gear, with virtual gears.
     pub gear: Option<Gear>,
+    /// Where a free ride is, and what it is riding over; `None` on a course.
+    pub free: Option<FreeState>,
+}
+
+/// Where a free ride is on the road (R308, ADR 0047): a distance along the route, a lane
+/// offset and the ground under the wheels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FreeState {
+    /// Distance along the route.
+    pub along: Meters,
+    /// Metres right of the carriageway's middle, within its width.
+    pub lateral: f64,
+    /// Metres east of the route's origin.
+    pub east: f64,
+    /// Metres north of the route's origin.
+    pub north: f64,
+    /// Elevation of the ground under the wheels.
+    pub elevation: Meters,
+    /// Direction of travel in radians, clockwise from north.
+    pub heading: f64,
+    /// Gradient of the road ahead.
+    pub grade: GradePercent,
+    /// What the wheels are on.
+    pub surface: GroundSurface,
+}
+
+/// A free ride's own state, kept beside the ride's.
+#[derive(Debug, Clone, Copy)]
+struct Free {
+    /// Distance along the route, clamped to its length.
+    along: f64,
+    /// Metres right of the carriageway's middle, within its width.
+    lateral: f64,
+    /// The handlebar, −1 left to 1 right, as the rider asks.
+    steering: f64,
+    /// The steering actually turned, smoothed towards `steering`.
+    turning: f64,
+    /// +1 along the route, −1 back after turning round at an end.
+    direction: f64,
+    /// Half the drawn carriageway's width.
+    half_width: f64,
+    /// How far the drawn carriageway's middle lies right of the route's line.
+    offset: f64,
+    elevation: Meters,
+    grade: GradePercent,
+    surface: GroundSurface,
 }
 
 /// The latest power and cadence of each device that measures them; `None` for what a device
@@ -140,6 +197,8 @@ pub struct Ride {
     config: RideConfig,
     motion: Motion,
     group_effect: GroupEffect,
+    /// A free ride's own position; `None` on a course.
+    free: Option<Free>,
     distance: Meters,
     entry_distance: Meters,
     entered: bool,
@@ -170,6 +229,83 @@ impl Ride {
         Self::start(None, Some(WorkoutControl::new(workout)), config)
     }
 
+    /// Starts a free ride on the route's road (R308, ADR 0047): the rider moves along the
+    /// carriageway, changes lane and turns round at its end, and the ground under the wheels
+    /// sets the gradient and the rolling resistance. It has no finish and never leaves the
+    /// road.
+    #[must_use]
+    pub fn free(route: Route, config: RideConfig) -> Self {
+        let start = route.position(Meters(0.0));
+        let mut ride = Self::start(Some(route), None, config);
+        ride.free = Some(Free {
+            along: 0.0,
+            lateral: 0.0,
+            steering: 0.0,
+            turning: 0.0,
+            direction: 1.0,
+            half_width: 3.0,
+            offset: 0.0,
+            elevation: start.elevation,
+            grade: GradePercent(0.0),
+            surface: GroundSurface::Asphalt,
+        });
+        ride
+    }
+
+    /// Turns the handlebar: −1 fully left, 0 straight, 1 fully right. It changes lane within
+    /// the carriageway, never the road taken. Ignored on a course.
+    pub fn steer(&mut self, steering: f64) {
+        if let Some(free) = &mut self.free {
+            free.steering = steering.clamp(-1.0, 1.0);
+        }
+    }
+
+    /// Tells a free ride about the road under its wheels now: half the drawn carriageway's
+    /// width, how far its middle lies right of the route's line, and the ground there.
+    /// Ignored on a course.
+    pub fn set_road(
+        &mut self,
+        half_width: Meters,
+        offset: f64,
+        elevation: Meters,
+        grade: GradePercent,
+        surface: GroundSurface,
+    ) {
+        if let Some(free) = &mut self.free {
+            free.half_width = half_width.0.max(0.0);
+            free.offset = offset;
+            free.elevation = elevation;
+            free.grade = grade;
+            free.surface = surface;
+        }
+    }
+
+    /// Where a free ride is, if it is one.
+    #[must_use]
+    pub fn free_state(&self) -> Option<FreeState> {
+        let free = self.free?;
+        let route = self.route.as_ref()?;
+        let position = route.position(Meters(free.along));
+        let (east, north) = LocalProjection::for_route(route).project(position.lat, position.lon);
+        // The carriageway's right normal: the lane offset is measured along it.
+        let normal = (position.heading.cos(), -position.heading.sin());
+        let shift = free.offset + free.lateral;
+        Some(FreeState {
+            along: Meters(free.along),
+            lateral: free.lateral,
+            east: east + shift * normal.0,
+            north: north + shift * normal.1,
+            elevation: free.elevation,
+            heading: if free.direction >= 0.0 {
+                position.heading
+            } else {
+                position.heading + std::f64::consts::PI
+            },
+            grade: free.grade,
+            surface: free.surface,
+        })
+    }
+
     /// Makes the ride along a route a workout (R58): the trainer holds the workout's power
     /// instead of following the gradient, which still sets the rider's speed. It ends at the
     /// finish, as any ride along the route.
@@ -187,6 +323,7 @@ impl Ride {
             config,
             motion: Motion::default(),
             group_effect: GroupEffect::default(),
+            free: None,
             distance: Meters(0.0),
             entry_distance: Meters(0.0),
             entered: false,
@@ -278,15 +415,44 @@ impl Ride {
             self.next_sample += SAMPLE_INTERVAL;
         }
 
-        let grade = self.group_effect.grade(self.road_grade());
-        let setup = self.group_effect.setup(self.config.setup);
+        let grade = self.group_effect.grade(self.grade());
+        let mut setup = self.group_effect.setup(self.config.setup);
+        if let Some(free) = &self.free {
+            setup.crr *= free.surface.crr_factor();
+        }
         let power = self.telemetry.power.unwrap_or(Watts(0.0));
         let covered = self
             .motion
             .step(&setup, power, grade, MetersPerSecond(0.0), dt);
-        self.distance = Meters(self.distance.0 + covered.0);
-        if let Some(route) = &self.route {
-            self.distance = Meters(self.distance.0.min(route.length().0));
+        if let Some(free) = &mut self.free {
+            let seconds = dt.as_secs_f64();
+            let speed = self.motion.speed().0;
+            // Change lane within the carriageway: the handlebar moves the rider across it,
+            // more quickly the faster they go, and never past its edge.
+            free.turning += (free.steering - free.turning) * (seconds * STEER_RESPONSE).min(1.0);
+            let rate = LANE_RATE * (speed / LANE_SPEED).min(1.0);
+            free.lateral += free.turning * rate * seconds;
+            let limit = (free.half_width - RIDER_CLEARANCE).max(0.0);
+            free.lateral = free.lateral.clamp(-limit, limit);
+            // Ride along the road, and turn round at either end rather than leaving it.
+            let length = self
+                .route
+                .as_ref()
+                .map_or(f64::INFINITY, |route| route.length().0);
+            let wanted = free.along + covered.0 * free.direction;
+            let clamped = wanted.clamp(0.0, length);
+            self.distance = Meters(self.distance.0 + (clamped - free.along).abs());
+            free.along = clamped;
+            if length > 0.0 && wanted >= length {
+                free.direction = -1.0;
+            } else if wanted <= 0.0 {
+                free.direction = 1.0;
+            }
+        } else {
+            self.distance = Meters(self.distance.0 + covered.0);
+            if let Some(route) = &self.route {
+                self.distance = Meters(self.distance.0.min(route.length().0));
+            }
         }
         self.elapsed += dt;
         if let Some(workout) = &mut self.workout {
@@ -497,6 +663,9 @@ impl Ride {
     /// workout has run its last step (other workouts are never finished by themselves).
     #[must_use]
     pub fn is_finished(&self) -> bool {
+        if self.free.is_some() {
+            return false;
+        }
         match &self.route {
             Some(route) => self.distance.0 >= route.length().0,
             None => self
@@ -513,12 +682,19 @@ impl Ride {
             elapsed: self.elapsed,
             distance: self.distance,
             ridden: Meters((self.distance.0 - self.entry_distance.0).max(0.0)),
-            remaining: self
-                .route
-                .as_ref()
-                .map(|route| Meters(route.length().0 - self.distance.0)),
+            remaining: if self.free.is_some() {
+                None
+            } else {
+                self.route
+                    .as_ref()
+                    .map(|route| Meters(route.length().0 - self.distance.0))
+            },
             speed: self.motion.speed(),
-            position: self.route.as_ref().map(|r| r.position(self.distance)),
+            position: if self.free.is_some() {
+                None
+            } else {
+                self.route.as_ref().map(|r| r.position(self.distance))
+            },
             telemetry: self.telemetry,
             workout: self.workout.as_ref().map(WorkoutControl::state),
             gear: self.config.gears.map(|gears| Gear {
@@ -526,6 +702,7 @@ impl Ride {
                 of: GEARS,
                 ratio: gears.ratio(self.gear),
             }),
+            free: self.free_state(),
         }
     }
 
@@ -573,6 +750,14 @@ impl Ride {
         })
     }
 
+    /// The gradient the rider feels: the ground under a free ride, else the route's.
+    fn grade(&self) -> GradePercent {
+        self.free.map_or_else(
+            || self.road_grade(),
+            |free| self.config.descent.apply(free.grade),
+        )
+    }
+
     fn control_update(&mut self) -> Option<TrainerControl> {
         // A free step of a structured workout simulates the road like a ride without one.
         let control = if self.workout.as_ref().is_some_and(WorkoutControl::paused) {
@@ -581,7 +766,7 @@ impl Ride {
             TrainerControl::TargetPower(power)
         } else {
             let grade = trainer_grade(
-                self.group_effect.grade(self.road_grade()),
+                self.group_effect.grade(self.grade()),
                 self.config.difficulty,
             );
             let road = self
@@ -609,6 +794,15 @@ impl Ride {
 
     fn record(&mut self) {
         let location = self.route.as_ref().map(|route| {
+            if let Some(free) = self.free_state() {
+                let (lat, lon) = LocalProjection::for_route(route).unproject(free.east, free.north);
+                return Location {
+                    lat,
+                    lon,
+                    elevation: free.elevation,
+                    grade: free.grade,
+                };
+            }
             let position = route.position(self.distance);
             Location {
                 lat: position.lat,
@@ -1087,6 +1281,50 @@ mod tests {
             ride.samples().len(),
             recorded,
             "no recording after the finish"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_free_ride_changes_lane_but_cannot_leave_the_carriageway() {
+        let mut ride = Ride::free(route(&[0.0], 5000.0).await, RideConfig::default());
+        ride.set_road(
+            Meters(3.0),
+            0.0,
+            Meters(500.0),
+            GradePercent(0.0),
+            GroundSurface::Asphalt,
+        );
+
+        ride.steer(1.0);
+        pedal(&mut ride, 250.0, 10);
+
+        let free = ride.free_state().unwrap();
+        assert!(free.lateral > 0.0, "did not change lane: {free:?}");
+        assert!(
+            free.lateral <= 3.0 - 0.4 + 1e-9,
+            "left the carriageway: {free:?}"
+        );
+        assert!(free.along.0 > 0.0);
+    }
+
+    #[tokio::test]
+    async fn a_free_ride_turns_round_at_the_road_s_end() {
+        let mut ride = Ride::free(route(&[0.0], 60.0).await, RideConfig::default());
+        ride.set_road(
+            Meters(3.0),
+            0.0,
+            Meters(500.0),
+            GradePercent(0.0),
+            GroundSurface::Asphalt,
+        );
+
+        pedal(&mut ride, 250.0, 24);
+
+        let free = ride.free_state().unwrap();
+        assert!(free.along.0 <= 60.0 + 1e-9, "left the road: {free:?}");
+        assert!(
+            ride.state().distance.0 > 60.0,
+            "did not turn round and ride back: {free:?}"
         );
     }
 
