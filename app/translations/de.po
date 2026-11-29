@@ -283,6 +283,9 @@ msgstr "Aufsteigend"
 msgid "Ascent to go"
 msgstr "Anstieg übrig"
 
+msgid "Asphalt"
+msgstr "Asphalt"
+
 msgid "Rust libraries"
 msgstr "Rust-Bibliotheken"
 
@@ -309,6 +312,9 @@ msgstr "Zwift Click oder Di2 mit Tasten auf D-Fly-Kanälen (E-TUBE); wähle, was
 
 msgid "Aug"
 msgstr "Aug."
+
+msgid "Auto-follow"
+msgstr "Automatisch folgen"
 
 msgid "Automatic"
 msgstr "Automatisch"
@@ -1141,6 +1147,9 @@ msgstr "Minimale Leistung"
 msgid "Male rider"
 msgstr "Männlich"
 
+msgid "Manual"
+msgstr "Manuell"
+
 msgid "Mar"
 msgstr "Mär."
 
@@ -1362,6 +1371,9 @@ msgstr "Fahrt pausieren: Zeitmessung und Trainer pausieren (P)"
 
 msgid "Paused"
 msgstr "Pausiert"
+
+msgid "Paved"
+msgstr "Befestigt"
 
 msgid "Per kilogram"
 msgstr "Pro Kilogramm"
@@ -2144,6 +2156,9 @@ msgstr "Bildrate begrenzen"
 
 msgid "Grass"
 msgstr "Gras"
+
+msgid "Gravel"
+msgstr "Kies"
 
 msgid "MSAA 2×"
 msgstr "MSAA 2×"

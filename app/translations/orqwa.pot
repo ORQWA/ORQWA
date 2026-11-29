@@ -511,6 +511,10 @@ msgstr ""
 msgid "Asking for the size of %s…"
 msgstr ""
 
+#: app/translations/extra-msgids.txt
+msgid "Asphalt"
+msgstr ""
+
 #: app/scenes/history_screen.gd
 msgid "Assisted group ride"
 msgstr ""
@@ -537,6 +541,10 @@ msgstr ""
 
 #: app/ui/graphics_settings.gd
 msgid "Auto (preset)"
+msgstr ""
+
+#: app/scenes/ride_place.gd app/scenes/ride_screen.tscn
+msgid "Auto-follow"
 msgstr ""
 
 #: app/scenes/devices_tab.gd
@@ -1867,8 +1875,12 @@ msgstr ""
 msgid "Graphics benchmark"
 msgstr ""
 
-#: app/ui/graphics_settings.gd
+#: app/ui/graphics_settings.gd app/translations/extra-msgids.txt
 msgid "Grass"
+msgstr ""
+
+#: app/translations/extra-msgids.txt
+msgid "Gravel"
 msgstr ""
 
 #: app/ui/fitness_chart.gd
@@ -2325,6 +2337,10 @@ msgstr ""
 
 #: app/scenes/profile_tab.gd app/ui/profile_form.gd
 msgid "Male rider"
+msgstr ""
+
+#: app/scenes/ride_place.gd
+msgid "Manual"
 msgstr ""
 
 #: app/ui/ui_theme.gd
@@ -2865,6 +2881,10 @@ msgstr ""
 
 #: app/scenes/group_rides_tab.gd app/scenes/remote_dialog.gd app/scenes/ride_screen.gd
 msgid "Paused"
+msgstr ""
+
+#: app/translations/extra-msgids.txt
+msgid "Paved"
 msgstr ""
 
 #: app/scenes/analysis_tab.gd

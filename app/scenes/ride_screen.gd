@@ -103,6 +103,7 @@ var _layout_pending: bool = false
 @onready var _minimap: Minimap = %Minimap
 @onready var _profile: ElevationProfile = %Profile
 @onready var _profile_info: Label = %ProfileInfo
+@onready var _free_info: Label = %FreeInfo
 @onready var _toast: PanelContainer = %Toast
 @onready var _toast_label: Label = %ToastLabel
 
@@ -190,7 +191,7 @@ func begin(options: Dictionary) -> void:
 
 func _ready() -> void:
 	add_child(_sound)
-	_place = RidePlace.new(_minimap, _profile, _profile_info)
+	_place = RidePlace.new(_minimap, _profile, _profile_info, _free_info)
 	# The map panel clips the map to its rounded shape; it must be opaque, as the clip mask
 	# also takes its transparency.
 	var map_panel: Panel = _minimap.get_parent() as Panel

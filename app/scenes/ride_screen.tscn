@@ -99,6 +99,14 @@ layout_mode = 2
 script = ExtResource("3_profile")
 shows_progress = true
 
+[node name="FreeInfo" type="Label" parent="RightColumnScroll/RightColumn/ProfilePanel/Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.64, 0.68, 0.74, 1)
+theme_override_font_sizes/font_size = 12
+text = "Auto-follow"
+
 [node name="Toast" type="PanelContainer" parent="."]
 unique_name_in_owner = true
 visible = false

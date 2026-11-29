@@ -3486,9 +3486,11 @@ impl OrqwaApp {
 
     /// The ride state: `{elapsed_s, distance_m, speed_kmh, power, cadence, heart_rate,
     /// watts_per_kg, power_zone, heart_rate_zone, metrics, metric_zones, workout}`, and on a
-    /// route also
-    /// `{remaining_m, grade, elevation_m, x, y, rider_x, rider_y, heading, curvature, ghost, climb}`; sensor
-    /// values and what derives from them are `null` when unknown. Empty when not riding.
+    /// course also
+    /// `{remaining_m, grade, elevation_m, x, y, rider_x, rider_y, heading, curvature, ghost, climb}`;
+    /// a free ride instead has `{free, along_m, lateral_m, grade, elevation_m, x, y, rider_x,
+    /// rider_y, heading, curvature, surface, auto}`, with no `remaining_m` or `position_m`;
+    /// sensor values and what derives from them are `null` when unknown. Empty when not riding.
     /// `workout` is `{target_power_w, target_heart_rate, intensity_pct, paused, progress}` in a
     /// workout, else `null`: the power `null` in a free step, the heart rate `null` but in a
     /// heart-rate hold, the intensity the share of the planned powers asked for, and
@@ -3570,6 +3572,7 @@ impl OrqwaApp {
                     "grade" => free.grade.0,
                     "curvature" => curvature,
                     "surface" => free.surface.name(),
+                    "auto" => free.auto,
                     "ghost" => &Variant::nil(),
                     "climb" => &Variant::nil(),
                 },
