@@ -9,7 +9,7 @@ table records what has been checked on hardware and what ORQWA implements for it
 | Wahoo KICKR CORE 2 | FTMS | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection |
 | Tacx NEO 2 Smart | Tacx FE-C over Bluetooth | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R110, [ADR 0028](adr/0028-tacx-bluetooth.md)) |
 | Elite Direto X | FTMS | Checked on hardware | Trainer, power and cadence |
-| Cycplus R200 | FTMS | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R302); the BC2 shifter's native gear notifications are not used yet |
+| Cycplus R200 | FTMS | Checked on hardware | Power, cadence, speed, slope simulation, ERG, resistance and reconnection (R304); the BC2 shifter's native gear notifications are not used yet |
 | Fake trainer | Built in | Always available | Development and rides without hardware (R10) |
 
 **Checked on hardware** means the trainer was connected and ridden with ORQWA, not merely

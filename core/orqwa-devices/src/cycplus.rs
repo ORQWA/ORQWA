@@ -1,5 +1,5 @@
 //! Cycplus trainers. The R200 is a standard FTMS trainer, but not every platform puts its
-//! services in the advertisement, so its name identifies it as well (R302).
+//! services in the advertisement, so its name identifies it as well (R304).
 
 /// The start of every R200's advertised name; the serial follows it, as in `R200 31260`.
 pub const R200_PREFIX: &str = "R200 ";

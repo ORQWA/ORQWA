@@ -910,7 +910,7 @@ impl Driver {
 
 fn is_trainer(properties: &PeripheralProperties, name: &str) -> bool {
     // Some platforms leave service UUIDs out of the advertisement, which the R200's name
-    // makes up for (R302).
+    // makes up for (R304).
     cycplus::is_r200(name)
         || properties.services.iter().any(|service| {
             *service == uuid_from_u16(ftms::SERVICE) || service.to_string() == tacx::SERVICE
