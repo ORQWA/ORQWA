@@ -55,8 +55,9 @@ var _ghost_gap: Label = UiTheme.value(20)
 var _group_riders: GroupRidersPanel = GroupRidersPanel.new()
 var _assistance: GroupAssistance = GroupAssistance.new()
 var _finished: bool = false
-## Whether this is a free ride (R308): the rider changes lane and the arrows steer too.
-var _free_ride: bool = false
+## The free ride's handlebar (R308), and where the ride is shown on the map and profile.
+var _free: FreeRide = FreeRide.new()
+var _place: RidePlace
 var _saved: bool = false
 var _toast_left: float = 0.0
 ## The moments of the ride (R124).
@@ -189,6 +190,7 @@ func begin(options: Dictionary) -> void:
 
 func _ready() -> void:
 	add_child(_sound)
+	_place = RidePlace.new(_minimap, _profile, _profile_info)
 	# The map panel clips the map to its rounded shape; it must be opaque, as the clip mask
 	# also takes its transparency.
 	var map_panel: Panel = _minimap.get_parent() as Panel
@@ -276,8 +278,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		get_viewport().set_input_as_handled()
 		return
-	if _free_ride and key.keycode in [KEY_LEFT, KEY_RIGHT] and not key.shift_pressed:
-		# In a free ride the plain arrows steer; Shift + arrows still look round.
+	if _free.steers(key):
 		get_viewport().set_input_as_handled()
 		return
 	if RideCameraControls.is_key(key):
@@ -308,17 +309,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## Turns a free ride's handlebar with A and D, or the plain arrows; Shift + arrows still look
-## round. Nothing on a course, which follows its line.
-func _steer() -> void:
-	if not _free_ride or _orqwa == null or not visible or is_overlay():
-		return
-	var shift: bool = Input.is_key_pressed(KEY_SHIFT)
-	var left: bool = Input.is_key_pressed(KEY_A) or (not shift and Input.is_key_pressed(KEY_LEFT))
-	var right: bool = Input.is_key_pressed(KEY_D) or (not shift and Input.is_key_pressed(KEY_RIGHT))
-	_orqwa.steer((1.0 if right else 0.0) - (1.0 if left else 0.0))
-
-
 func _process(delta: float) -> void:
 	if _orqwa != null:
 		_show_group(_orqwa.group_status())
@@ -334,8 +324,8 @@ func _process(delta: float) -> void:
 	_jumps.update()
 	_watch_frame_time(delta)
 	var state: Dictionary = _orqwa.ride_state()
-	_free_ride = state.get("free", false)
-	_steer()
+	_free.follow(state)
+	_free.steer(_orqwa, visible and not is_overlay())
 	_show_assistance(state)
 	if state.is_empty():
 		return
@@ -361,30 +351,8 @@ func _process(delta: float) -> void:
 			var power: PackedVector2Array = chart["power"]
 			var heart_rate: PackedVector2Array = chart["heart_rate"]
 			_chart.set_series(PackedVector2Array(), power, heart_rate)
-	if not state.has("x"):
+	if not _place.show(state, _imperial, _show_climb, _show_ghost):
 		return
-	var grade: float = state["grade"]
-	var elevation: float = state["elevation_m"]
-	var distance_m: float = state["position_m"]
-	var x_m: float = state["x"]
-	var y_m: float = state["y"]
-	var heading: float = state["heading"]
-	if _imperial:
-		_profile_info.text = "%d ft  ·  %+.1f %%" % [roundi(elevation / METERS_PER_FOOT), grade]
-	else:
-		_profile_info.text = "%d m  ·  %+.1f %%" % [roundi(elevation), grade]
-	_minimap.set_rider(Vector2(x_m, y_m), heading)
-	if _free_ride:
-		# Off the course's line, so the profile has no rider to show.
-		_profile.set_rider_visible(false)
-		_profile.set_rider_distance(0.0)
-		_show_climb(null)
-		_show_ghost(null)
-	else:
-		_profile.set_rider_visible(true)
-		_show_climb(state.get("climb"))
-		_show_ghost(state.get("ghost"))
-		_profile.set_rider_distance(distance_m)
 
 
 ## Active assistance follows the metrics HUD in the main 3D course view (R210).
