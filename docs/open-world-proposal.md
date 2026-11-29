@@ -204,7 +204,7 @@ acceptance items. That is a maintainer decision, not a technical dependency.
 
 | Stage | Outcome | Size (rough) |
 | --- | --- | --- |
-| 0. Free ride on the corridor's road | Road-following with auto-follow and manual steering, surface resistance and trainer grade proven in the current world | 3 PRs done; auto-follow next |
+| 0. Free ride on the corridor's road | Road-following with auto-follow and manual steering, surface resistance and trainer grade proven in the current world | 4 PRs done; steer intent next |
 | 1. Area builder | A rideable world around any point, with all roads in the area | 6–10 PRs |
 | 2. Ring streaming | Seamless movement across area boundaries with bounded memory | 4–6 PRs |
 | 3. Ride anywhere | Choose a place, ride without a route, save the ride | 3–4 PRs |
@@ -249,8 +249,9 @@ changes the world pipeline.
 
 **Status.** The road-bounded prototype is on `feat/open-world`. The rider moves along the route's
 carriageway, changes lane within it, turns round at either end, and the ground under the wheels
-sets the grade and the rolling resistance. Auto-follow and the shared steering value above are
-still to come; Stage 1 then replaces the single road with the area's road graph.
+sets the grade and the rolling resistance. Auto-follow holds the lane and hands it back after a
+turn by hand, and the ride screen names the mode and the surface. The shared steer intent above
+is next; Stage 1 then replaces the single road with the area's road graph.
 
 ## Stage 1 — Area builder
 
@@ -326,8 +327,8 @@ still to come; Stage 1 then replaces the single road with the area's road graph.
   “Ride here”; optionally “Surprise me”.
 - The pin snaps to the nearest ridable road. Search results show that road; if there is none
   within a reasonable distance, say so instead of starting in a field.
-- The download prompt and prefetch indicator from Stage 2, with the mobile-data question from
-  the interface rules.
+- The download prompt and prefetch indicator from Stage 2, with the mobile-data setting from
+  the interface section.
 - A free ride has no finish and no route profile. The HUD shows position, elevation, grade,
   surface and weather, and announces the next junction. The minimap follows the rider along the
   road.
