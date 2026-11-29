@@ -45,10 +45,11 @@ the last control is restored when the trainer is back.
 
 **Cycplus R200.** The trainer reports a Supported Resistance Level Range of 0.1–1.0, and the
 control point's 0.1 steps turn that into ten levels, so a given percentage lands on the nearest
-one. In the hardware check ERG held 113–136 W against 120 W at 88–95 rpm, and 89–97 W with
-occasional jumps against 100 W at 40 rpm, where it felt unsteady; a faster cadence smoothed it.
-An ERG target set while the flywheel is stopped asks for torque nobody can turn at low cadence —
-150 W at 15 rpm is about 95 Nm — so start pedalling before setting one.
+one. In the hardware check ERG read 113–136 W against a 120 W target at 88–95 rpm and 89–97 W
+against 100 W at 40 rpm. The second figure says nothing about the trainer: at that cadence the
+rider, not the ERG loop, limits the power, so a target that cannot be turned simply reads low.
+An ERG target set while the flywheel is stopped is worse: 150 W at 15 rpm is about 95 Nm, so
+start pedalling before setting one.
 
 ## Checking a trainer on hardware
 
