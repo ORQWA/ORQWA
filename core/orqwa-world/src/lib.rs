@@ -48,6 +48,7 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use orqwa_domain::riding::GroundSurface;
 use orqwa_domain::units::Meters;
 use orqwa_osm::{LandCover, MapData, RoadClass};
 use orqwa_routes::{ElevationModel, LocalProjection, Route, Surface};
@@ -78,7 +79,7 @@ pub use vegetation::Trees;
 pub const GENERATOR: u32 = 53;
 
 /// Edge length of a terrain chunk.
-pub(crate) const CHUNK_SIZE: f64 = 480.0;
+pub const CHUNK_SIZE: f64 = 480.0;
 /// Distance between terrain vertices.
 const GRID: f64 = 16.0;
 /// Terrain (and map data) is used up to this far from the route.
@@ -250,6 +251,32 @@ impl Ways {
     }
 }
 
+/// Height where a vertical ray through (`x`, `z`) meets `mesh`, if a triangle covers it.
+fn mesh_height(mesh: &MeshData, x: f32, z: f32) -> Option<f32> {
+    for triangle in mesh.indices.as_chunks::<3>().0 {
+        let vertices = triangle.map(|index| mesh.vertices.get(index as usize).copied());
+        if let [Some(a), Some(b), Some(c)] = vertices
+            && let Some(height) = triangle_height([a, b, c], x, z)
+        {
+            return Some(height);
+        }
+    }
+    None
+}
+
+/// Height where a vertical ray through (`x`, `z`) meets a triangle.
+#[allow(clippy::many_single_char_names)] // barycentric a, b, c and the point x, z
+fn triangle_height([a, b, c]: [[f32; 3]; 3], x: f32, z: f32) -> Option<f32> {
+    let det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let wa = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / det;
+    let wb = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / det;
+    let wc = 1.0 - wa - wb;
+    (wa >= -1e-4 && wb >= -1e-4 && wc >= -1e-4).then(|| wa * a[1] + wb * b[1] + wc * c[1])
+}
+
 /// A square piece of the world.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TerrainChunk {
@@ -276,7 +303,62 @@ pub struct TerrainChunk {
     pub props: Props,
 }
 
+/// A point on the drawn world: its height and what covers it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ground {
+    /// Elevation of the drawn surface there.
+    pub elevation: Meters,
+    /// What the wheels would be on.
+    pub surface: GroundSurface,
+}
+
 impl TerrainChunk {
+    /// Whether this chunk's square holds metres `east`/`north` of the world's origin.
+    #[must_use]
+    pub fn holds(&self, east: f64, north: f64) -> bool {
+        let (x, z) = self.local(east, north);
+        #[allow(clippy::cast_possible_truncation)] // 480 m fits f32 exactly
+        let half = CHUNK_SIZE as f32 / 2.0;
+        x.abs() <= half && z.abs() <= half
+    }
+
+    /// The drawn ground under metres `east`/`north`, with what covers it: a paved street, an
+    /// unpaved track, or the terrain itself. `None` outside the chunk or where no triangle
+    /// covers the point.
+    ///
+    /// The road ridden is a world-wide mesh, not part of a chunk; [`RoadWidths`] answers for it.
+    #[must_use]
+    pub fn ground_at(&self, east: f64, north: f64) -> Option<Ground> {
+        let (x, z) = self.local(east, north);
+        #[allow(clippy::cast_possible_truncation)] // 480 m fits f32 exactly
+        let half = CHUNK_SIZE as f32 / 2.0;
+        if x.abs() > half || z.abs() > half {
+            return None;
+        }
+        for (mesh, surface) in [
+            (&self.streets, GroundSurface::Paved),
+            (&self.tracks, GroundSurface::Gravel),
+            (&self.mesh, GroundSurface::Grass),
+        ] {
+            if let Some(height) = mesh_height(mesh, x, z) {
+                return Some(Ground {
+                    elevation: Meters(f64::from(height)),
+                    surface,
+                });
+            }
+        }
+        None
+    }
+
+    /// `east`/`north` in the chunk's scene coordinates: x east and z south of its centre.
+    fn local(&self, east: f64, north: f64) -> (f32, f32) {
+        #[allow(clippy::cast_possible_truncation)] // a point inside one chunk, metres
+        let x = (east - f64::from(self.center[0])) as f32;
+        #[allow(clippy::cast_possible_truncation)]
+        let z = (-north - f64::from(self.center[2])) as f32;
+        (x, z)
+    }
+
     /// Gives back the room every mesh and buffer of the chunk grew into while built.
     fn shrink_to_fit(&mut self) {
         for mesh in [

@@ -14,8 +14,15 @@ struct Span {
     widths: [f64; 2],
 }
 
-/// A carriageway's width at a point and its middle there (east, north).
-type Found = (f64, (f64, f64));
+/// A carriageway point nearest a query: how far it is, its width there, its middle in
+/// east/north and its height.
+#[derive(Debug, Clone, Copy)]
+struct Nearest {
+    distance: f64,
+    width: f64,
+    middle: (f64, f64),
+    elevation: f64,
+}
 
 /// Widths of the drawn road, indexed for rider placement. Reading the mesh rather than
 /// estimating again from the map also follows worlds kept with an older generator.
@@ -102,8 +109,16 @@ impl RoadWidths {
     pub fn at(&self, east: f64, north: f64, elevation: Meters) -> Meters {
         Meters(
             self.nearest(east, north, elevation)
-                .map_or(6.0, |(width, _)| width),
+                .map_or(6.0, |n| n.width),
         )
+    }
+
+    /// Whether metres `east`/`north` at `elevation` lie on the drawn carriageway, and the
+    /// road's height there. Height tells stacked roads apart: a bridge from the road under it.
+    #[must_use]
+    pub fn on_road(&self, east: f64, north: f64, elevation: Meters) -> Option<Meters> {
+        let nearest = self.nearest(east, north, elevation)?;
+        (nearest.distance <= nearest.width / 2.0).then_some(Meters(nearest.elevation))
     }
 
     /// The middle of the carriageway nearest the route at metres east/north and the route's
@@ -117,15 +132,15 @@ impl RoadWidths {
         }
         // Further off, the nearest carriageway is another stretch of the road (a hairpin's).
         self.nearest(east, north, elevation)
-            .map(|(_, middle)| middle)
+            .map(|n| n.middle)
             .filter(|m| (m.0 - east).hypot(m.1 - north) <= crate::road::MAX_SHIFT + 0.5)
             .unwrap_or((east, north))
     }
 
-    /// The width of the nearest stretch of carriageway and its middle there (east, north).
-    fn nearest(&self, east: f64, north: f64, elevation: Meters) -> Option<Found> {
+    /// The nearest stretch of carriageway, with its width, middle and height there.
+    fn nearest(&self, east: f64, north: f64, elevation: Meters) -> Option<Nearest> {
         let (cx, cy) = cell(east, north);
-        let mut best: Option<(f64, Found)> = None;
+        let mut best: Option<Nearest> = None;
         for x in cx - 1..=cx + 1 {
             for y in cy - 1..=cy + 1 {
                 for &i in self.cells.get(&(x, y)).into_iter().flatten() {
@@ -145,19 +160,18 @@ impl RoadWidths {
                     let distance = (east - point[0])
                         .hypot(north + point[2])
                         .hypot(elevation.0 - point[1]);
-                    if best.is_none_or(|(near, _)| distance < near) {
-                        best = Some((
+                    if best.is_none_or(|near| distance < near.distance) {
+                        best = Some(Nearest {
                             distance,
-                            (
-                                span.widths[0] + (span.widths[1] - span.widths[0]) * t,
-                                (point[0], -point[2]),
-                            ),
-                        ));
+                            width: span.widths[0] + (span.widths[1] - span.widths[0]) * t,
+                            middle: (point[0], -point[2]),
+                            elevation: point[1],
+                        });
                     }
                 }
             }
         }
-        best.map(|(_, found)| found)
+        best
     }
 }
 
@@ -229,5 +243,21 @@ mod tests {
         let profile = RoadWidths::new(&mesh);
         assert!((profile.at(0.0, 50.0, Meters(400.0)).0 - 2.5).abs() < 1e-5);
         assert!((profile.at(0.0, 50.0, Meters(410.0)).0 - 7.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn on_road_keeps_to_the_carriageway_at_its_own_height() {
+        let profile = RoadWidths::new(&road(6.0, 400.0));
+        assert_eq!(
+            profile.on_road(0.0, 50.0, Meters(400.0)),
+            Some(Meters(400.0))
+        );
+        assert_eq!(
+            profile.on_road(2.9, 50.0, Meters(400.0)),
+            Some(Meters(400.0))
+        );
+        // Beside it, or a bridge's height above it, is not the road.
+        assert_eq!(profile.on_road(3.1, 50.0, Meters(400.0)), None);
+        assert_eq!(profile.on_road(0.0, 50.0, Meters(405.0)), None);
     }
 }
