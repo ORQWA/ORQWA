@@ -356,6 +356,33 @@ mod tests {
         assert_eq!(full, [0x04, 255]);
     }
 
+    /// The Cycplus R200 advertises 0.1–1.0, which the control point's 0.1 steps turn into the ten
+    /// levels `docs/trainers.md` describes: a percentage lands on the nearest one.
+    #[test]
+    fn an_r200_resistance_range_gives_ten_levels() {
+        let range = ResistanceRange::parse(&[1, 0, 10, 0]).unwrap();
+        assert_eq!(range, ResistanceRange { min: 0.1, max: 1.0 });
+
+        let levels: std::collections::BTreeSet<u8> = (0..=100)
+            .map(|share| {
+                encode_control(
+                    &TrainerControl::Resistance(Percent(f64::from(share))),
+                    range,
+                )[1]
+            })
+            .collect();
+
+        assert_eq!(levels, (1..=10).collect());
+        assert_eq!(
+            encode_control(&TrainerControl::Resistance(Percent(30.0)), range),
+            [0x04, 4]
+        );
+        assert_eq!(
+            encode_control(&TrainerControl::Resistance(Percent(100.0)), range),
+            [0x04, 10]
+        );
+    }
+
     #[test]
     fn decodes_control_responses() {
         assert_eq!(
