@@ -166,6 +166,32 @@ func _run() -> void:
 	var total: int = nothing["total"]
 	_check(no_groups.is_empty() and total > 0, "a search matching nothing: %s" % nothing)
 
+	# A free ride keeps the rider on the course's road (R308): no finish, a lane to change and
+	# auto-follow to hold it.
+	_check(_orqwa.start_free_ride(50.0, false), "free ride started")
+	await create_timer(2.0).timeout
+	var free: Dictionary = _orqwa.ride_state()
+	var is_free: bool = free.get("free", false)
+	var auto: bool = free.get("auto", false)
+	var surface: String = free.get("surface", "")
+	var along_m: float = free.get("along_m", 0.0)
+	var no_line: bool = free.get("climb") == null and free.get("ghost") == null
+	_check(is_free, "a free ride reports its place: %s" % free)
+	_check(auto, "auto-follow holds the lane: %s" % free)
+	_check(surface == "asphalt", "the road's surface: %s" % free)
+	_check(along_m > 0.5, "the rider moves along the road: %s" % free)
+	_check(no_line, "no course line: %s" % free)
+	var lane: float = free.get("lateral_m", 0.0)
+	_orqwa.steer(1.0)
+	await create_timer(1.0).timeout
+	free = _orqwa.ride_state()
+	var still_auto: bool = free.get("auto", true)
+	var turned: float = free.get("lateral_m", 0.0)
+	_check(not still_auto, "a turn by hand takes the lane: %s" % free)
+	_check(turned > lane, "the rider changes lane: %s" % free)
+	_orqwa.steer(0.0)
+	_orqwa.abort_ride()
+
 	await _workout()
 
 	# The course's page (R40): loaded already, it is ready at once; opened while the course
