@@ -2,8 +2,8 @@
 
 - Status: **draft for maintainer discussion**
 - Date: 2026-11-29
-- This is not an ADR and assigns no requirement IDs yet. It proposes a direction, a
-  staged delivery and the decisions needed to start.
+- This is not an ADR. It proposes a direction, a staged delivery and the decisions needed to
+  start.
 - Related: [ADR 0005](adr/0005-elevation-data.md) (terrain), [ADR 0007](adr/0007-course-files.md)
   (course files), [ADR 0008](adr/0008-vector-tiles.md) (OpenStreetMap), [ADR 0020](adr/0020-realistic-look.md)
   (realistic look), [ADR 0025](adr/0025-kept-worlds.md) (kept worlds), [ADR 0035](adr/0035-group-rides.md)
@@ -39,13 +39,12 @@ This proposal makes the world the primary object and the route optional:
 6. Make area data shareable by content hash, with IPFS as an optional transport.
 
 **Ride anywhere is bounded to roads.** The rider chooses any road, but the bike follows the
-road graph. There is no riding across fields, parks or open terrain. This is a deliberate
-constraint, not a temporary limitation: it keeps the simulation honest, avoids cutting through
-buildings and ground, and makes the mapped road network the content.
+road graph; there is no riding across fields, parks or open terrain. The next section states
+the rule and why it stays.
 
-The first slice — free riding along the existing corridor's road — is already being prototyped.
-It is small and useful, but it is not the open world. It validates road-following, surface
-resistance and trainer grade before area generation changes the world pipeline.
+The first slice — free riding along the existing corridor's road — is prototyped and keeps the
+rider on that road. It validates road-following, surface resistance and trainer grade before
+area generation changes the world pipeline.
 
 ## Design rule: the rider stays on the road network
 
@@ -58,8 +57,8 @@ graph:
 - Leaving the network is not possible. A short driveway or a missing link is handled by the
   graph, not by cutting across the ground.
 
-This rule shapes every stage below. The first prototype now keeps the rider on the route's
-carriageway; Stage 1 replaces that one road with the area's road graph.
+This rule shapes every stage below; Stage 1 replaces the route's single road with the area's road
+graph.
 
 ## How the rider chooses a direction
 
@@ -192,11 +191,11 @@ acceptance items. That is a maintainer decision, not a technical dependency.
   There is no road graph for an area without a route.
 - `CHUNK_SIZE = 480 m`; visibility is 4.5 km and detail 1.8 km. The machinery for streaming is
   there, but the chunk index belongs to one route's world.
-- The rider's ground is the route's elevation. There is no road graph to move along once the
-  route's own road ends or branches.
+- A free ride moves along the route's road, but there is no graph to move along once that road
+  ends or branches.
 - Surfaces are coarse: road, street, track or terrain. The free-ride prototype scales rolling
-  resistance by surface, but the classification is not yet taken from map tags or weather, and
-  the prototype can leave the road.
+  resistance by surface and stays on the road, but the classification is not yet taken from
+  map tags or weather.
 - Weather is a preset. Nothing connects the place and the day to the ride.
 - Riders meet only through an invite. There is no notion of “who is riding near here”.
 - Scenery is shared as files. There is no content-addressed way to fetch a known area.
@@ -205,7 +204,7 @@ acceptance items. That is a maintainer decision, not a technical dependency.
 
 | Stage | Outcome | Size (rough) |
 | --- | --- | --- |
-| 0. Free ride on the corridor's road | Road-following with auto-follow and manual steering, surface resistance and trainer grade proven in the current world | 2–3 PRs; prototype rework |
+| 0. Free ride on the corridor's road | Road-following with auto-follow and manual steering, surface resistance and trainer grade proven in the current world | 3 PRs done; auto-follow next |
 | 1. Area builder | A rideable world around any point, with all roads in the area | 6–10 PRs |
 | 2. Ring streaming | Seamless movement across area boundaries with bounded memory | 4–6 PRs |
 | 3. Ride anywhere | Choose a place, ride without a route, save the ride | 3–4 PRs |
@@ -225,34 +224,33 @@ changes the world pipeline.
 
 **Scope.**
 
-- A `RoadSurface` value in `orqwa-domain` (asphalt, concrete, paving, cobbles, gravel, dirt,
-  grassy track) and a resistance factor.
+- A `GroundSurface` value in `orqwa-domain` and a rolling-resistance factor per surface. Stage 4
+  takes the classification from map tags; Stage 0 only needs the value and the factor.
 - The route's road becomes a small road graph: distance along it, lane offset, and the ability
   to turn round. Side roads join it in Stage 1.
-- `Ride::free` keeps a road position, not a free 2D position. A single `Steer` intent — follow,
-  left, right, back — is produced by whichever input mode is active, so auto-follow, the
-  keyboard and the phone sensor all drive the same code.
-- Auto-follow keeps the bike on the route's road and turns round at its end. Manual steering
+- `Ride::free` keeps a road position, not a free 2D position. One steering value drives lane and
+  direction, so auto-follow, the keyboard and the phone sensor can share the same code.
+- Auto-follow keeps the bike on the route's road and turns round at its end; manual steering
   changes the lane and can turn round.
 - `RoadWidths::on_road` and the road mesh supply the surface and grade; the rider cannot leave
   the carriageway.
-- No finish, no route distance, no records tied to a route line.
-- The ride saves with a GPS track.
+- No finish, no route distance, no records tied to a route line; the ride saves with a GPS
+  track.
 
 **Acceptance.**
 
 - The rider can move along the road, change lane and turn round.
-- A ride completes with no steering input at all, using auto-follow.
+- A rider can ride with no steering input at all, using auto-follow.
 - Manual steering can take over and hand control back.
 - The rider cannot leave the road network, cross a verge or cut through a field.
-- Gravel and cobbles are measurably slower than asphalt at the same power.
+- Gravel and paving are measurably slower than asphalt at the same power.
 - The trainer's resistance follows the road's grade.
 - The ride can be saved and reopened.
 
-**Status.** A prototype is on a feature branch. It currently allows leaving the road; that
-steering is a throwaway spike. The ground sampling and surface resistance remain useful, but the
-target is the road-constrained movement above. Stage 1 provides the graph that makes it useful
-beyond one road.
+**Status.** The road-bounded prototype is on `feat/open-world`. The rider moves along the route's
+carriageway, changes lane within it, turns round at either end, and the ground under the wheels
+sets the grade and the rolling resistance. Auto-follow and the shared steering value above are
+still to come; Stage 1 then replaces the single road with the area's road graph.
 
 ## Stage 1 — Area builder
 
@@ -267,8 +265,7 @@ beyond one road.
 - The rider's free position is on the graph: an edge, a distance and a lane offset. Auto-follow
   keeps the current road and picks a branch at junctions; manual steering overrides it. There is
   no off-road movement.
-- A **wander** mode picks connected branches with a stated preference (paved, quiet, scenic) and
-  a seed, so a group can ride the same generated loop.
+- The seeded **wander** from the steering section, so a group can ride the same generated loop.
 - Reuse the current chunk pipeline: terrain, land cover, buildings, urban surfaces, water,
   vegetation, props, barriers, earthworks.
 - A deterministic build: the same inputs and generator version produce the same world. This is
@@ -289,13 +286,9 @@ beyond one road.
 
 **Open questions.**
 
-- Area shape and size: square tiles on the local projection, or hexagons? Start with square
-  tiles aligned to the chunk grid.
 - How much detail at the edge: build a margin beyond the playable area so the horizon and
   prefetch have data.
 - How to handle borders, coastlines and very dense cities without a route to guide the build.
-- How to handle dead ends, ferries, private roads and construction: turn round, refuse the
-  branch, or route around it? The first version should turn round rather than invent a link.
 
 ## Stage 2 — Ring streaming
 
@@ -333,17 +326,12 @@ beyond one road.
   “Ride here”; optionally “Surprise me”.
 - The pin snaps to the nearest ridable road. Search results show that road; if there is none
   within a reasonable distance, say so instead of starting in a field.
-- Before the first ride in a new area, tell the rider what will be downloaded and how large it
-  is; ask before using mobile data.
+- The download prompt and prefetch indicator from Stage 2, with the mobile-data question from
+  the interface rules.
 - A free ride has no finish and no route profile. The HUD shows position, elevation, grade,
   surface and weather, and announces the next junction. The minimap follows the rider along the
   road.
-- A **steering** setting offers auto-follow (default), manual keys or buttons, and the phone
-  sensor when one is present. Changing it takes effect without restarting the ride.
-- The Ride anywhere screen, its search results, the steering settings and the download prompt
-  are translated; no string is hard-coded.
-- The map shows the ridable network, not every OpenStreetMap way, and marks a search result
-  with no road nearby instead of offering a start in a field.
+- The **steering** setting from the interface section, changeable without restarting the ride.
 - The ride saves as a normal activity with its GPS track, so history, FIT export and uploads
   keep working.
 - Return to the start is a normal ride along the roads, not a teleport.
@@ -352,7 +340,7 @@ beyond one road.
 
 - Pick a point anywhere with internet, snap to a road, prepare the area, ride, save and reopen
   it offline.
-- A rider can complete a ride without touching the controls, and can take a junction by hand.
+- A rider can ride without touching the controls, and can take a junction by hand.
 - The phone mode works when docked, recentres on demand, and falls back cleanly when disabled.
 - The rider cannot start or continue off the road network.
 - The course library and existing route rides are unchanged.
@@ -365,9 +353,9 @@ beyond one road.
 
 **Scope.**
 
-- Surface classification from OSM tags (`surface`, `tracktype`, `highway`) and the road graph:
-  asphalt, concrete, paving, cobbles, gravel, dirt and grassy tracks. The rider stays on the
-  road network; a grassy track is a mapped way, not open ground.
+- Extend the `GroundSurface` classification from Stage 0 with OSM tags (`surface`, `tracktype`,
+  `highway`) and the road graph: asphalt, concrete, paving, cobbles, gravel, dirt and grassy
+  tracks. A grassy track is still a mapped way, not open ground.
 - A documented Crr table and a wetness multiplier. The trainer grade still comes from the road;
   resistance changes with the surface.
 - Surface-aware audio layers: tyre roll on asphalt, gravel crunch, cobbles and dirt, in
@@ -406,19 +394,14 @@ a set of riders. It has three modes:
 
 **Scope.**
 
-- Extend `orqwa-net` from invite-only group rides to a world session: the host advertises the
-  `AreaKey`, road graph version and generator version; joiners confirm they have the same area
-  or receive it from the host.
+- Extend `orqwa-net` from invite-only group rides to a world session that carries the `AreaKey`,
+  road graph version and generator version.
 - Exchange only rider state: road position, lane, heading, speed, power, cadence, avatar, name.
   Never trainer commands, heart rate or local recording.
 - Interest management: nearby riders only, a bounded roster, 5 Hz coalesced state, the same
   resource limits as today.
-- The offline private group uses the existing LAN and local-test modes; it starts no STUN, no
+- The offline private group reuses the existing LAN and local-test modes; it starts no STUN, no
   public discovery and no internet connection.
-- Privacy: off by default, explicit opt-in, coarse area in any public listing, block and report.
-  A public session never reveals a rider's home area more precisely than the session's area.
-- The session panel shows the mode, the invite code or QR, the riders present and a leave
-  action. Public listing is a separate switch from joining or hosting.
 
 **Acceptance.**
 
@@ -450,10 +433,8 @@ central content server.
   slow, and the app must fall back to direct downloads or local generation.
 - Paid and licensed worlds stay out of public swarms; they keep the signed `.oqx` path of
   ADR 0043.
-- Privacy: publishing an area reveals where it is. Default to not publishing; offer coarse
-  tiles or explicit consent.
-- The World settings show the cache size, what each area is, a delete action and whether it is
-  published. The Sources settings show HTTP and IPFS as separate switches.
+- Publishing an area reveals where it is; default to not publishing and offer coarse tiles or
+  explicit consent. The World and Sources settings in the interface section hold the controls.
 
 **Acceptance.**
 
@@ -503,7 +484,7 @@ flowchart LR
 - `orqwa-app`: area preparation, ring streaming, free-ride orchestration, session mode.
 - `orqwa-session`: road-constrained free ride state, lane and junction choice, surface
   resistance.
-- `orqwa-domain`: `RoadSurface` and the resistance table.
+- `orqwa-domain`: `GroundSurface` and the resistance table.
 - `orqwa-net`: world sessions (`solo`, `private group`, `online`), LAN/direct or internet
   transport, presence and bounded state. An offline private group never starts discovery or
   internet access.
@@ -530,33 +511,20 @@ flowchart LR
 
 ## What this brings
 
-Indoor cycling is still organised around routes: find a GPX, import it, prepare it, ride it.
-That is a good workflow for training, but it puts a preparation step in front of every ride and
-limits the content to what a rider thought to import. An open world removes that step and turns
-the map itself into the content, while keeping the physics and training tools ORQWA already has.
+Routes are a good workflow for training, but they put a preparation step in front of every ride
+and limit the content to what a rider thought to import. An open world removes that step and
+turns the map itself into the content, while keeping the physics and training tools ORQWA
+already has.
 
-**For riders.**
-
-- No GPX required to start. Pick a road and ride.
-- Every road, valley and town becomes reachable, not only prepared courses.
-- A reason to open ORQWA on a day without a planned workout.
-- Friends can meet on a road network instead of exchanging a course file first: in a private
-  group on a local network with no internet, or in an online session with other people.
-
-**For the project.**
-
-- A clear difference from route-based indoor cycling apps: an open world with training physics,
-  not a game with a trainer bolted on.
-- Reuse of the existing terrain, map, world, streaming, weather, audio and networking work.
-- A path for community content: shared areas, authored places, and the signed world shop.
-- Content addressing lowers the cost of sharing prepared areas and makes caching verifiable.
-
-**For the ecosystem.**
-
-- Area bundles and authored worlds can coexist: generated areas for breadth, authored worlds
-  for hero places.
-- IPFS is optional. The feature does not depend on a token, a chain or a subscription.
-- The same data model can serve future community events without a central server.
+- **Riders** get a ride without a GPX, every road and valley as reachable content, and a reason
+  to open ORQWA on a day without a planned workout. Friends can meet on a road network in a
+  private group or an online session instead of exchanging a course file first.
+- **The project** gets a clear difference from route-based indoor cycling apps: an open world
+  with training physics, not a game with a trainer bolted on. It reuses the existing terrain,
+  map, world, streaming, weather, audio and networking work, and gives community content a path:
+  shared areas, authored places and the signed world shop.
+- **The ecosystem** gets area bundles beside authored worlds: generated areas for breadth,
+  authored worlds for hero places. IPFS stays optional, with no token, chain or subscription.
 
 This is not a claim that ORQWA becomes Microsoft Flight Simulator. It is the cycling version of
 the same idea: a believable world, real physics, and the freedom to choose which road to ride.
@@ -600,29 +568,27 @@ the same idea: a believable world, real physics, and the freedom to choose which
 
 ## Delivery and decision requested
 
-**Proposed order.** Rework the current free-roam slice into a road-constrained ride, then start
-Stage 1 as the next major world task. Stages 3 and 4 can follow in either order once an area can
-be ridden. Stage 5 depends on Stages 1 and 2. Stage 6 depends on the area manifest and a stable
-generator. Stage 7 is optional and last.
+**Proposed order.** Finish Stage 0's auto-follow, then start Stage 1 as the next major world
+task. Stages 3 and 4 can follow in either order once an area can be ridden. Stage 5 depends on
+Stages 1 and 2. Stage 6 depends on the area manifest and a stable generator. Stage 7 is optional
+and last.
 
 **Decisions requested from the maintainers.**
 
 1. Approve the direction: the world becomes the primary object; routes remain a supported way
    to ride.
-2. Approve an ADR for the open-world direction (proposed ADR 0047) and assign requirement IDs
+2. Approve an ADR for the open-world direction (proposed ADR 0048) and assign requirement IDs
    when the scope is agreed.
-3. Choose the first step:
+3. Choose the next step:
    - **A (recommended):** an area-builder spike behind `AreaKey`, with a small 2 × 2 km test
      area, a road graph and a test rider that cannot leave it. No UI changes.
-   - **B:** rework the free ride into a road-constrained ride on the corridor's road first, then
-     the spike.
-   - **C:** defer the open world and keep the current route-based roadmap.
+   - **B:** defer the open world and keep the current route-based roadmap.
 4. Confirm that Stage 1 adds **no new external dependency**. IPFS, live weather and any
    rendezvous service come later, each behind its own decision.
 5. Confirm the priority against the current roadmap (authored worlds and the shop, group-ride
    polish, graphics work) so the work does not compete silently with committed items.
 
-**What a first PR would contain.** An ADR draft, an `AreaKey` type, a road graph built from
+**What the next PR would contain.** An ADR draft, an `AreaKey` type, a road graph built from
 synthetic roads, a single `Steer` intent driven by a stub auto-follow, a test that a free rider
 follows an edge and cannot leave it, and a short design note on how the road graph replaces the
 route road. No UI, no networking, no new dependency.
@@ -647,20 +613,11 @@ route road. No UI, no networking, no new dependency.
 - Square tiles or hexagons, and what size gives a good build time on an M1 and an Android
   tablet?
 - How much of a city can be built before the road graph and buildings dominate the frame?
-- Should a free ride count for route records and segments, or only as an activity?
 - How are areas named and discovered without turning ORQWA into a social network?
-- Should an online session be public by default, or invite-only with public listing as an
-  explicit choice?
 - Which phone mapping feels right: lean, bar rotation, or a blend — and how much dead zone?
 - Are steering settings global, per rider profile or per bike?
-- Where is the phone sensor configured: on the phone, on the desktop, or both?
 - How much of the map is shown before an area is downloaded: a small radius, the whole graph,
   or a preview?
 - Should the lane indicator be always visible, or only while steering manually?
-- Should auto-follow be the default for every rider, or only for riders who have not connected
-  a controller?
-- When a private group is offline, should the host share the area bundle, or should each rider
-  prepare it beforehand?
 - Which free weather source is acceptable under R2 (zero budget, no account), and what is the
   offline story?
-- Does an area bundle include the generator's output, the inputs, or both by default?
