@@ -1295,6 +1295,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_free_ride_records_its_place_on_the_road() {
+        let mut ride = Ride::free(route(&[0.0], 5000.0).await, RideConfig::default());
+        ride.set_road(
+            Meters(3.0),
+            0.0,
+            Meters(500.0),
+            GradePercent(2.0),
+            GroundSurface::Gravel,
+        );
+        ride.steer(1.0);
+        pedal(&mut ride, 200.0, 3);
+
+        let samples = ride.samples();
+        assert_eq!(samples.len(), 3);
+        let location = samples[2].location.expect("a free ride is on the map");
+        assert_eq!(location.elevation, Meters(500.0));
+        assert_eq!(location.grade, GradePercent(2.0));
+        // The course's own distance is not presented as progress, and a free ride has no finish.
+        assert!(ride.state().position.is_none());
+        assert!(ride.state().remaining.is_none());
+        assert!(!ride.is_finished());
+    }
+
+    #[tokio::test]
     async fn stops_at_the_finish() {
         let mut ride = Ride::new(route(&[0.0], 200.0).await, RideConfig::default());
 
