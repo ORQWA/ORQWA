@@ -42,13 +42,12 @@ the last control is restored when the trainer is back.
 
 ## Model notes
 
-**Cycplus R200.** The trainer reports a Supported Resistance Level Range of 0.1–1.0, so fixed
-resistance moves in ten steps and a given percentage lands on the nearest one. ERG holds its
-target within about 10 % at a normal cadence, but the trainer's own control loop is coarse below
-roughly 60 rpm: it briefly releases resistance and grabs again, which feels like a step. That is
-the trainer's behaviour rather than the commands ORQWA sends; a faster cadence in a larger gear
-smooths it. Engaging ERG while the flywheel is still applies heavy resistance until it turns, so
-start pedalling before setting a target.
+**Cycplus R200.** The trainer reports a Supported Resistance Level Range of 0.1–1.0, and the
+control point's 0.1 steps turn that into ten levels, so a given percentage lands on the nearest
+one. In the hardware check ERG held 113–136 W against 120 W at 88–95 rpm, and 89–97 W with
+occasional jumps against 100 W at 40 rpm, where it felt unsteady; a faster cadence smoothed it.
+An ERG target set while the flywheel is stopped asks for torque nobody can turn at low cadence —
+150 W at 15 rpm is about 95 Nm — so start pedalling before setting one.
 
 ## Checking a trainer on hardware
 
