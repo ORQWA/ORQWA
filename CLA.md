@@ -1,6 +1,6 @@
 # ORQWA Individual Contributor License Agreement
 
-Version 1.0, 2026-11-28
+Version 1.1, 2026-11-29
 
 Thank you for contributing to ORQWA (the "Project"). This Agreement records the rights You give
 the Maintainer in Your Contributions. You keep the copyright in Your Contributions and every
@@ -34,6 +34,12 @@ Public License or any later version, with or without additional permissions unde
 
 The Maintainer may add, modify or remove such permissions, including for app-store distribution
 or combination with separately licensed components, without obtaining further consent from You.
+
+Any additional permission under section 7 may only loosen a condition of the GNU General Public
+License in a way that keeps the complete corresponding source of Your Contributions available to
+every recipient under version 3 or later. The Maintainer will not license Your Contributions
+under any other terms, and no additional permission may waive that source-availability
+requirement.
 
 ## 3. Patent license
 

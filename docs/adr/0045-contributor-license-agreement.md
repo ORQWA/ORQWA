@@ -36,8 +36,9 @@ the Apache Individual CLA, before their first pull request is merged. It:
 - lets the maintainer add, change or remove GPL section 7 permissions, such as an app store
   exception, without asking again;
 - allows nothing beyond the GPL, version 3 or later: section 7 permissions only loosen its
-  terms, so every version stays GPL and ORQWA cannot become closed source. A permissive license
-  was ruled out because it would let anyone release a closed fork;
+  terms and may not waive the requirement to convey the complete corresponding source of the
+  contributions, so every version stays GPL and ORQWA cannot become closed source. A permissive
+  license was ruled out because it would let anyone release a closed fork;
 - leaves third-party material under its own license;
 - accepts work made with AI tools when the contributor directed and reviewed it;
 - can be transferred, under the same terms, only to a successor maintainer or a legal entity
@@ -63,4 +64,4 @@ bot or coding agent signs for its commits.
 - The grant is to one person. If the maintainer can no longer act and has not transferred it,
   nobody can add or change permissions. Forming a legal entity or naming a successor avoids this.
 - The CLA names no governing law. A lawyer's review of `CLA.md` comes before the first
-  signature, since version 1.0 is hard to change once signed.
+  signature, since a signed version is hard to change.
