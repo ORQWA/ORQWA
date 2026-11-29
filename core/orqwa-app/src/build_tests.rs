@@ -237,6 +237,41 @@ fn memory_pressure_during_a_ride_preserves_samples_and_blocks_further_uploads() 
     app.shutdown();
 }
 
+#[test]
+fn a_free_ride_saves_as_a_track_without_route_records() {
+    let dir = temp_dir("free-ride-save");
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    course(&mut app, &dir, 40, 0.0);
+    app.connect_trainer(TrainerChoice::Fake(FakeRider {
+        power: Watts(150.0),
+        cadence: Rpm(90.0),
+        heart: None,
+    }))
+    .unwrap();
+    app.start_free_ride(Percent(50.0), DescentMode::Coast)
+        .unwrap();
+    assert!(wait_for(&mut app, |app| app
+        .ride
+        .as_ref()
+        .is_some_and(|ride| !ride.ride.samples().is_empty())));
+
+    let saved = app.save_ride(false);
+    assert!(
+        matches!(saved.as_slice(), [AppEvent::RideSaved(_)]),
+        "{saved:?}"
+    );
+    let history = app.history();
+    assert_eq!(
+        history[0].record.route_key, None,
+        "a free ride is a track, not a course effort"
+    );
+    assert!(
+        history[0].record.climbs.is_empty(),
+        "a free ride takes no climb times from the course"
+    );
+    app.shutdown();
+}
+
 struct Buffers {
     released: Arc<AtomicBool>,
     _bytes: Vec<u8>,

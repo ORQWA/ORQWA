@@ -673,6 +673,14 @@ struct ActiveRide {
 }
 
 impl ActiveRide {
+    /// The route this ride's records belong to: none for a free ride, which is a track on the
+    /// road rather than an effort along the route's line (R308, ADR 0047).
+    fn route_for_records(&self) -> Option<&Route> {
+        self.ride
+            .route()
+            .filter(|_| self.ride.free_state().is_none())
+    }
+
     /// Refreshes estimates together when recording advances, independently of frame rate.
     fn refresh_estimates(&mut self, profile: &Profile, year: u16) -> bool {
         let samples = self.ride.samples();
@@ -3823,12 +3831,16 @@ impl App {
             .continuation_undo
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
+        let free = ride.free_state().is_some();
         let solo_course = self.group.is_none()
             && self.course.is_some()
             && ride.route().is_some()
+            && !free
             && ride.state().workout.is_none();
-        let milestones =
-            moments::Milestones::new(ride.route().map(Route::length), self.profile.profile.units);
+        let milestones = moments::Milestones::new(
+            ride.route().filter(|_| !free).map(Route::length),
+            self.profile.profile.units,
+        );
         let peaks = moments::PowerPeaks::new(analysis::record_powers(
             self.ride_records().iter().map(|(_, record)| record),
         ));
@@ -3997,7 +4009,7 @@ impl App {
                     .map_err(|e| Failure::new(Kind::SaveFile, e).arg(path.display()))
             });
         if saved.is_ok() {
-            let route = active.ride.route();
+            let route = active.route_for_records();
             let finished = active.ride.is_finished();
             // A simulated ride's times are not real: like a ride known only from its FIT file,
             // it counts towards no records; neither does a workout without a route.
@@ -4673,7 +4685,12 @@ impl App {
             }
             events.extend(active.greeting.take().map(AppEvent::Moment));
             // Samples arrive once a second, so a climb is timed once a sample lies past its top.
-            let climbs = active.ride.route().map_or(&[][..], Route::climbs);
+            let free = active.ride.free_state().is_some();
+            let climbs = active
+                .ride
+                .route()
+                .filter(|_| !free)
+                .map_or(&[][..], Route::climbs);
             while let Some(climb) = climbs.get(active.next_climb)
                 && let Some(done) = effort(
                     active.ride.samples(),
