@@ -24,8 +24,8 @@ Discovery treats a device as a trainer when it advertises FTMS (`0x1826`) or Tac
 (`6e40fec1…`). A device that also advertises the Cycling Power Service stays a trainer rather
 than a power meter. FTMS takes precedence when a device offers both protocols.
 
-The Cycplus R200 is also recognized by its advertised name, `R200 <serial>`, because some
-platforms leave service UUIDs out of the advertisement.
+The Cycplus R200 is also recognized by its advertised name, `R200 <serial>`, in case a
+platform leaves service UUIDs out of the advertisement.
 
 ## What ORQWA sends
 
