@@ -121,6 +121,21 @@ float weight(vec3 colour, vec3 kind, float nearest) {
 	return w < 0.001 ? 0.0 : w;
 }
 
+// Keeps the line from forest to `kind` if `colour` lies nearer it than to the lines kept so far:
+// `residual` its squared distance off the line, `t` the share of the way to forest along it,
+// `far` the cover at its other end.
+void forest_line(vec3 colour, vec3 kind, inout float residual, inout float t, inout vec3 far) {
+	vec3 run = kind - cover_forest;
+	float along = clamp(dot(colour - cover_forest, run) / dot(run, run), 0.0, 1.0);
+	vec3 off = colour - cover_forest - run * along;
+	float r = dot(off, off);
+	if (r < residual) {
+		residual = r;
+		t = 1.0 - along;
+		far = kind;
+	}
+}
+
 // How far, as a share (-1 to 1) of the largest shift, the forest edge at `place` moves: noise
 // of two scales, each faded out before it shrinks below a pixel across the screen (`footprint`,
 // metres per pixel along the screen's finer axis), so edges never crawl as the camera moves.
@@ -192,32 +207,46 @@ void fragment() {
 	float w_urban = weight(colour, cover_urban, nearest);
 	float w_commercial = weight(colour, cover_commercial, nearest);
 	float total = w_meadow + w_farmland + w_forest + w_industrial + w_rock + w_urban + w_commercial;
-	// Forest edges. Between a forest vertex and another cover's the colour mixes linearly: with
-	// t the share of the way to forest, the distances are (1 - t)² D and t² D, so
-	// forestness = t² / (t² + (1 - t)²), and back t = r / (1 + r) with r = √(f / (1 - f)). t runs
-	// from 0 to 1 over one grid cell, so it moves 1 / COVER_GRID per metre (a little more across
-	// the diagonal): the edge, at t = ½, moves by noise in metres without screen derivatives.
-	// Under half a cell, the edge stays within the cells where the colours mix and meets the
-	// cells of one cover without a step. The other covers keep their shares of what is not forest.
-	// Where a triangle mixes forest with two other covers, the mix is not along one line and t
-	// is only near; it still runs from 0 at the other covers to 1 at forest, so the edge stays
-	// inside the triangle and the shift stays within the same bound.
-	float forestness = nearest_rest / max(d_forest + nearest_rest, 1e-6);
-	float ratio = sqrt(forestness / max(1.0 - forestness, 1e-6));
-	float t = ratio / (1.0 + ratio);
+	// Forest edges. Between a forest vertex and another cover's the colour runs along the straight
+	// line between their colours: the line it lies on names the other cover, and how far along
+	// gives t, the share of the way to forest, exactly. t runs from 0 to 1 over one grid cell, so
+	// it moves 1 / COVER_GRID per metre (a little more across the diagonal): the edge, at t = ½,
+	// moves by noise in metres without screen derivatives. Under half a cell, the edge stays
+	// within the cells where the colours mix and meets the cells of one cover without a step.
+	// Vertex colours are 8-bit, and so are the palette colours the covers' uniforms come from, so
+	// on its line a colour lies off it by float rounding only. Off every line (a triangle with
+	// forest and two other covers, or none) the edges stay as they were: a mix of two other covers
+	// passes 0.0008 from a forest line at the nearest (town and commercial, by forest-urban, at
+	// t 0.19), three covers cross one only at specks under a centimetre across.
+	// Only where the colours mix, beyond where the shift starts: inside a cell of one cover the
+	// colour is that cover's own. t's softness comes from the ground under a pixel, as t moves
+	// 1 / COVER_GRID per metre, so it needs no screen derivatives inside the branch.
 	float footprint = min(length(dFdx(world_position.xz)), length(dFdy(world_position.xz)));
-	float t_soft = clamp(fwidth(t), 0.002, 0.02);
+	float t_soft = clamp(length(fwidth(world_position.xz)) / COVER_GRID, 0.002, 0.02);
 	float distance_m = length(VERTEX);
 	float edge_fade = smoothstep(forest_edge_from, forest_edge_from * 2.0, distance_m);
-	if (edge_fade > 0.0 && forestness > 1e-4 && forestness < 1.0 - 1e-4) {
+	float residual = 1.0;
+	float t = 0.0;
+	vec3 other = cover_meadow;
+	if (edge_fade > 0.0 && nearest > 1e-8) {
+		forest_line(colour, cover_meadow, residual, t, other);
+		forest_line(colour, cover_farmland, residual, t, other);
+		forest_line(colour, cover_orchard, residual, t, other);
+		forest_line(colour, cover_town, residual, t, other);
+		forest_line(colour, cover_industrial, residual, t, other);
+		forest_line(colour, cover_rock, residual, t, other);
+		forest_line(colour, cover_urban, residual, t, other);
+		forest_line(colour, cover_commercial, residual, t, other);
+	}
+	float on_line = smoothstep(0.0002, 0.00005, sqrt(residual));
+	if (edge_fade * on_line > 0.0 && t > 1e-4 && t < 1.0 - 1e-4) {
 		float reach = mix(forest_edge_near, forest_edge_far,
 			smoothstep(forest_edge_far_from * 0.6, forest_edge_far_from, distance_m));
 		float metres = forest_edge_offset(world_position.xz, footprint) * reach * edge_fade;
 		float shifted = t + metres / COVER_GRID;
 		float wooded = smoothstep(0.5 - t_soft, 0.5 + t_soft, shifted);
-		// The other cover is the one at the far vertex, unmixed from the forest: judged from
-		// the mixed colour, near the forest it would be whichever lies nearest forest's colour.
-		vec3 other = (colour - cover_forest * t) / max(1.0 - t, 0.02);
+		// What is not forest takes the shares the other cover's own cells have, so the edge cell
+		// meets them without a seam.
 		float nearest_other = min(min(min(distance2(other, cover_meadow), distance2(other, cover_orchard)),
 			min(distance2(other, cover_town), distance2(other, cover_farmland))),
 			min(min(distance2(other, cover_industrial), distance2(other, cover_rock)),
@@ -231,13 +260,18 @@ void fragment() {
 		float r_commercial = weight(other, cover_commercial, nearest_other);
 		float rest = (1.0 - wooded)
 			/ (r_meadow + r_farmland + r_industrial + r_rock + r_urban + r_commercial);
-		w_forest = wooded < 0.001 ? 0.0 : wooded;
-		w_meadow = r_meadow * rest;
-		w_farmland = r_farmland * rest;
-		w_industrial = r_industrial * rest;
-		w_rock = r_rock * rest;
-		w_urban = r_urban * rest;
-		w_commercial = r_commercial * rest;
+		// Faded in from the edges as they were, both with distance and off the line, so no
+		// ring shows where the shift starts and no seam where a colour leaves its line.
+		float shown = edge_fade * on_line;
+		float keep = (1.0 - shown) / total;
+		w_forest = w_forest * keep + wooded * shown;
+		w_forest = w_forest < 0.001 ? 0.0 : w_forest;
+		w_meadow = w_meadow * keep + r_meadow * rest * shown;
+		w_farmland = w_farmland * keep + r_farmland * rest * shown;
+		w_industrial = w_industrial * keep + r_industrial * rest * shown;
+		w_rock = w_rock * keep + r_rock * rest * shown;
+		w_urban = w_urban * keep + r_urban * rest * shown;
+		w_commercial = w_commercial * keep + r_commercial * rest * shown;
 		total = w_meadow + w_farmland + w_forest + w_industrial + w_rock + w_urban + w_commercial;
 	}
 
