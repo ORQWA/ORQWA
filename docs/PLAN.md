@@ -131,6 +131,7 @@ scripts/                   container helpers: checks, builds (GDExtension, FFmpe
 - [x] Windows installer and updates (R99, ADR 0023):
   - [x] `ORQWA-windows-x86_64.msi` (WiX v7) on every release: Program Files, Start menu,
     uninstall, upgrade in place; installed and uninstalled once in CI, installed by hand
+  - [x] **Launch ORQWA** is selected by default when interactive Windows setup finishes (R311)
   - [x] Update check at start-up in released builds (Settings → About turns it off and checks
     now), offered on the start page or after the ride; Windows downloads and installs the new
     MSI and restarts, elsewhere the release page opens; the real GitHub check tried by hand,
