@@ -14,7 +14,9 @@ contributions too.
 You keep the copyright in your work. The CLA lets the maintainer add permissions to the GPL
 without asking every contributor again: for example an exception so ORQWA can ship through app
 stores, or one for combining it with a company's separately licensed integration (CLA
-section 2). Your work stays under the GPL, version 3 or later.
+section 2). Your work stays under the GPL, version 3 or later. Those permissions cannot waive
+the requirement to keep the complete corresponding source of your contributions available to
+every recipient.
 
 If you submit something that isn't your own work, such as vendored code, models or map data,
 name its source and license in the pull request. It stays under that license and the CLA
