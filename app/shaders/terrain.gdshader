@@ -69,11 +69,16 @@ uniform vec2 route_origin = vec2(0.0);
 uniform vec2 route_size = vec2(0.0);
 uniform float route_step = 2.0;
 // Covers come one per vertex, 16 m apart, so the edge between two would run straight across
-// each triangle and a wood's outline would show the grid in steps. Forest edges instead wander
-// up to forest_edge_shift metres either way, from forest_edge_from metres off on: nearer, the
-// trees drawn where the map has forest carry the outline. 1 adds a finer scale (High, Ultra).
-uniform float forest_edge_shift = 8.0;
+// each triangle and a wood's outline would show the grid in steps. Forest edges instead wander:
+// up to forest_edge_near metres either way from forest_edge_from metres off, where drawn trees
+// still stand on the map's forest, up to forest_edge_far from forest_edge_far_from on. Nearer,
+// the trees carry the outline. Never half a cell or more: beyond that the colours no longer say
+// where the edge is. 1 adds a finer scale (High, Ultra).
+const float COVER_GRID = 16.0;
+uniform float forest_edge_near = 4.0;
+uniform float forest_edge_far = 7.5;
 uniform float forest_edge_from = 120.0;
+uniform float forest_edge_far_from = 500.0;
 uniform float forest_edge_detail = 1.0;
 
 varying vec3 world_position;
@@ -116,16 +121,17 @@ float weight(vec3 colour, vec3 kind, float nearest) {
 	return w < 0.001 ? 0.0 : w;
 }
 
-// How far, in metres and either way, the forest edge at `place` moves: noise of two scales,
-// each faded out before it shrinks below a pixel, so far edges never crawl as the camera moves.
-float forest_edge_offset(vec2 place, float metres_per_pixel) {
-	float offset = (ground_noise(place / 40.0) - 0.5) * 1.4
-		* (1.0 - smoothstep(10.0, 20.0, metres_per_pixel));
+// How far, as a share (-1 to 1) of the largest shift, the forest edge at `place` moves: noise
+// of two scales, each faded out before it shrinks below a pixel across the screen (`footprint`,
+// metres per pixel along the screen's finer axis), so edges never crawl as the camera moves.
+float forest_edge_offset(vec2 place, float footprint) {
+	float offset = (ground_noise(place / 40.0) - 0.5) * 2.2
+		* (1.0 - smoothstep(10.0, 20.0, footprint));
 	if (forest_edge_detail > 0.0) {
-		offset += (ground_noise(place / 13.0) - 0.5) * 0.6
-			* (1.0 - smoothstep(3.0, 6.0, metres_per_pixel));
+		offset += (ground_noise(place / 13.0) - 0.5) * 0.8
+			* (1.0 - smoothstep(3.0, 6.0, footprint));
 	}
-	return clamp(offset, -1.0, 1.0) * forest_edge_shift;
+	return clamp(offset, -1.0, 1.0);
 }
 
 // A texture laid on the ground from above, `patches` mixing its two scales: albedo out, the
@@ -186,25 +192,40 @@ void fragment() {
 	float w_urban = weight(colour, cover_urban, nearest);
 	float w_commercial = weight(colour, cover_commercial, nearest);
 	float total = w_meadow + w_farmland + w_forest + w_industrial + w_rock + w_urban + w_commercial;
-	// Forest edges: how far the interpolated colour has come from the nearest other cover
-	// towards forest (0 there, 1 at forest, the edge at a half) moves by noise in metres, through
-	// its rate of change on screen. The other covers keep their shares of what is not forest.
+	// Forest edges. Between a forest vertex and another cover's the colour mixes linearly: with
+	// t the share of the way to forest, the distances are (1 - t)² D and t² D, so
+	// forestness = t² / (t² + (1 - t)²), and back t = r / (1 + r) with r = √(f / (1 - f)). t runs
+	// from 0 to 1 over one grid cell, so it moves 1 / COVER_GRID per metre (a little more across
+	// the diagonal): the edge, at t = ½, moves by noise in metres without screen derivatives.
+	// Under half a cell, the edge stays within the cells where the colours mix and meets the
+	// cells of one cover without a step. The other covers keep their shares of what is not forest.
 	float forestness = nearest_rest / max(d_forest + nearest_rest, 1e-6);
-	float metres_per_pixel = max(fwidth(world_position.x), fwidth(world_position.z));
-	float forestness_per_pixel = max(fwidth(forestness), 1e-5);
-	float edge_fade = smoothstep(forest_edge_from, forest_edge_from * 2.0, length(VERTEX));
-	if (edge_fade > 0.0 && forestness > 0.02 && forestness < 0.98) {
-		float metres = forest_edge_offset(world_position.xz, metres_per_pixel) * edge_fade;
-		float shifted = forestness + metres / metres_per_pixel * forestness_per_pixel;
-		float soft = max(forestness_per_pixel, 0.02);
-		float wooded = smoothstep(0.5 - soft, 0.5 + soft, shifted);
-		float r_meadow = weight(colour, cover_meadow, nearest_rest)
-			+ weight(colour, cover_orchard, nearest_rest) + weight(colour, cover_town, nearest_rest);
-		float r_farmland = weight(colour, cover_farmland, nearest_rest);
-		float r_industrial = weight(colour, cover_industrial, nearest_rest);
-		float r_rock = weight(colour, cover_rock, nearest_rest);
-		float r_urban = weight(colour, cover_urban, nearest_rest);
-		float r_commercial = weight(colour, cover_commercial, nearest_rest);
+	float ratio = sqrt(forestness / max(1.0 - forestness, 1e-6));
+	float t = ratio / (1.0 + ratio);
+	float footprint = min(length(dFdx(world_position.xz)), length(dFdy(world_position.xz)));
+	float t_soft = clamp(fwidth(t), 0.002, 0.02);
+	float distance_m = length(VERTEX);
+	float edge_fade = smoothstep(forest_edge_from, forest_edge_from * 2.0, distance_m);
+	if (edge_fade > 0.0 && forestness > 1e-4 && forestness < 1.0 - 1e-4) {
+		float reach = mix(forest_edge_near, forest_edge_far,
+			smoothstep(forest_edge_far_from * 0.6, forest_edge_far_from, distance_m));
+		float metres = forest_edge_offset(world_position.xz, footprint) * reach * edge_fade;
+		float shifted = t + metres / COVER_GRID;
+		float wooded = smoothstep(0.5 - t_soft, 0.5 + t_soft, shifted);
+		// The other cover is the one at the far vertex, unmixed from the forest: judged from
+		// the mixed colour, near the forest it would be whichever lies nearest forest's colour.
+		vec3 other = (colour - cover_forest * t) / max(1.0 - t, 0.02);
+		float nearest_other = min(min(min(distance2(other, cover_meadow), distance2(other, cover_orchard)),
+			min(distance2(other, cover_town), distance2(other, cover_farmland))),
+			min(min(distance2(other, cover_industrial), distance2(other, cover_rock)),
+			min(distance2(other, cover_urban), distance2(other, cover_commercial))));
+		float r_meadow = weight(other, cover_meadow, nearest_other)
+			+ weight(other, cover_orchard, nearest_other) + weight(other, cover_town, nearest_other);
+		float r_farmland = weight(other, cover_farmland, nearest_other);
+		float r_industrial = weight(other, cover_industrial, nearest_other);
+		float r_rock = weight(other, cover_rock, nearest_other);
+		float r_urban = weight(other, cover_urban, nearest_other);
+		float r_commercial = weight(other, cover_commercial, nearest_other);
 		float rest = (1.0 - wooded)
 			/ (r_meadow + r_farmland + r_industrial + r_rock + r_urban + r_commercial);
 		w_forest = wooded < 0.001 ? 0.0 : wooded;
