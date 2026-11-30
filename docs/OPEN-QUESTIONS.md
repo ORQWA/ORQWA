@@ -3,6 +3,30 @@
 Things to review or decide together. Newest first; remove entries once settled. Work that is
 decided but not done goes into a GitHub issue instead.
 
+## Distant forest beyond the route's corridor (2026-11-30)
+
+Trees are placed only within the corridor, 1.5 km either side of the route. Beyond it, the
+coarse horizon land guesses forest from the slope on 240 m cells (`orqwa-world/src/horizon.rs`)
+and draws it as R146's canopy texture. Native renders of Twann – Chasseral and Interlaken –
+Brienz on High and Ultra show where that guess goes wrong: Lake Brienz's wooded south shore
+shows no forest, the guessed edges along Chasseral's far ridges are 240 m steps, and flat
+forest is missed while steep pasture reads as forest.
+
+Octahedral tree impostors for High and Ultra are parked. An upper bound came before any bake:
+the corridor's own trees drawn as meshes out to 5500 m (instead of 2200 m on High and 3240 m
+on Ultra), with a coarser LOD bias as well, changed fewer than 0.3 % of the pixels beyond
+2.2 km by more than 20/255, and nothing visible to the eye. Haze and the canopy texture
+already read as forest at 2.2–5 km, and impostors can at best match the meshes they replace.
+Placing impostor trees on the slope guess beyond the corridor would make its errors visible.
+
+To decide:
+
+- **Where forest data beyond the corridor comes from.** ORQWA World files (ADR 0042) can carry
+  it: their land cover and trees may come from surveyed maps and lidar out to the horizon.
+  Generated courses have only the slope guess.
+- **When to reopen impostors:** once real forest data reaches beyond the corridor, and a
+  render shows a view where trees beyond 5 km would be seen (clear air or a nearer far ridge).
+
 ## Group endings a friend cannot tell (2026-11-15)
 
 Friends read whether the organizer removed them or ended the group from QUIC close codes
