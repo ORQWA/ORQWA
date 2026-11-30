@@ -199,6 +199,9 @@ void fragment() {
 	// the diagonal): the edge, at t = ½, moves by noise in metres without screen derivatives.
 	// Under half a cell, the edge stays within the cells where the colours mix and meets the
 	// cells of one cover without a step. The other covers keep their shares of what is not forest.
+	// Where a triangle mixes forest with two other covers, the mix is not along one line and t
+	// is only near; it still runs from 0 at the other covers to 1 at forest, so the edge stays
+	// inside the triangle and the shift stays within the same bound.
 	float forestness = nearest_rest / max(d_forest + nearest_rest, 1e-6);
 	float ratio = sqrt(forestness / max(1.0 - forestness, 1e-6));
 	float t = ratio / (1.0 + ratio);
