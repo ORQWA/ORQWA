@@ -310,3 +310,28 @@ Foreground trim callbacks are no longer delivered from API 34, so
 [ComponentCallbacks2](https://developer.android.com/reference/android/content/ComponentCallbacks2)
 cannot be the sole trigger for current phones. Checks run at allocation checkpoints rather
 than depending on those callbacks.
+
+## Amendment 2026-11-30: signing apart from the build
+
+A dependency review found the release key within reach of third-party code. CI mounted the
+keystore and set its password in the container that ran `cargo build`, so every crate's build
+script and proc macro ran beside it, as did Gradle and its plugins during Godot's export; Godot
+also passed the password to Gradle on its command line. One compromised crate update could have
+copied the key, and with it anyone could sign an APK that riders' tablets accept as an update
+to ORQWA.
+
+- **Unsigned export.** The export preset sets `package/signed=false`: Godot's Gradle build
+  produces `dist/ORQWA-android-arm64-unsigned.apk`. `scripts/build-android.sh` refuses to run
+  with `ORQWA_RELEASE_KEYSTORE` or its password set.
+- **Signing.** `scripts/sign-android.sh` zip-aligns the APK (16 KB pages for the native
+  libraries), signs it with `apksigner` from build tools 36.1.0, with the release key when given
+  and the debug key otherwise, and verifies it. Local builds call it with the debug key, as
+  before.
+- **CI.** The `android` job builds unsigned with no secret and uploads that APK. A new
+  `android-sign` job, which the release waits for, checks out afresh, so nothing a build left
+  behind runs, and runs only that script on the runner's Android SDK (the same build tools the
+  image pins). Only it gets the two secrets, and only on tags; other runs sign with a debug key
+  kept in the Actions cache, so test builds still install over one another.
+- **Unchanged.** The release key and its alias, and the signature: scheme v2 only, as Godot's
+  Gradle build signed 0.7.0, so riders' updates install as before. A tag's APK is still
+  Godot's release export and every other build its debug export.
