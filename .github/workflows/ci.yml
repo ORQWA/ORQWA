@@ -382,10 +382,18 @@ jobs:
       # US$10,000 a year, which ORQWA does not.
       - name: Build installer
         run: |
-          dotnet tool install --global wix --version 7.0.0
+          $wixVersion = '7.0.1'
+          dotnet tool install --global wix --version $wixVersion
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $uiExtension = "WixToolset.UI.wixext/$wixVersion"
+          $utilExtension = "WixToolset.Util.wixext/$wixVersion"
+          foreach ($extension in $uiExtension, $utilExtension) {
+            wix extension add $extension -acceptEula wix7
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           $version = (Get-Item dist\ORQWA\ORQWA.exe).VersionInfo.ProductVersion
-          wix build -acceptEula wix7 -arch x64 -d "Version=$version" -d "AppDir=dist\ORQWA" `
+          wix build -acceptEula wix7 -arch x64 -ext $uiExtension -ext $utilExtension `
+            -d "Version=$version" -d "AppDir=dist\ORQWA" `
             scripts\release\ORQWA.wxs -o dist\ORQWA-windows-x86_64.msi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       # Installs, checks what a rider gets and uninstalls again: a broken installer fails here,
@@ -397,6 +405,9 @@ jobs:
           $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\ORQWA.lnk"
           $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'install.log'
           if ($run.ExitCode) { Get-Content install.log -Tail 40; throw "install failed: $($run.ExitCode)" }
+          if (Select-String -Path install.log -SimpleMatch 'Doing action: LaunchOrqwa' -Quiet) {
+            throw "Silent installation attempted to launch ORQWA"
+          }
           foreach ($path in "$installed\ORQWA.exe", "$installed\orqwa_gd.dll", $shortcut) {
             if (-not (Test-Path $path)) { throw "not installed: $path" }
           }
@@ -415,8 +426,11 @@ jobs:
           $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$old`"", '/qn'
           if ($run.ExitCode) { throw "Previous ORQWA install failed: $($run.ExitCode)" }
           if (-not (Test-Path "$env:ProgramFiles\ORQWA\ORQWA.exe")) { throw "Previous ORQWA not installed" }
-          $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'upgrade.log'
+          $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/passive', '/norestart', '/l*v', 'upgrade.log'
           if ($run.ExitCode) { Get-Content upgrade.log -Tail 40; throw "upgrade failed: $($run.ExitCode)" }
+          if (Select-String -Path upgrade.log -SimpleMatch 'Doing action: LaunchOrqwa' -Quiet) {
+            throw "Passive upgrade attempted to launch ORQWA"
+          }
           foreach ($path in "$env:ProgramFiles\ORQWA\ORQWA.exe", "$menu\ORQWA.lnk") {
             if (-not (Test-Path $path)) { throw "not installed by the upgrade: $path" }
           }

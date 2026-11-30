@@ -742,9 +742,10 @@ real trainers on macOS, use the CLI built by CI: see the [command-line guide](co
 Windows builds come from the `windows` CI job: `ORQWA-windows-x86_64.zip` (`ORQWA.exe` with
 `orqwa_gd.dll` beside it; keep both in one folder), the installer `ORQWA-windows-x86_64.msi`
 and `orqwa-cli-windows-x86_64.zip`, all under the run's artifacts. The installer is built from
-`scripts/release/ORQWA.wxs` with the WiX Toolset ([ADR 0023](adr/0023-windows-installer.md)),
-and the job installs and uninstalls it once to check it. Like the macOS app it is built natively on the runner (MSVC, with MSYS2's
-`sh` and `make` for FFmpeg).
+`scripts/release/ORQWA.wxs` with WiX and its matching UI and Util extensions
+([ADR 0023](adr/0023-windows-installer.md)). The job checks silent install and uninstall and
+upgrades a previous release in passive mode, as the in-app updater does. Windows builds run
+natively on the runner (MSVC, with MSYS2's `sh` and `make` for FFmpeg).
 FFmpeg's libraries come from `scripts/build-ffmpeg.sh` (a pinned, verified release; ADR 0010):
 built into the dev image, and once per platform in CI.
 

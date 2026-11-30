@@ -131,3 +131,10 @@ Options considered:
   download is checked by its size only.
 - **The first one by hand.** Releases before this change open the release page on Linux; the
   first release with it is downloaded by hand once.
+
+## Amendment 2026-11-30: open ORQWA after Windows setup (R311)
+
+On a successful interactive install or upgrade, the WiX UI extension shows **Launch ORQWA**,
+checked by default. **Finish** calls the Util extension's unelevated shell action when the box
+is checked, so ORQWA opens as the signed-in user. Passive and silent installs skip the dialog.
+The in-app updater starts ORQWA itself after a successful passive upgrade.
