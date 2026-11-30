@@ -40,7 +40,7 @@ var _segments: SegmentList = SegmentList.new()
 var _options: RideOptions = RideOptions.new()
 var _ghost: GhostPicker = GhostPicker.new()
 var _ride_button: Button = Button.new()
-## Ride the course's road free of its line (R308): no finish, change lane within the road.
+## Ride the course's road free of its line (R311): no finish, change lane within the road.
 var _free_button: Button = Button.new()
 var _free_ride: bool = false
 var _continuation: VBoxContainer = VBoxContainer.new()
@@ -691,7 +691,8 @@ func _show_continuation() -> void:
 func _show_continuation_point(point: Dictionary) -> void:
 	_continuation.visible = not point.is_empty()
 	_ride_button.visible = point.is_empty()
-	_free_button.visible = point.is_empty()
+	# A free ride starts at the beginning and ignores a saved place, so it stays offered.
+	_free_button.visible = true
 	_set_continuation_disabled(_building or _regenerating or _preparing_scene)
 	if point.is_empty():
 		_profile.set_rider_distance(0.0)
