@@ -1336,6 +1336,8 @@ the [open-world proposal](open-world-proposal.md); this phase is its Stage 0.
 - [x] A free ride records its place and saves as a FIT track with no route records
 - [x] Session and app tests, and the ride smoke test
 - [ ] Stage 1: area world, road graph and the rider on the graph (proposal Stages 1a–1c)
+- [ ] Later stages in the proposal; Stage 5 needs a local rider identity, profile transfer and
+  invite-first discovery ([ADR 0049](adr/0049-rider-identity-and-discovery.md))
 
 ### The name ORQWA (R102, [ADR 0026](adr/0026-the-name-orqwa.md))
 The project is named ORQWA (orca, torque and watt).

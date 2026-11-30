@@ -1,15 +1,18 @@
 # Proposal — Ride anywhere: an open road world for ORQWA
 
 - Status: **draft for maintainer discussion**
-- Date: 2026-11-29
+- Date: 2026-11-30
 - This is not an ADR. It proposes a direction, a staged delivery and the decisions needed to
   start.
-- Related: [ADR 0005](adr/0005-elevation-data.md) (terrain), [ADR 0007](adr/0007-course-files.md)
-  (course files), [ADR 0008](adr/0008-vector-tiles.md) (OpenStreetMap), [ADR 0020](adr/0020-realistic-look.md)
-  (realistic look), [ADR 0025](adr/0025-kept-worlds.md) (kept worlds), [ADR 0035](adr/0035-group-rides.md)
-  (group rides), [ADR 0040](adr/0040-world-residency.md) (world residency),
+- Related: [ADR 0002](adr/0002-sync-safe-storage.md) (profiles and file sync),
+  [ADR 0005](adr/0005-elevation-data.md) (terrain), [ADR 0007](adr/0007-course-files.md)
+  (course files), [ADR 0008](adr/0008-vector-tiles.md) (OpenStreetMap),
+  [ADR 0020](adr/0020-realistic-look.md) (realistic look), [ADR 0025](adr/0025-kept-worlds.md)
+  (kept worlds), [ADR 0035](adr/0035-group-rides.md) (group rides),
+  [ADR 0040](adr/0040-world-residency.md) (world residency),
   [ADR 0042](adr/0042-world-files.md) and [ADR 0043](adr/0043-signed-licensed-worlds.md)
-  (authored and signed worlds).
+  (authored and signed worlds), and [ADR 0049](adr/0049-rider-identity-and-discovery.md)
+  (identity, profile transfer and serverless discovery).
 
 ![Concept mockup of a Ride anywhere entry screen](images/open-world/ride-anywhere-mockup.png)
 
@@ -36,15 +39,18 @@ This proposal makes the world the primary object and the route optional:
 4. Make surface, sound and weather follow the place.
 5. Let riders meet in the same area, online with other people or in a private group
    offline, over the existing bounded networking.
-6. Make area data shareable by content hash, with IPFS as an optional transport.
+6. Make area data shareable by content hash, from peers, mirrors or optional IPFS.
+
+None of this needs an ORQWA account or an ORQWA-run server. A rider's identity is a local key,
+a session starts from an invite, and an area is content-addressed and can come from a peer, a
+mirror or the rider's own build. A server stays an optional convenience, never a dependency.
 
 **Ride anywhere is bounded to roads.** The rider chooses any road, but the bike follows the
 road graph; there is no riding across fields, parks or open terrain. The next section states
 the rule and why it stays.
 
-The first slice — free riding along the existing corridor's road — is prototyped and keeps the
-rider on that road. It validates road-following, surface resistance and trainer grade before
-area generation changes the world pipeline.
+Stage 0, free riding along the existing corridor's road, is done. It proved road-following,
+surface resistance and trainer grade before area generation changes the world pipeline.
 
 ## Design rule: the rider stays on the road network
 
@@ -69,9 +75,13 @@ These must hold before an area is rideable. Each is a test, not a convention.
    height. A test walks every graph sample and requires `RoadWidths::on_road` to find the drawn
    road at that height. Generated separately, the two drift at junctions, bridges and village
    pinch points, and the rider floats or clips.
-2. **Stable edge identity.** An edge is named by the map way it comes from and its segment range,
-   never by array order. Rebuilding the same area keeps every edge ID, so saved rides, ghosts,
-   group peers and area hashes agree. The area key carries the graph version.
+2. **Stable edge identity, and a way back when it changes.** An edge is named by the map way it
+   comes from, its segment range and a geometry fingerprint, never by array order. Rebuilding
+   the same extract keeps every edge ID, so saved rides, ghosts, group peers and area hashes
+   agree. A later extract may split or merge a way, so a saved ride also keeps a short anchor
+   polyline; reopening relocates to the nearest point on the same way, or to the nearest
+   ridable road, and says it did. The area key carries the graph version, so peers and hashes
+   never mix extracts.
 3. **Direction and lane are part of the position.** An edge knows its direction, one-way status,
    traffic side and lane count. A free position is `(edge, distance, lane, direction)`, and the
    lane is relative to the direction of travel. Turning round mirrors the lane instead of leaving
@@ -85,10 +95,158 @@ These must hold before an area is rideable. Each is a test, not a convention.
    the rolling resistance use that height.
 6. **The build is deterministic.** Every chunk is a pure function of the area key, the map tiles,
    the elevation samples and the generator version. Parallelism may change the order chunks
-   finish, never their bytes. A rebuild test hashes every chunk.
+   finish, never their bytes. Geometry is hashed at a fixed quantization, so an x86-64 build and
+   an ARM build agree; a rebuild test hashes every chunk, and a cross-build check compares the
+   two where CI provides them.
 7. **The live state has a migration.** Moving from `(along, lateral)` to `(edge, distance, lane)`
    changes `ride_state`, the HUD, saved positions, ghosts and group state. The old fields stay
    for one release or are translated at the boundary; a saved free ride reopens on the same edge.
+
+## Identity, profiles and trust without accounts
+
+A world session outlives a single ride: friends should recognize each other next week, and a
+rider should keep the same name, avatar and profile on a new device. ORQWA has neither accounts
+nor a server, and this proposal adds neither. The answer is a **local key pair and a signed
+card**, not a login. The same card works in a group ride; a world session is simply where it
+matters most.
+
+**A profile is local; an identity is a key.**
+
+- Each profile gets an Ed25519 key pair the first time it is used. The private key lives in
+  `profiles/<id>/identity.toml` with owner-only permissions where the platform supports them;
+  the data directory is already the rider's trust boundary, because it holds training-platform
+  tokens and ride history (ADR 0002).
+  A rider who syncs that directory syncs the key too; a device without the sync uses the
+  encrypted export below.
+- `RiderId` is the SHA-256 of the public key, shown as a short base32 fingerprint. It is stable
+  across devices when the profile is moved; no registry assigns or reserves it.
+- A **rider card** is a small signed document: format version, suite, `RiderId`, public key,
+  display name, avatar and, if the rider chooses, mass. It carries no FTP, heart rate, birth
+  year, accounts, rides or location. It is a label, not a credential.
+- A `RiderId` is a stable pseudonym, not a real name. It links a rider's sessions, so a rider
+  who does not want that joins as a guest or shares a card only with friends.
+- A card does not admit a rider to a session. Admission stays with the per-ride certificate and
+  invite of ADR 0035. A rider may put the card and a signature over
+  `(RideId, certificate fingerprint, RiderId)` in the reply, so the host can check a block
+  before admitting and peers can check that the card belongs to the link. Without it, the card
+  is fetched after admission and a block applies then. The attestation is optional: riding
+  works without an identity.
+
+**Moving a profile.** The profile already holds body and bike mass, drivetrain, power and
+heart-rate zones, units and display choices; the export carries them, so a new device starts
+with the same bike and zones, not only the name.
+
+- **Move to my device**: export an encrypted `.oqrider` file with the profile, the identity key
+  and, optionally, rider settings and HUD layout; never the training accounts or computer
+  settings. Encryption reuses primitives already in the tree (PBKDF2-HMAC-SHA-512 and
+  AES-256-GCM, ADR 0043); the passphrase never leaves the rider.
+- **Share my card**: export only the public card, as a file or a QR code. It cannot be used to
+  join as the rider and reveals only what the rider chose to show.
+- **Import**: verify the format and signature, show what will be created or merged, and never
+  overwrite an existing profile silently. Two profiles with the same `RiderId` offer a merge;
+  a different key is a different rider.
+- Transport is the rider's choice: the existing file-sync setup, a USB stick, a messenger or a
+  QR code in person. ORQWA uploads nothing.
+
+**Friends, blocks and reports.**
+
+- `friends.toml` and `blocks.toml` are local lists of `RiderId`s with pet names and dates.
+  There is no global friends graph and no friend request that needs a server.
+- A block refuses admission when the reply carries that card with a valid attestation and
+  hides the rider's card; otherwise the host removes the rider when the card arrives. It is a
+  convenience, not a security boundary: a determined rider can make a new key.
+- Without a hosted service there is no in-app report channel. **Report** means block locally and
+  optionally export the session details for the maintainers; the UI says so instead of
+  promising a report that goes nowhere.
+
+**What a session shares.**
+
+- The roster keeps today's minimum: name, rider-plus-bike mass, rider weight and avatar.
+- Power and cadence are exchanged as ride state. FTP, heart rate, birth year, accounts, ride
+  history and exact location are never part of a roster, a card or a peer message.
+- A card travels in the reply when the rider allows it, or is fetched after admission. A guest
+  can join with an ephemeral key and no card.
+- Changing weight or avatar updates the roster at a low rate. Changing profile during a ride is
+  not allowed; it ends the session or waits for the next one.
+
+**Loss and rotation.**
+
+- Losing the private key means a new `RiderId`. Friends re-add the new card; there is no
+  recovery service.
+- A card may name a successor key, signed by the old key, so friends can follow a deliberate
+  rotation. It does not recover a lost key or undo a block.
+
+**Why Ed25519, not the world suite.** A card must fit a QR code and be cheap to verify on a
+phone. The hybrid Ed25519 + ML-DSA-65 suite of ADR 0043 is right for multi-year world
+signatures but too large for a card. Cards carry a suite name, so a later post-quantum card
+format can be added without guessing which one a file uses.
+
+## Discovery and distribution without a central server
+
+No core flow may depend on an ORQWA-operated server. The project has no budget for one, riders
+ride offline, and a central directory would learn who rides where. Servers may appear as
+optional conveniences run by riders, clubs or mirrors; they are never the only path.
+
+| Need | First version | Optional later | Not built |
+| --- | --- | --- | --- |
+| Find a session | Invite code or QR over any channel | LAN beacon, community directory | ORQWA directory |
+| Connect across NAT | Direct QUIC and STUN; LAN or hotspot | Rider- or club-run relay | Project relay |
+| Move a profile | Encrypted file; card by file or QR | — | Account service |
+| Friends and blocks | Local lists | Signed friend lists | Global social graph |
+| Find an area | Local build or cache; peer seeding | HTTP mirrors, IPFS | Central CDN |
+| Weather | Preset | Free API | Paid or account API |
+
+**Finding a session.**
+
+- **First version: the invite is the rendezvous.** A host shares a code or QR through any
+  private channel. The code already carries the host's certificate pin, ride identifier,
+  addresses and, in a world session, the area key. No account, directory or presence service is
+  involved.
+- **Same network: a local beacon.** A host can announce a session on the LAN or hotspot,
+  opt-in, with no internet. A bounded UDP broadcast needs no new dependency; mDNS/DNS-SD is
+  nicer but is a new crate and needs approval. The beacon carries the same signed session
+  record as an invite, never ride state.
+- **Different homes: direct QUIC with STUN, no relay.** This is the existing ADR 0035 model.
+  STUN is a lookup, not a service the ride depends on: riders can name their own servers, and
+  LAN or hotspot needs none. Some networks, especially carrier-grade NAT, cannot connect. The
+  app says so and offers a local network, IPv6, port forwarding, or waiting for a later
+  rider-provided relay. A relay is a role a club or a technical rider can run; it is not a
+  project service, and it sees only ciphertext and connection metadata.
+- **Public discovery is not in the first version.** Finding strangers nearby needs hosting,
+  moderation and a privacy story the project does not have. If it comes later, the options are
+  a community-run directory of signed records, DNS records published by hosts, or a DHT; none
+  is an ORQWA-operated service. “Nearby” should be a coarse area chosen by the rider, never a
+  device location.
+- **Scheduled meetups** put a start time and time zone in the invite. Riders' clocks differ, so
+  the app shows a countdown and allows a bounded late join; there is no time server.
+
+**Finding an area.**
+
+- Two names keep request and result apart:
+  - `AreaKey` is the request: bounds, source snapshot date, zoom, generator version, road graph
+    version and format version.
+  - `BuildId` is the result: the hash of the manifest and its chunk list.
+- Chunks are content-addressed. A chunk store can share chunks between neighbouring areas, so a
+  new area downloads only what it lacks. Whole-area bundles remain useful for export and for
+  devices that cannot build.
+- Sources, in order: local cache, an admitted peer over the session link, HTTP mirrors, optional
+  IPFS, then local generation. Every result is verified by hash before use.
+- Map and elevation tiles still come from their public sources or a mirror; ORQWA does not
+  proxy them. A prepared area is offline.
+- Peer seeding is opt-in and bounded: only admitted riders, a byte budget, a stop control, and
+  no seeding of paid or licensed worlds.
+- A hash proves integrity, not authorship. A publisher can sign a manifest with its own key;
+  maintainer worlds keep the hybrid signature of ADR 0043. Neither is a central authority.
+- **A hash is also a fingerprint of a place.** Fetching a private area by hash from a public
+  source reveals where the rider is going. Private areas travel only over authenticated peer
+  links; public manifests use coarse bounds and never the rider's exact start or home.
+- Attribution and source dates travel with the manifest and are shown in the app and in exports.
+- An area is a snapshot. A newer map or elevation extract makes a new `AreaKey`; chunks from
+  different keys are never mixed. Updating keeps the old area until the new build is complete.
+
+**What a server would still be good for.** A mirror for popular areas, a relay for unreachable
+networks, a directory for public events. Each is optional, replaceable and outside the core
+ride. The app must work with none of them.
 
 ## How the rider chooses a direction
 
@@ -154,9 +312,10 @@ rider is doing:
 | --- | --- |
 | **Riding → Steering** | Mode (auto-follow, manual, phone); sensitivity; dead zone; recentre; invert; gamepad; whether the plain arrows steer or move the camera |
 | **Riding → Surfaces & sound** | Surface audio volume and layers (tyre, gravel, cobbles, dirt); live weather opt-in; time of day |
-| **World → Downloads** | Prepared areas and their size; storage limit; prefetch ahead; delete an area; allow downloads over mobile data |
+| **Rider → Identity** | My card and QR; move a profile to another device; import a card or profile; known riders; blocked riders |
+| **World → Downloads** | Prepared areas and their size; shared chunk store; storage limit; prefetch ahead; delete an area; seed to friends (off by default); allow downloads over mobile data |
 | **World → Sources** | HTTP mirrors; IPFS on or off; verify by hash; publish an area (off by default) |
-| **Sessions → Privacy** | Default mode (solo, private, online); public listing; friends-only; share the area with a joiner; block and report |
+| **Sessions → Privacy** | Default mode (solo, private, online); invite-only; share the area with a joiner; block; export details; public listing (later, disabled) |
 | **Sessions → Group** | Invite code, QR code, LAN and offline mode, voice, rider limit |
 
 **Rules for the interface.**
@@ -173,7 +332,9 @@ rider is doing:
   pointer.
 
 **What this costs.** These are real screens and states: roughly one PR per page group, plus
-the in-ride indicators and their translations. The stage sizes below include them.
+the in-ride indicators and their translations. Profile identity and transfer add one storage
+format, one reply field and one settings page, not a new service. The stage sizes below include
+them.
 
 ## Why this is a natural next step
 
@@ -188,11 +349,14 @@ The expensive parts are already here:
 | Streaming around the rider | `world_streaming.gd` already uploads chunks near the rider first and keeps a bounded residency |
 | Weather, seasons and sound | Time-of-day and weather presets, rain, wind, drivetrain sound, seasonal materials |
 | Group riding | `orqwa-net`: host-star QUIC, invite codes, TLS pinning, bounded state at 5 Hz, up to eight riders |
+| Rider profiles | `profiles/<id>/profile.toml` per rider, file-synced (ADR 0002); no account, but no stable cross-session identity either |
+| Discovery | Invite codes only; no LAN beacon, directory or relay |
 | Authored and sold worlds | Signed `.oqx` worlds with streamed sections, licences and attribution |
 | Physics and trainer control | Full speed model, grade, difficulty, descent modes; trainer receives simulated grade |
 
-What is missing is the **area** as a first-class object. That is a large change, but it reuses
-most of the generation code rather than replacing it.
+What is missing is the **area** as a first-class object, and the identity and distribution
+pieces that let riders share one without a service. That is a large change, but it reuses most
+of the generation and networking code rather than replacing it.
 
 ## Relationship to the current roadmap
 
@@ -204,6 +368,7 @@ rewrite of the world pipeline.
 | Route courses and `.oqc` files (R32–R37, ADR 0007) | Stay as they are. A route becomes one way to choose a line through an area. |
 | Authored and signed worlds (R282–R299, ADR 0042–0043) | Complementary. Generated areas give breadth; authored worlds give hero places. Paid worlds keep their signed, non-public path. |
 | Group rides (R159–R169, ADR 0035) | Reused. World sessions add a place-based way to meet, from an offline private group on a LAN to an online session with other people; they do not replace invite-based group rides. |
+| Profiles and file sync (ADR 0002) | Reused. A profile stays a local file; an identity key and a signed card are added beside it, not an account. |
 | World residency and streaming (ADR 0040, R223–R224) | Reused. Area chunks go into the same store and are read on demand. |
 | Realistic look and graphics presets (R89, ADR 0020) | Reused. The area builder produces the same kinds of meshes; quality presets still decide detail. |
 | Map detail and road surfaces (R142–R144, ADR 0033) | Extended. Area roads use the same surface detail; free riding makes it matter. |
@@ -227,8 +392,12 @@ acceptance items. That is a maintainer decision, not a technical dependency.
   resistance by surface and stays on the road, but the classification is not yet taken from
   map tags or weather.
 - Weather is a preset. Nothing connects the place and the day to the ride.
-- Riders meet only through an invite. There is no notion of “who is riding near here”.
-- Scenery is shared as files. There is no content-addressed way to fetch a known area.
+- Riders meet only through an invite. There is no stable rider identity, no LAN beacon and no
+  directory; public listing would need hosting and moderation the project does not have.
+- Scenery is shared as whole files. There is no chunk-level content addressing, so neighbouring
+  areas cannot share work and a group cannot seed one area to each other.
+- Profiles are local files with no identity across devices or sessions. Group rides
+  authenticate a per-ride certificate, not a rider.
 
 ## Proposal at a glance
 
@@ -241,8 +410,8 @@ acceptance items. That is a maintainer decision, not a technical dependency.
 | 2. Ring streaming | Seamless movement across area boundaries with bounded memory | 4–6 PRs |
 | 3. Ride anywhere | Choose a place, ride without a route, save the ride | 3–4 PRs |
 | 4. Surface, sound, weather | The place is felt: resistance, tyre sound, live conditions | 4–6 PRs |
-| 5. World sessions | Solo, a private group offline or online, or an online session with other people | 4–6 PRs |
-| 6. Distributed scenery | Content-addressed area bundles, HTTP first, IPFS optional | 4–8 PRs |
+| 5. World sessions | Solo, a private group offline or over the internet, or an invite-only online session | 4–6 PRs |
+| 6. Distributed scenery | Content-addressed chunks and area bundles from peers, mirrors or optional IPFS | 4–8 PRs |
 | 7. Scheduled meetups | Optional events with shared weather and time | later |
 
 Each stage is independently useful and can stop without leaving the product broken. Stages 1
@@ -296,20 +465,26 @@ changing the ride.
 
 **Scope.**
 
-- An `AreaKey` (projection origin, size, source zoom, generator version) and an area manifest.
+- An `AreaKey` (bounds, source snapshot, zoom, generator and graph versions, format version)
+  and an area manifest. `AreaKey` names the request; a separate `BuildId` hashes the result.
 - `orqwa_world::generate_area` beside `generate`: the same chunk pipeline — terrain, land cover,
   buildings, urban surfaces, water, vegetation, props, barriers, earthworks — driven by the
   area's bounds and `Osm::area`, not a `Route`.
 - A fixed test path through the area for the builder and the render tools, so the area can be
   inspected before a rider exists.
 - A deterministic build and chunk hashes (invariant 6).
-- Area chunks written to the existing world store, indexed by `AreaKey`.
+- Area chunks written to the existing world store, content-addressed and indexed by `AreaKey`.
+  Prefer a global geographic chunk grid over area-local chunks, so neighbouring areas share
+  chunks; the session frame is a rendering transform, not a storage key. If the existing store
+  cannot take that shape yet, keep the manifest chunk-level so a later move does not invalidate
+  areas.
 
 **Acceptance.**
 
 - Build a 2 × 2 km area around a point with no GPX file.
 - Terrain, roads, buildings and water match the same area built from a route through it.
-- The same area built twice produces the same chunk hashes.
+- The same area built twice produces the same chunk hashes, including across the x86-64 and
+  ARM builds CI provides.
 - A prepared area renders offline from its cached terrain and map tiles.
 - Existing route worlds still build and ride unchanged.
 
@@ -323,7 +498,8 @@ changing the ride.
   widths, one-way and traffic side, layers and connectivity.
 - One fitted centreline per edge, shared with the drawn road (invariant 1); each graph sample
   carries its edge ID, distance, width and height.
-- Stable edge IDs from the map way and segment range (invariant 2).
+- Stable edge IDs from the map way, its segment range and a geometry fingerprint (invariant 2);
+  a saved ride also keeps an anchor polyline so a later extract can relocate it.
 - Dead ends, turn restrictions, ferries and private ways are classified, not invented.
 - Validation: every edge connects, every sample is on the drawn carriageway, stacked roads are
   separated by height, and a rebuild keeps every ID.
@@ -334,6 +510,7 @@ changing the ride.
 - Every graph sample passes `RoadWidths::on_road` at the sample's height.
 - A rebuild keeps every edge ID and every chunk hash.
 - The graph reports dead ends, ferries and private ways instead of routing through them.
+- A saved ride reopens after an extract update, or names the road it lost and where.
 
 ### Stage 1c — Rider on the graph
 
@@ -355,7 +532,8 @@ changing the ride.
   crossing the verge.
 - A wander ride leaves the start, crosses several junctions and returns without entering a dead
   end it cannot leave.
-- A saved free ride reopens on the same edge.
+- A saved free ride reopens on the same edge, or on the nearest point after an extract change,
+  with a warning.
 - A rider crossing a tile boundary keeps a continuous position (invariant 4).
 - Existing route worlds still build and ride unchanged.
 
@@ -364,7 +542,8 @@ changing the ride.
 - How much detail at the edge: build a margin beyond the playable area so the horizon and
   prefetch have data.
 - How to handle borders, coastlines and very dense cities without a route to guide the build.
-- How are edge IDs versioned when OpenStreetMap splits a way differently in a later extract?
+- How much relocation is acceptable when a way splits or merges, and when should the app ask
+  instead of choosing?
 
 ## Stage 2 — Ring streaming
 
@@ -374,13 +553,14 @@ changing the ride.
 
 - A streamer in `orqwa-app` that keeps a ring of chunks around the rider, loads ahead along the
   road and speed, and releases what falls behind.
-- Area stores keyed by `AreaKey`; a small LRU of recent areas; prefetch of the next tile and
-  the roads that leave the current one.
+- Area stores keyed by `AreaKey` and content-addressed chunks; a small LRU of recent areas;
+  prefetch of the next tile and the roads that leave the current one.
 - Seamless terrain and road stitching across tiles; shared elevation and map inputs; the road
   graph stays connected across the boundary.
-- One session frame (invariant 4): the projection origin is chosen once per ride and every
-  area's chunks are placed in it. Crossing a boundary changes chunks, not coordinates. If an
+- One session frame (invariant 4): crossing a boundary changes chunks, not coordinates; if an
   area must carry its own origin, rebase the loaded chunks, rider, ghosts and peers in one step.
+- Prefetch ahead along the current road and the likely next branch, not only a ring; cancel
+  work the rider has passed or turned away from.
 - The existing quality presets and memory checks apply; Android keeps its storage and memory
   guards.
 - A coarse horizon that fills gaps while detailed chunks arrive, as the current distant land
@@ -405,8 +585,8 @@ changing the ride.
 
 - A **Ride anywhere** entry beside the course library: a map, place search, a start pin and
   “Ride here”; optionally “Surprise me”.
-- The pin snaps to the nearest ridable road. Search results show that road; if there is none
-  within a reasonable distance, say so instead of starting in a field.
+- The pin snaps to the nearest ridable road, up to 2 km away, and shows which road it chose.
+  Beyond that it says there is no road nearby instead of starting in a field.
 - The download prompt and prefetch indicator from Stage 2, with the mobile-data setting from
   the interface section.
 - A free ride has no finish and no route profile. The HUD shows position, elevation, grade,
@@ -466,34 +646,46 @@ a set of riders. It has three modes:
   same authenticated transport as group rides. It can run **entirely offline** on a local
   network, a hotspot or a direct link, with no internet and no rendezvous service, or over the
   internet with the same codes. A joiner who lacks the area can receive a bounded, verified
-  area bundle from the host over the local connection; otherwise each rider prepares the area
-  from their own cache.
-- **Online with other people.** The first version is **invite-only over the internet**: the same
-  codes and authenticated transport as a private group, with riders in different places. Public
-  discovery — listing an area session so nearby riders can find it — is a later, separate
-  decision; friends-only and invite-only sessions stay private. A small rendezvous directory can
-  come later; it is not required for the first version.
+  area bundle from the host over the connection; otherwise each rider prepares the area from
+  their own cache.
+- **Online with other people.** Invite-only over the internet in the first version: the same
+  codes and transport as a private group, with riders in different places. Public discovery is
+  a separate, later decision (see
+  [Discovery and distribution](#discovery-and-distribution-without-a-central-server)); it is
+  not part of this stage.
 
 **Scope.**
 
 - Extend `orqwa-net` from invite-only group rides to a world session that carries the `AreaKey`,
   road graph version and generator version.
 - Exchange only rider state: road position, lane, heading, speed, power, cadence, avatar, name.
-  Never trainer commands, heart rate or local recording.
+  A rider may also put a signed card in the reply or present it after admission (see
+  [Identity, profiles and trust](#identity-profiles-and-trust-without-accounts)); the card is
+  optional.
 - Interest management: nearby riders only, a bounded roster, 5 Hz coalesced state, the same
   resource limits as today.
-- The offline private group reuses the existing LAN and local-test modes; it starts no STUN, no
-  public discovery and no internet connection.
+- The offline private group reuses the existing LAN and local-test modes.
+- A joiner whose `AreaKey` differs is offered the host's verified bundle when the host allows
+  sharing, or told which input differs. It is never silently placed in a different world.
+- No relay is added; the discovery section states the limit and the later rider-run option.
 
 **Acceptance.**
 
 - Solo riding works with no network at all.
 - A private group rides together on a LAN with no internet, including when one rider needs the
   area bundle from the host.
-- An online session shows invited riders in the same area on the same roads; public listing is
-  opt-in, separate and later.
+- An online session shows invited riders in the same area on the same roads; no directory is
+  contacted.
+- A guest, a local profile and an imported identity can all join; identity never changes
+  physics, trainer control or the saved activity.
+- A profile exported on one device imports on another with the same `RiderId`; a shared card
+  carries no private key and no training accounts.
+- Importing a profile or resolving a `RiderId` contacts no server.
 - A dropped rider reconnects or disappears without ending the local ride.
-- A rider with a different area, road graph or generator is refused with a clear message.
+- A rider with a different area, road graph or generator is offered the bundle or refused with
+  a clear message.
+- A host can block a card-bearing rider by `RiderId`; a guest can be removed but may return
+  with a new key, as the guide says.
 - No remote message can change local physics, trainer control or the saved activity.
 
 ## Stage 6 — Distributed scenery
@@ -503,28 +695,44 @@ central content server.
 
 **Scope.**
 
-- Content addressing: an area manifest hashes its inputs, road graph version, generator
-  version, licence, attribution and chunk list. The hash is the area's identity.
+- `AreaKey` names the request and `BuildId` the result, as in
+  [Discovery and distribution](#discovery-and-distribution-without-a-central-server).
+- Content-addressed chunks, not only whole-area bundles: a chunk store shares chunks between
+  neighbouring areas, so a new area downloads only what it lacks. Whole-area bundles remain a
+  convenience for export and for devices that cannot build.
 - Two bundle types:
   - **Inputs bundle** (small): terrain and map tiles plus the manifest. Anyone can rebuild the
     area locally and verify the result.
   - **Built bundle** (large): the generated chunks, for devices that cannot afford the build.
     Verified against the manifest hash and, where trust matters, a signature.
-- A `ScenerySource` boundary: local cache first, then HTTP, then optional IPFS. The rest of the
-  app does not know which one answered.
+- A `ScenerySource` boundary: local cache, then an admitted peer over the session link, then
+  HTTP mirrors, then optional IPFS, then local generation. The rest of the app does not know
+  which one answered.
+- Peer seeding is opt-in and bounded: admitted riders only, a byte budget, a stop control, and
+  no seeding of paid or licensed worlds. It is the no-server path for a group.
 - IPFS is a transport, not a guarantee: content must be pinned by someone, gateways can be
-  slow, and the app must fall back to direct downloads or local generation.
+  slow, and the app must fall back to peers, direct downloads or local generation.
+- A hash proves integrity, not authorship. A publisher can sign a manifest with its own key;
+  maintainer worlds keep the hybrid signature of ADR 0043.
 - Paid and licensed worlds stay out of public swarms; they keep the signed `.oqx` path of
   ADR 0043.
-- Publishing an area reveals where it is; default to not publishing and offer coarse tiles or
-  explicit consent. The World and Sources settings in the interface section hold the controls.
+- Publishing an area reveals where it is; default to not publishing. A hash is also a
+  fingerprint of a place, so private areas travel only over authenticated peer links, and
+  public manifests use coarse bounds and never the rider's exact start or home. The World and
+  Sources settings in the interface section hold the controls.
+- Attribution and source dates travel with the manifest and are shown in the app and in
+  exports.
 
 **Acceptance.**
 
-- Two devices fetch the same area by hash and produce the same world.
-- A tampered bundle is refused before any chunk is used.
+- Two devices with the same `AreaKey` produce the same `BuildId`.
+- An adjacent area downloads only the chunks it lacks.
+- A group with one prepared host serves the area to joiners over the session link, verified by
+  hash; on a LAN, with no internet.
+- A tampered chunk or bundle is refused before any chunk is used.
 - A cached area rides offline; an uncached area falls back to generation.
-- Removing IPFS support leaves the feature working over HTTP.
+- Removing IPFS support leaves peer seeding, HTTP and generation working.
+- A public fetch reveals only the coarse area; a private area is not announced.
 
 ## Stage 7 — Scheduled meetups (optional)
 
@@ -533,8 +741,8 @@ weather and time.
 
 **Scope.**
 
-- A host schedules a session for an area and a road; friends join with a code or a public
-  listing, as in Stage 5.
+- A host schedules a session for an area and a road; friends join with a code or, once it
+  exists, a public listing. The invite carries the start time; there is no time server.
 - Shared conditions, rider state, voice (existing), no persistent world state.
 - Same limits and moderation as group rides. No global MMO, no always-on world server.
 
@@ -547,37 +755,43 @@ flowchart LR
   DEM[Terrain tiles] --> AREA[Area builder]
   OSM[OpenStreetMap tiles] --> AREA
   AREA --> ROAD[Road graph]
-  AREA --> MANIFEST[Area manifest + hash]
-  AREA --> STORE[Chunk store]
+  AREA --> MANIFEST[Area manifest + BuildId]
+  AREA --> CHUNKS[Content-addressed chunks]
   ROAD --> STREAM[Ring streamer]
+  CHUNKS --> STORE[Chunk store]
   STORE --> STREAM
   STREAM --> WORLD[Godot world]
   ROAD --> RIDE[Road-constrained free ride]
   MANIFEST --> CACHE[Local cache]
   HTTP[HTTP / mirrors] --> CACHE
   IPFS[IPFS, optional] --> CACHE
+  PEERS[Other riders] <--> CACHE
   CACHE --> AREA
   RIDER[Rider state] <--> NET[orqwa-net QUIC]
-  NET <--> PEERS[Other riders]
+  NET <--> PEERS
+  ID[Rider identity + card] --> NET
 ```
 
 **Core boundaries.**
 
-- `orqwa-world`: `AreaKey`, area road graph, deterministic chunk build, road surface sampling.
+- `orqwa-world`: `AreaKey`, `BuildId`, area road graph, deterministic chunk build, road surface
+  sampling.
 - `orqwa-app`: area preparation, ring streaming, free-ride orchestration, session mode.
 - `orqwa-session`: road-constrained free ride state, lane and junction choice, surface
   resistance.
 - `orqwa-domain`: `GroundSurface` and the resistance table.
+- `orqwa-storage`: profile identity, card export and import, friends and blocks.
 - `orqwa-net`: world sessions (`solo`, `private group`, `online`), LAN/direct or internet
-  transport, presence and bounded state. An offline private group never starts discovery or
-  internet access.
+  transport, presence and bounded state, and a card exchange in the reply or after admission.
+  An offline private group never starts discovery or internet access.
 - `orqwa-gd` and Godot: presentation only, as today.
 
 **What stays the same.**
 
 - All logic in Rust; Godot renders.
 - Existing route courses, video courses, workouts and authored worlds.
-- Offline-first: a prepared area is a local cache; no server is required to ride.
+- Offline-first: a prepared area is a local cache; no account or game server is required to
+  ride.
 - Small, reviewable PRs and an ADR for each significant decision.
 
 **Security and privacy principles.**
@@ -585,11 +799,15 @@ flowchart LR
 - No networking starts because the app opens. Area sessions and sharing are explicit opt-ins.
 - Area sessions reuse the authenticated, pinned, bounded transport of ADR 0035; remote state
   never changes local physics, trainer commands, heart rate or the saved activity.
-- Content is verified by hash before it is used. Paid or licensed content is verified by the
-  existing signatures before any parser sees it.
+- A rider identity proves continuity, not a person. It never admits a connection; the per-ride
+  certificate does. A copied card is a claim, not a key.
+- Content is verified by hash before it is used. A hash proves integrity, not authorship; a
+  signature names the publisher. Paid or licensed content is verified by the existing
+  signatures before any parser sees it.
 - Scenery data is data, never code. Parsers stay bounded and fuzzed.
 - Exact location is private by default. Public listings, if any, use coarse areas and explicit
-  consent; heart rate and home location never leave the rider's device.
+  consent; a private area is fetched over an authenticated link, not announced by its hash.
+  Heart rate and home location never leave the rider's device.
 - Paid worlds are never placed in public swarms.
 
 ## What this brings
@@ -601,7 +819,8 @@ already has.
 
 - **Riders** get a ride without a GPX, every road and valley as reachable content, and a reason
   to open ORQWA on a day without a planned workout. Friends can meet on a road network in a
-  private group or an online session instead of exchanging a course file first.
+  private group or an online session instead of exchanging a course file first, and a profile
+  moves between their own devices without an account.
 - **The project** gets a clear difference from route-based indoor cycling apps: an open world
   with training physics, not a game with a trainer bolted on. It reuses the existing terrain,
   map, world, streaming, weather, audio and networking work, and gives community content a path:
@@ -621,18 +840,20 @@ the same idea: a believable world, real physics, and the freedom to choose which
 | Riders expect to cut across terrain | The road-only rule feels restrictive | State it in the UI and the guide; the map shows the ridable network; a grassy track is still a road |
 | Settings sprawl | Riders cannot find the option they need | Group by task, not by subsystem; search; safe defaults; one page per group |
 | Mobile settings overload | The ride screen becomes a cockpit | Settings live in the settings window; the ride screen shows only what changes |
-| Sensor permission or hardware missing | The phone mode fails silently | Ask once, explain, show the setting disabled with the reason, fall back to auto-follow |
+| Phone sensor permission, drift or damage | The mode fails, pulls or distracts | Opt-in, calibrate, dead zone, recentre, fall back to auto-follow; only on a trainer; every mode works without it |
 | The map promises a road the graph lacks | A rider starts and cannot move | Draw the ridable graph, mark a result with no road nearby, and explain the rule in the guide |
 | Auto-follow takes an unwanted turn | The rider feels out of control | Announce the next turn, let the rider decline it, and hand control back the moment the controls are touched |
-| Phone sensor drifts or the phone is picked up | Steering pulls or jumps | Opt-in, calibrate before the ride, dead zone, recentre, and fall back to auto-follow |
-| Phone docked on the bars | Distraction or damage | Only while the bike is on a trainer; the app warns, and every mode works without it |
 | Generated scenery is weaker away from roads | Looks empty or wrong | Start with roads, land cover, water and vegetation; authored worlds for hero places; quality gates per stage |
 | Memory and GPU cost on mobile | Crashes or low FPS | Ring streaming, existing residency store, Android memory/storage checks, Low preset budgets |
-| Data licensing | Cannot ship derived data | Keep OSM attribution and ODbL terms in manifests; free data only; no proprietary imagery |
-| IPFS latency and availability | Poor first ride | HTTP first; local cache; generation fallback; IPFS optional |
-| Privacy | Exact location leaks | Off by default; coarse area in public listings; explicit consent; no heart rate or home location in state |
+| Data licensing | Cannot ship derived data | Keep OSM attribution and ODbL terms in manifests and exports; free data only; no proprietary imagery |
+| IPFS latency and availability | Poor first ride | Local cache and peers first; HTTP mirrors; generation fallback; IPFS optional |
+| Privacy | Exact location leaks | Off by default; coarse area if public listing is ever added; private areas over authenticated links; no heart rate or home location in state |
+| A rider's identity key is lost or copied | Friends cannot recognize the rider, or someone claims the card | The key is a local file; export/import is explicit; a card is a claim, not a credential; friends re-add a new key; no recovery service |
+| An area hash reveals a private place | Location privacy | Private areas only over authenticated peer links; public manifests use coarse bounds; never include the start point |
 | Offline group lacks the area | Friends cannot join without internet | Host shares a bounded, verified area bundle over the local connection; otherwise each prepares it from their cache |
-| Public session abuse | Bad experiences | Opt-in public listing, bounded sessions, block/report, no global chat; friends-only remains the default |
+| No relay on carrier-grade NAT | Some friends cannot connect | State the limit; LAN/hotspot, IPv6, port forwarding; a rider-provided relay is a later decision, not a project service |
+| Peer seeding costs upload | The host's connection saturates | Opt-in, byte budget, admitted riders only, stop control; prepare from cache first |
+| Public discovery attracts abuse | Bad experiences, no one to report to | No public listing in the first version; invite-only sessions; local block; a hosted report channel is a separate decision, not a promise |
 | Untrusted content | Parser or security bugs | Hash and signature checks; fuzz targets; bounded parsers; no code execution; paid worlds excluded from public swarms |
 | Determinism drift | Hashes and caches invalidate | Version the generator and road graph in the area key; rebuild on change; never mix versions silently |
 | Scope creep into an MMO | Endless work | Explicit non-goals; max eight riders; no persistent world state |
@@ -646,7 +867,10 @@ the same idea: a believable world, real physics, and the freedom to choose which
 - A route or world editor (authored worlds remain a separate, signed path).
 - Streaming proprietary aerial imagery or paid map data.
 - Replacing structured workouts, video courses or route rides.
-- A content delivery network. IPFS is one optional source among others.
+- A user account, a global friends graph or an ORQWA-operated directory.
+- A relay or content server operated by the project. Riders and clubs may run one; the app
+  must work without it.
+- A content delivery network. Peers, HTTP mirrors and IPFS are optional sources.
 - Sharing paid worlds. Their licence and signature rules stay as they are.
 
 ## Delivery and decision requested
@@ -666,14 +890,20 @@ Stage 7 is optional and last.
    - **A (recommended):** an area-builder spike behind `AreaKey`, with a small 2 × 2 km test
      area, a road graph and a test rider that cannot leave it. No UI changes.
    - **B:** defer the open world and keep the current route-based roadmap.
-4. Confirm that Stage 1 adds **no new external dependency**. IPFS, live weather and any
-   rendezvous service come later, each behind its own decision.
+4. Confirm that Stage 1 adds **no new external dependency**. IPFS, live weather, a LAN beacon
+   and any rendezvous service come later, each behind its own decision.
 5. Confirm the priority against the current roadmap (authored worlds and the shop, group-ride
    polish, graphics work) so the work does not compete silently with committed items.
+6. Approve that a rider identity is a local key pair and a signed card, not an account; a
+   profile moves as an encrypted file and a card introduces it, never through an ORQWA service
+   ([ADR 0049](adr/0049-rider-identity-and-discovery.md), proposed).
+7. Approve invite-first discovery: no ORQWA-operated directory, relay or CDN in the first
+   version. LAN discovery, public listing and rider-run relays are separate later decisions.
 
-**What the next PR would contain.** An `AreaKey` type, `orqwa_world::generate_area` beside
-`generate`, a fixed test path through a small 2 × 2 km area, and a chunk-hash test that builds
-the area twice. No rider, no road graph, no UI, no networking, no new dependency.
+**What the next PR would contain.** An `AreaKey` type and a `BuildId` hash,
+`orqwa_world::generate_area` beside `generate`, a fixed test path through a small 2 × 2 km
+area, and a chunk-hash test that builds the area twice. No rider, no road graph, no UI, no
+networking, no new dependency.
 
 ## Appendix — alternatives considered
 
@@ -695,7 +925,12 @@ the area twice. No rider, no road graph, no UI, no networking, no new dependency
 - Square tiles or hexagons, and what size gives a good build time on an M1 and an Android
   tablet?
 - How much of a city can be built before the road graph and buildings dominate the frame?
-- How are areas named and discovered without turning ORQWA into a social network?
+- Which optional discovery is worth a dependency: a LAN beacon, DNS records published by
+  hosts, or a community-run directory?
+- Should a card always travel in the reply when the rider has one, or only on request after
+  admission? What is the smallest useful profile export: card only, profile, or profile plus
+  rides?
+- Global chunk grid or area-local chunks: does the storage win justify the change now?
 - Which phone mapping feels right: lean, bar rotation, or a blend — and how much dead zone?
 - Are steering settings global, per rider profile or per bike?
 - How much of the map is shown before an area is downloaded: a small radius, the whole graph,
