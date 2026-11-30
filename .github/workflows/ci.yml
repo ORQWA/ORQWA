@@ -388,7 +388,7 @@ jobs:
           $uiExtension = "WixToolset.UI.wixext/$wixVersion"
           $utilExtension = "WixToolset.Util.wixext/$wixVersion"
           foreach ($extension in $uiExtension, $utilExtension) {
-            wix extension add $extension
+            wix extension add $extension -acceptEula wix7
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           $version = (Get-Item dist\ORQWA\ORQWA.exe).VersionInfo.ProductVersion
