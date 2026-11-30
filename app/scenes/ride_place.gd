@@ -1,6 +1,6 @@
 class_name RidePlace
 extends RefCounted
-## Where the ride is shown beside the world (R308): the profile's height and gradient, the
+## Where the ride is shown beside the world (R311): the profile's height and gradient, the
 ## minimap's rider, and the rider, climb and ghost on the profile. A free ride is off the
 ## course's line, so its profile has no rider to mark, nor a climb or a ghost.
 

@@ -210,7 +210,7 @@ func _run() -> void:
 	var total: int = nothing["total"]
 	_check(no_groups.is_empty() and total > 0, "a search matching nothing: %s" % nothing)
 
-	# A free ride keeps the rider on the course's road (R308): no finish, a lane to change and
+	# A free ride keeps the rider on the course's road (R311): no finish, a lane to change and
 	# auto-follow to hold it.
 	_check(_orqwa.start_free_ride(50.0, false), "free ride started")
 	await create_timer(2.0).timeout

@@ -115,7 +115,7 @@ pub struct RideState {
     pub free: Option<FreeState>,
 }
 
-/// Where a free ride is on the road (R308, ADR 0047): a distance along the route, a lane
+/// Where a free ride is on the road (R311, ADR 0047): a distance along the route, a lane
 /// offset and the ground under the wheels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FreeState {
@@ -237,7 +237,7 @@ impl Ride {
         Self::start(None, Some(WorkoutControl::new(workout)), config)
     }
 
-    /// Starts a free ride on the route's road (R308, ADR 0047): the rider moves along the
+    /// Starts a free ride on the route's road (R311, ADR 0047): the rider moves along the
     /// carriageway, changes lane and turns round at its end, and the ground under the wheels
     /// sets the gradient and the rolling resistance. It has no finish and never leaves the
     /// road.

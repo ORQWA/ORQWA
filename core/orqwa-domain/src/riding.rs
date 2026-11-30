@@ -1,4 +1,4 @@
-//! What the wheels roll on, for resistance and the trainer (R308, ADR 0047).
+//! What the wheels roll on, for resistance and the trainer (R311, ADR 0047).
 
 /// What covers the road where the rider is.
 ///

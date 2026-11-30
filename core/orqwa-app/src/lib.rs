@@ -689,7 +689,7 @@ struct ActiveRide {
 
 impl ActiveRide {
     /// The route this ride's records belong to: none for a free ride, which is a track on the
-    /// road rather than an effort along the route's line (R308, ADR 0047).
+    /// road rather than an effort along the route's line (R311, ADR 0047).
     fn route_for_records(&self) -> Option<&Route> {
         self.ride
             .route()
@@ -3568,7 +3568,7 @@ impl App {
         Ok(())
     }
 
-    /// Starts riding the loaded course's road free of its line (R308, ADR 0047): the rider
+    /// Starts riding the loaded course's road free of its line (R311, ADR 0047): the rider
     /// moves along the carriageway, changes lane and turns round at its end, and the ground
     /// under the wheels sets the gradient and the rolling resistance. There is no finish and
     /// the rider never leaves the road.

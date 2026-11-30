@@ -1,6 +1,6 @@
 class_name FreeRide
 extends RefCounted
-## A free ride's handlebar (R308): A/D or the plain arrows change lane, Shift + arrows still
+## A free ride's handlebar (R311): A/D or the plain arrows change lane, Shift + arrows still
 ## look round, and the camera must not take the arrows that steer.
 
 ## Whether the ride on screen is a free ride, as the core reports it.

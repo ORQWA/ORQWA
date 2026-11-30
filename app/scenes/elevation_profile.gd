@@ -120,7 +120,7 @@ var _grabbed: Array[float] = []
 ## The stretch being marked, `[start m, end m]`, empty when none.
 var _draft: Array[float] = []
 var _rider_distance: float = 0.0
-## Whether the rider is on the course; a free ride is off its line (R308).
+## Whether the rider is on the course; a free ride is off its line (R311).
 var _rider_shown: bool = true
 var _ghost_distance: float = -1.0
 var _peers: Array[Dictionary] = []
@@ -198,7 +198,7 @@ func set_rider_distance(distance_m: float) -> void:
 	queue_redraw()
 
 
-## Shows or hides the rider's place, for a ride off the course's line (R308).
+## Shows or hides the rider's place, for a ride off the course's line (R311).
 func set_rider_visible(shown: bool) -> void:
 	_rider_shown = shown
 	queue_redraw()

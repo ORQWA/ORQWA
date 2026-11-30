@@ -2,7 +2,7 @@
 
 - Status: accepted (Stage 0 of the [open-world proposal](../open-world-proposal.md))
 - Date: 2026-11-29
-- Requirements: R308
+- Requirements: R311
 
 ## Context
 
