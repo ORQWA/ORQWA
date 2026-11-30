@@ -238,7 +238,7 @@ void fragment() {
 		forest_line(colour, cover_urban, residual, t, other);
 		forest_line(colour, cover_commercial, residual, t, other);
 	}
-	float on_line = smoothstep(0.0002, 0.00005, sqrt(residual));
+	float on_line = 1.0 - smoothstep(0.00005, 0.0002, sqrt(residual));
 	if (edge_fade * on_line > 0.0 && t > 1e-4 && t < 1.0 - 1e-4) {
 		float reach = mix(forest_edge_near, forest_edge_far,
 			smoothstep(forest_edge_far_from * 0.6, forest_edge_far_from, distance_m));
