@@ -8,9 +8,9 @@ decided but not done goes into a GitHub issue instead.
 Trees are placed only within the corridor, 1.5 km either side of the route. Beyond it, the
 coarse horizon land guesses forest from the slope on 240 m cells (`orqwa-world/src/horizon.rs`)
 and draws it as R146's canopy texture. Native renders of Twann – Chasseral and Interlaken –
-Brienz on High and Ultra show where that guess goes wrong: Lake Brienz's wooded south shore
-shows no forest, the guessed edges along Chasseral's far ridges are 240 m steps, and flat
-forest is missed while steep pasture reads as forest.
+Brienz on High and Ultra show that guess going wrong: Lake Brienz's wooded south shore, beyond
+the corridor, shows no forest. Most of that land lies in haze, so the guess shows mainly from
+high cameras and across lakes.
 
 Octahedral tree impostors for High and Ultra are parked. An upper bound came before any bake:
 the corridor's own trees drawn as meshes out to 5500 m (instead of 2200 m on High and 3240 m
