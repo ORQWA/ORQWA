@@ -646,6 +646,7 @@ physically based materials and light, restyled group by group.
 - [ ] Distant woods read as dense forest (R146, [measurements](benchmarks/distant-forest.md)):
   - [x] Forest ground turns into a baked canopy of crowns with distance, nearer the fewer trees
     are drawn, out to the horizon; tracks and paths end at 1 km
+  - [x] Forest edges on the ground show no 16 m grid steps from a hundred metres on (R311)
   - [ ] Canopy shells from the wood outlines for volume and ridgeline silhouettes, rising with
     distance; ways through woods hidden under them rather than ended by distance
 - [x] Summer season baseline (#350, R154): a remembered Season selector beside Weather and
