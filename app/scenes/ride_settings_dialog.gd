@@ -10,6 +10,8 @@ signal workout_changed(workout: Dictionary)
 signal hud_changed(layout: PackedStringArray)
 ## The rider changed their profile (R98): all of it, shaped like `OrqwaApp.profile()`.
 signal profile_changed(profile: Dictionary)
+signal finish_requested
+signal discard_requested
 
 var _tabs: TabContainer = TabContainer.new()
 var _workout: WorkoutOptions = WorkoutOptions.new()
@@ -19,6 +21,7 @@ var _hud_page: VBoxContainer = VBoxContainer.new()
 var _hud_context: Label = Label.new()
 var _profile: RideProfile = RideProfile.new()
 var _devices: RideDevices = RideDevices.new()
+var _confirm_discard: RideDiscardDialog = RideDiscardDialog.new()
 var _orqwa: OrqwaApp
 ## The units the HUD editor shows its figures in, to follow the rider's.
 var _imperial: bool = false
@@ -29,6 +32,11 @@ func _ready() -> void:
 	title = tr("Ride settings")
 	set_pause_context(false)
 	UiTheme.navigation_button(get_ok_button())
+	UiTheme.danger_button(add_button(tr("Abort without saving"), false, "abort"))
+	UiTheme.success_button(add_button(tr("Finish & save"), true, "finish"))
+	custom_action.connect(_on_action)
+	_confirm_discard.discard_requested.connect(discard_requested.emit)
+	add_child(_confirm_discard)
 	min_size = Vector2i(860, 480)
 	_workout.name = tr("Workout")
 	_tabs.add_child(_workout)
@@ -69,6 +77,20 @@ func _translate_ride_tab() -> void:
 ## Settings apply immediately. The close button names the screen behind them.
 func set_pause_context(paused: bool) -> void:
 	ok_button_text = tr("Back to pause menu") if paused else tr("Back to ride")
+
+
+## Closes any nested confirmation when the ride ends through another control.
+func dismiss() -> void:
+	_confirm_discard.hide()
+	hide()
+
+
+func _on_action(action: StringName) -> void:
+	match action:
+		&"finish":
+			finish_requested.emit()
+		&"abort":
+			_confirm_discard.ask()
 
 
 ## Shows the devices of `orqwa` and reconnects them (R69), and shows its rider's profile.

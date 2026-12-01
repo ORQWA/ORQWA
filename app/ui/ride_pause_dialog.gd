@@ -11,7 +11,7 @@ var _resume: Button = Button.new()
 var _finish: Button = Button.new()
 var _settings: Button = Button.new()
 var _discard: Button = Button.new()
-var _confirm_discard: AcceptDialog = AcceptDialog.new()
+var _confirm_discard: RideDiscardDialog = RideDiscardDialog.new()
 
 
 func _ready() -> void:
@@ -33,18 +33,11 @@ func _ready() -> void:
 	_settings.pressed.connect(settings_requested.emit)
 	UiTheme.navigation_button(_settings)
 	_discard.text = tr("Discard ride…")
-	_discard.pressed.connect(_ask_to_discard)
+	_discard.pressed.connect(_confirm_discard.ask)
 	UiTheme.danger_button(_discard)
 	body.add_child(_action_row(_settings, _discard))
 	add_child(body)
-	_confirm_discard.theme = theme
-	_confirm_discard.title = tr("Discard ride?")
-	_confirm_discard.dialog_text = tr("The ride ends and nothing is saved.")
-	_confirm_discard.ok_button_text = tr("Cancel")
-	UiTheme.danger_button(_confirm_discard.add_button(tr("Discard ride"), true, "discard"))
-	_confirm_discard.custom_action.connect(
-		func(_action: StringName) -> void: discard_requested.emit()
-	)
+	_confirm_discard.discard_requested.connect(discard_requested.emit)
 	add_child(_confirm_discard)
 
 
@@ -75,11 +68,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if not _resume.disabled and not _confirm_discard.visible:
 			set_input_as_handled()
 			resume_requested.emit()
-
-
-func _ask_to_discard() -> void:
-	UiScale.popup(_confirm_discard, Vector2i(435, 125))
-	_confirm_discard.get_ok_button().grab_focus()
 
 
 func _action_row(left: Button, right: Button) -> HBoxContainer:

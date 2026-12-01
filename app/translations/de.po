@@ -187,6 +187,9 @@ msgstr "Eine aufgezeichnete Fahrt …"
 msgid "API key"
 msgstr "API-Schlüssel"
 
+msgid "Abort without saving"
+msgstr "Abbrechen ohne Speichern"
+
 msgid "Accounts"
 msgstr "Verknüpfte Konten"
 

@@ -221,6 +221,8 @@ func _ready() -> void:
 	_settings_dialog.workout_changed.connect(_on_workout_changed)
 	_settings_dialog.hud_changed.connect(_on_hud_changed)
 	_settings_dialog.profile_changed.connect(_on_profile_changed)
+	_settings_dialog.finish_requested.connect(_on_finish_requested)
+	_settings_dialog.discard_requested.connect(_on_abort_requested)
 	_settings_dialog.confirmed.connect(_open_pause_menu, CONNECT_DEFERRED)
 	_settings_dialog.canceled.connect(_open_pause_menu, CONNECT_DEFERRED)
 	_continuation_dialog.confirmed.connect(func() -> void: _finish_ride(true))
@@ -316,7 +318,6 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _orqwa != null:
 		_show_group(_orqwa.group_status())
-	if _orqwa != null:
 		_sound.update(_orqwa, visible and not _finished)
 	if _toast_left > 0.0:
 		_toast_left -= delta
@@ -398,7 +399,6 @@ func _show_assistance(state: Dictionary) -> void:
 		card.position.x = minf(left, size.x - card.size.x - 24.0)
 
 
-## Whether the screen shows as the overlay.
 func is_overlay() -> bool:
 	return _overlay_hud.visible
 
@@ -456,8 +456,7 @@ func _open_settings() -> void:
 	_settings_dialog.edit(_options, _orqwa.hud_layout(not _workout.is_empty()), _imperial, world)
 
 
-## Applies changed ride options at once: camera, conditions and sound in the world, difficulty
-## and descents on the trainer.
+## Applies changed options to the scene, trainer and ride sound.
 func _on_options_changed(options: Dictionary) -> void:
 	for key: String in ["workout", "on_course"]:
 		if _options.has(key):
@@ -559,10 +558,10 @@ func _on_finish_requested() -> void:
 	if _finished or _continuation_dialog.visible:
 		return
 	_pause_dialog.dismiss()
-	_settings_dialog.hide()
+	_settings_dialog.dismiss()
+	_orqwa.set_paused(true)
 	if _orqwa.can_save_continuation():
 		overlay_requested.emit(false)
-		_orqwa.set_paused(true)
 		_show_paused(true)
 		UiScale.popup(_continuation_dialog, Vector2i(600, 150))
 		return
@@ -570,6 +569,7 @@ func _on_finish_requested() -> void:
 
 
 func _on_abort_requested() -> void:
+	_orqwa.set_paused(true)
 	_orqwa.abort_ride()
 	stop_presentation()
 	closed.emit()
@@ -966,7 +966,7 @@ func stop_presentation() -> void:
 	_finished = true
 	_pause_banner.hide()
 	_pause_dialog.dismiss()
-	_settings_dialog.hide()
+	_settings_dialog.dismiss()
 	_continuation_dialog.hide()
 	_group_window.hide()
 	_assistance.show_feedback({})

@@ -170,6 +170,7 @@ func _run() -> void:
 	confirm.confirmed.emit()
 	_check(not FileAccess.file_exists(saved) and start.visible, "confirmed discard returns home")
 
+	await _finish_and_abort_from_settings(orqwa, start, ride, summary)
 	await _discard_paused_workout(orqwa, start, ride)
 	_check(start.visible and not summary.visible, "aborted rides show no summary")
 	await _continuation(main, orqwa, start, ride, summary, path)
@@ -271,6 +272,64 @@ func _discard_paused_workout(orqwa: OrqwaApp, start: StartPage, ride: RideScreen
 	confirm.custom_action.emit(&"discard")
 	await process_frame
 	_check(not orqwa.has_unsaved_recording(), "confirmed discard removes the recording")
+
+
+func _finish_and_abort_from_settings(
+	orqwa: OrqwaApp, start: StartPage, ride: RideScreen, summary: RideSummaryDialog
+) -> void:
+	var gear: Button = ride._bar._settings
+	var settings: RideSettingsDialog = ride._settings_dialog
+	var finish: Button = _footer_button(settings, "Finish & save")
+	var abort: Button = _footer_button(settings, "Abort without saving")
+	if finish == null or abort == null:
+		return
+	await _record_workout(orqwa, start)
+	gear.pressed.emit()
+	_check(settings.visible and not orqwa.is_paused(), "gear opens settings while riding")
+	_check(settings.get_ok_button().has_focus(), "Back stays focused in ride settings")
+	finish.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(summary.visible and not settings.visible, "Finish & save from settings opens summary")
+	if summary.visible:
+		var saved: String = summary.get("_path")
+		_check(FileAccess.file_exists(saved), "settings save writes the workout")
+		summary.get_ok_button().pressed.emit()
+		orqwa.delete_ride(saved)
+
+	await _record_workout(orqwa, start)
+	var saved_count: int = orqwa.history().size()
+	gear.pressed.emit()
+	abort.pressed.emit()
+	var confirm: RideDiscardDialog = settings.get("_confirm_discard")
+	_check(confirm.visible and orqwa.has_unsaved_recording(), "Abort asks before discarding")
+	_check(confirm.get_ok_button().has_focus(), "Cancel is focused in confirmation")
+	confirm.get_ok_button().pressed.emit()
+	_check(settings.visible and not confirm.visible, "Cancel returns to ride settings")
+	_check(not orqwa.is_paused() and orqwa.has_unsaved_recording(), "Cancel keeps recording")
+	abort.pressed.emit()
+	var discard: Button = _footer_button(confirm, "Discard ride")
+	if discard == null:
+		return
+	discard.pressed.emit()
+	await process_frame
+	_check(
+		start.visible and not settings.visible and not confirm.visible,
+		"confirmed abort closes both dialogs and returns home"
+	)
+	_check(
+		not orqwa.has_unsaved_recording() and orqwa.history().size() == saved_count,
+		"confirmed abort drops the recording without saving"
+	)
+
+
+func _footer_button(dialog: AcceptDialog, label: String) -> Button:
+	for child: Node in dialog.get_ok_button().get_parent().get_children():
+		var button: Button = child as Button
+		if button != null and button.text == label:
+			return button
+	_check(false, "dialog is missing " + label)
+	return null
 
 
 func _record_workout(orqwa: OrqwaApp, start: StartPage) -> void:
