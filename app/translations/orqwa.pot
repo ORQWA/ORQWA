@@ -4251,14 +4251,6 @@ msgstr ""
 msgid "View on %s"
 msgstr ""
 
-#: app/ui/course_card.gd
-msgid "View route"
-msgstr ""
-
-#: app/ui/course_card.gd
-msgid "View routes"
-msgstr ""
-
 #: app/scenes/profile_tab.gd app/ui/profile_form.gd
 msgid "Voice"
 msgstr ""

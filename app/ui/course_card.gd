@@ -86,22 +86,6 @@ func _init(course: Dictionary, imperial: bool, interactive: bool = true) -> void
 	var countries: Array = course.get("countries", [])
 	_add_countries(grid, countries)
 	rows.add_child(grid)
-	if is_world and interactive:
-		var rule: HSeparator = HSeparator.new()
-		rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		rows.add_child(rule)
-		var action: HBoxContainer = HBoxContainer.new()
-		action.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var label: Label = Label.new()
-		label.text = tr("View route") if routes.size() == 1 else tr("View routes")
-		label.add_theme_color_override("font_color", UiTheme.ACCENT)
-		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		action.add_child(label)
-		var arrow: Label = Label.new()
-		arrow.text = "→"
-		arrow.add_theme_color_override("font_color", UiTheme.ACCENT)
-		action.add_child(arrow)
-		rows.add_child(action)
 	add_child(rows)
 
 

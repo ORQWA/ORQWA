@@ -1531,12 +1531,6 @@ msgstr "Strecke"
 msgid "Routes"
 msgstr "Strecken"
 
-msgid "View route"
-msgstr "Strecke ansehen"
-
-msgid "View routes"
-msgstr "Strecken ansehen"
-
 msgid "Total distance"
 msgstr "Gesamtdistanz"
 
