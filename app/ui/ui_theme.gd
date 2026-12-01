@@ -217,6 +217,11 @@ static func success_button(button: Button) -> void:
 	button.add_theme_stylebox_override("focus", ring)
 
 
+## Uses the accent for actions that move between ride settings and the ride.
+static func navigation_button(button: Button) -> void:
+	_tint_button(button, ACCENT)
+
+
 static func _tint_button(button: Button, color: Color) -> void:
 	button.add_theme_stylebox_override("normal", _button_box(Color(color, 0.2)))
 	button.add_theme_stylebox_override("hover", _button_box(Color(color, 0.34)))

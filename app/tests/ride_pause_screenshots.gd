@@ -33,6 +33,7 @@ static func capture(main: Control, out: String, check: Callable) -> void:
 		return
 	viewport.get_texture().get_image().save_png(out.path_join("quit-ride.png"))
 	dialog.get_ok_button().pressed.emit()
+	ride._bar.pause_requested.emit()
 	ride._bar.settings_requested.emit()
 	var settings: RideSettingsDialog = ride._settings_dialog
 	settings._tabs.current_tab = settings._hud_page.get_index()

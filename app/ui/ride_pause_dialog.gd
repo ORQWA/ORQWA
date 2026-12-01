@@ -31,6 +31,7 @@ func _ready() -> void:
 	body.add_child(_action_row(_resume, _finish))
 	_settings.text = tr("Settings")
 	_settings.pressed.connect(settings_requested.emit)
+	UiTheme.navigation_button(_settings)
 	_discard.text = tr("Discard ride…")
 	_discard.pressed.connect(_ask_to_discard)
 	UiTheme.danger_button(_discard)

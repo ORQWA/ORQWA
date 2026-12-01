@@ -28,6 +28,7 @@ func _ready() -> void:
 	theme = UiTheme.build()
 	title = tr("Ride settings")
 	set_pause_context(false)
+	UiTheme.navigation_button(get_ok_button())
 	min_size = Vector2i(860, 480)
 	_workout.name = tr("Workout")
 	_tabs.add_child(_workout)

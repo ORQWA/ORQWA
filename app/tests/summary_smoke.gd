@@ -201,6 +201,8 @@ func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: R
 	_cancel_quit(main, pause)
 	_check(orqwa.is_paused() and pause.visible, "canceling quit preserves the paused workout")
 	var settings_button: Button = pause.get("_settings")
+	var settings_style: StyleBoxFlat = settings_button.get_theme_stylebox("normal") as StyleBoxFlat
+	_check(settings_style.bg_color == Color(UiTheme.ACCENT, 0.2), "settings uses the accent colour")
 	settings_button.pressed.emit()
 	await process_frame
 	_check(
