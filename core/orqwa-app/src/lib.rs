@@ -6755,7 +6755,11 @@ mod tests {
         };
         let gallery = app.course_library(&query);
 
-        let courses = &gallery.groups[0].courses;
+        let courses: Vec<_> = gallery.groups[0]
+            .cards
+            .iter()
+            .map(|card| &card.summary)
+            .collect();
         let names: Vec<&str> = courses
             .iter()
             .map(|c| c.entry.manifest.name.as_str())
@@ -6775,7 +6779,8 @@ mod tests {
             ..app.profile().profile.clone()
         };
         app.save_profile(Some(&id), stronger).unwrap();
-        let after = app.course_library(&query).groups[0].courses[0]
+        let after = app.course_library(&query).groups[0].cards[0]
+            .summary
             .estimated
             .unwrap();
         assert!(

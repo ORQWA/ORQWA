@@ -8,6 +8,8 @@ extends VBoxContainer
 
 ## Open the detail page of `course` (from `OrqwaApp.courses()`).
 signal course_opened(course: Dictionary)
+## Open a world summary, with its routes and the shared cover.
+signal world_opened(card: Dictionary, cover: PackedByteArray)
 
 const STEP_WEIGHTS: Dictionary[String, Vector2] = {
 	"Reading route": Vector2(0.0, 0.02),
@@ -641,9 +643,28 @@ func _add_group(group: Dictionary) -> void:
 		if not _maps.has(course_path):
 			_maps[course_path] = _orqwa.course_preview(course_path)
 		card.set_map(_maps[course_path])
-		card.pressed.connect(func() -> void: course_opened.emit(course))
+		card.pressed.connect(_open_card.bind(course))
 		cards.add_child(card)
 	_gallery.add_child(cards)
+
+
+func _open_card(card: Dictionary) -> void:
+	if card.has("routes"):
+		var path: String = card["path"]
+		world_opened.emit(card, _orqwa.course_preview(path))
+	else:
+		course_opened.emit(card)
+
+
+## The unfiltered summary for an imported route, even when the gallery hides its card.
+func world_card(path: String) -> Dictionary:
+	var library: Dictionary = _orqwa.course_library({})
+	for group: Dictionary in library["groups"]:
+		for card: Dictionary in group["courses"]:
+			for route: Dictionary in card.get("routes", []):
+				if route["path"] == path:
+					return card
+	return {}
 
 
 ## The width of each card in a gallery `available` wide: as many as fit side by side at
@@ -768,7 +789,7 @@ func _open_picked(path: String) -> void:
 	if extension == "oqx":
 		# A world's routes keep their author's names (R282): nothing to name. Checking a large
 		# world takes a while and cannot be stopped halfway.
-		_start_loading("oqc", path)
+		_start_loading("oqx", path)
 		_loading_label.text = tr("Checking %s …") % path.get_file()
 		_loading_bar.indeterminate = true
 		_cancel_button.hide()
@@ -894,9 +915,17 @@ func _on_course_added(path: String) -> void:
 		if not png.is_empty():
 			_orqwa.set_course_preview(path, png)
 	# A course replaced under the same name has another picture.
-	_maps.erase(path)
+	if importing == "oqx":
+		_maps.clear()
+	else:
+		_maps.erase(path)
 	refresh()
 	if importing.is_empty():
+		return
+	if importing == "oqx":
+		var card: Dictionary = world_card(path)
+		if not card.is_empty():
+			_open_card(card)
 		return
 	for course: Dictionary in _orqwa.courses():
 		if course["path"] == path:

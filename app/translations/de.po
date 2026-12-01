@@ -1528,6 +1528,30 @@ msgstr "Leicht hügelig"
 msgid "Route"
 msgstr "Strecke"
 
+msgid "Routes"
+msgstr "Strecken"
+
+msgid "View route"
+msgstr "Strecke ansehen"
+
+msgid "View routes"
+msgstr "Strecken ansehen"
+
+msgid "Total distance"
+msgstr "Gesamtdistanz"
+
+msgid "Total ascent"
+msgstr "Höhenmeter gesamt"
+
+msgid "Estimated total time"
+msgstr "Geschätzte Gesamtzeit"
+
+msgid "Ascent"
+msgstr "Anstieg"
+
+msgid "Est. time"
+msgstr "Gesch. Zeit"
+
 msgid "Routes, videos, courses and worlds"
 msgstr "GPX-Routen, Videos, ORQWA-Routen und -Welten"
 
@@ -1815,6 +1839,9 @@ msgstr "Lizenz: %s"
 
 msgid "Deleting it deletes the world %s with all its routes: %s. Your rides on them are kept."
 msgstr "Damit wird die Welt %s mit allen ihren Routen gelöscht: %s. Deine Aktivitäten darauf bleiben erhalten."
+
+msgid "Delete world?"
+msgstr "Welt löschen?"
 
 msgid "ORQWA is connected. You can close this page."
 msgstr "ORQWA ist verbunden. Du kannst diese Seite schliessen."

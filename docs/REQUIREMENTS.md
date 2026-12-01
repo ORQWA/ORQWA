@@ -874,3 +874,9 @@ residency even when generation finishes the whole course before riding.
 | ID | Requirement |
 |---|---|
 | R311 | Extends R99 (2026-11-30). After a successful interactive Windows install or upgrade, **Launch ORQWA** is checked by default. **Finish** opens ORQWA as the signed-in user if the box is checked. The in-app updater restarts ORQWA after its passive install. |
+
+## World cards
+
+| ID | Requirement |
+|---|---|
+| R312 | Refines R282, R286 and R287 (2026-12-01). **Courses** shows one card per world file with its cover, name, route count, combined distance, ascent and estimated time, and the countries from its routes. Open the card to choose any route and view its individual figures. Back from a route returns to its world. Search finds worlds by name, route name or country. Length and terrain use the combined figures, and **In progress** finds worlds with at least one saved route. A world with several known countries can appear in each country's group. Delete the world from its overview after confirming which routes go with it. |

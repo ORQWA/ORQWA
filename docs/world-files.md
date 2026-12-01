@@ -129,11 +129,11 @@ UTF-8 bytes without control characters. The library shows their codes and names 
 for country search, filters and groups. ORQWA fetches nothing to infer them. Omission or an
 empty list means unknown; routes of a world with `origin.located: false` must omit them or
 use an empty list. Existing format-1 files without this metadata still open.
-World cards show country codes, with localized names on hover, like other course cards.
+The card shows the combined country codes for the world's routes, with localized names on
+hover.
 
-World-file routes appear under the library's **World** type, separately from generated **3D**
-and **Video** courses. Their cards carry a **World** pill beside the name, matching the
-**Video** pill. `preview.png` keeps its aspect ratio, with rounded image corners.
+Each world file gets one **World** card in the course library. The card opens a list of
+the world's routes. `preview.png` keeps its aspect ratio, with rounded image corners.
 Use 1072 × 640 pixels to fill a standard course card like an imported GPX map; other aspect
 ratios remain supported.
 
@@ -441,7 +441,7 @@ adding it to `core/orqwa-licence/revocations.json` (`{"keys": [key id], "worlds"
 ## What ORQWA does with a world file
 
 - Importing checks the signature and the whole file against this specification and copies it
-  into `worlds/` in the data directory. Each route is a ride in the library.
+  into `worlds/` in the data directory. Open the world in the library to pick a route.
 - Riding reads the file as it is. ORQWA builds nothing, downloads nothing and never changes or
   deletes the file; only the rider deletes it. Textures are drawn uncompressed with mipmaps
   ORQWA makes as it loads them: keep them as small as the view allows.
