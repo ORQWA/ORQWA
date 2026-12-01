@@ -190,7 +190,7 @@ func begin(options: Dictionary) -> void:
 
 
 func _ready() -> void:
-	(%PausePanel as PanelContainer).add_theme_stylebox_override("panel", UiTheme.pause_banner())
+	_pause_banner.add_theme_stylebox_override("panel", UiTheme.pause_banner())
 	(%PauseStatus as Label).add_theme_color_override("font_color", UiTheme.WARNING)
 	add_child(_sound)
 	# The map panel clips the map to its rounded shape; it must be opaque, as the clip mask
@@ -403,7 +403,6 @@ func is_overlay() -> bool:
 	return _overlay_hud.visible
 
 
-## Shows only the HUD and the workout, for the overlay window (R55), or the whole screen again.
 func set_overlay(on: bool) -> void:
 	if on == is_overlay():
 		return
@@ -423,6 +422,7 @@ func set_overlay(on: bool) -> void:
 		for control: Control in _hidden_by_overlay:
 			control.show()
 		_hidden_by_overlay.clear()
+		_open_pause_menu.call_deferred()
 	_show_assistance(_orqwa.ride_state())
 
 

@@ -111,34 +111,18 @@ grow_horizontal = 2
 mouse_filter = 2
 theme_override_constants/separation = 8
 
-[node name="PauseBanner" type="MarginContainer" parent="RideNotices"]
+[node name="PauseBanner" type="PanelContainer" parent="RideNotices"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 size_flags_horizontal = 4
 mouse_filter = 2
-theme_override_constants/margin_top = 30
 
-[node name="PausePanel" type="PanelContainer" parent="RideNotices/PauseBanner"]
-unique_name_in_owner = true
-layout_mode = 2
-mouse_filter = 2
-
-[node name="Row" type="HBoxContainer" parent="RideNotices/PauseBanner/PausePanel"]
-layout_mode = 2
-mouse_filter = 2
-theme_override_constants/separation = 16
-
-[node name="PauseStatus" type="Label" parent="RideNotices/PauseBanner/PausePanel/Row"]
+[node name="PauseStatus" type="Label" parent="RideNotices/PauseBanner"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "Paused"
-
-[node name="OpenPauseMenu" type="Button" parent="RideNotices/PauseBanner/PausePanel/Row"]
-unique_name_in_owner = true
-layout_mode = 2
-text = "Pause menu"
 
 [node name="Toast" type="PanelContainer" parent="RideNotices"]
 unique_name_in_owner = true
@@ -171,5 +155,3 @@ theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 11
 text = "© OpenFreeMap © OpenMapTiles · Data © OpenStreetMap contributors (ODbL) · Terrain: Mapterhorn (CC BY 4.0), AWS Terrain Tiles"
 horizontal_alignment = 2
-
-[connection signal="pressed" from="RideNotices/PauseBanner/PausePanel/Row/OpenPauseMenu" to="." method="_open_pause_menu"]

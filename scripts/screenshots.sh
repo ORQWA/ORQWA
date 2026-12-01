@@ -29,6 +29,7 @@ if [ "${SCREENSHOT_ERRORS_ONLY:-}" != 1 ] && [ "${SCREENSHOT_SETTINGS_ONLY:-}" !
     && [ "${SCREENSHOT_VAM_ONLY:-}" != 1 ] \
     && [ "${SCREENSHOT_HUD_LAYOUTS_ONLY:-}" != 1 ] \
     && [ "${SCREENSHOT_PAUSE_ONLY:-}" != 1 ] \
+    && [ "${SCREENSHOT_RIDE_OPTIONS_ONLY:-}" != 1 ] \
     && [ "${SCREENSHOT_CONTINUATION_ONLY:-}" != 1 ] \
     && [ "${SCREENSHOT_CONTINUATION_FILTER_ONLY:-}" != 1 ] \
     && [ "${SCREENSHOT_SUMMARY_ONLY:-}" != 1 ]; then

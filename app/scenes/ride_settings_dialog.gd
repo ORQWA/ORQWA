@@ -21,6 +21,9 @@ var _hud_page: VBoxContainer = VBoxContainer.new()
 var _hud_context: Label = Label.new()
 var _profile: RideProfile = RideProfile.new()
 var _devices: RideDevices = RideDevices.new()
+var _back: Button = Button.new()
+var _finish: Button = Button.new()
+var _abort: Button = Button.new()
 var _confirm_discard: RideDiscardDialog = RideDiscardDialog.new()
 var _orqwa: OrqwaApp
 ## The units the HUD editor shows its figures in, to follow the rider's.
@@ -30,14 +33,12 @@ var _imperial: bool = false
 func _ready() -> void:
 	theme = UiTheme.build()
 	title = tr("Ride settings")
+	get_ok_button().hide()
 	set_pause_context(false)
-	UiTheme.navigation_button(get_ok_button())
-	UiTheme.danger_button(add_button(tr("Abort without saving"), false, "abort"))
-	UiTheme.success_button(add_button(tr("Finish & save"), true, "finish"))
-	custom_action.connect(_on_action)
+	min_size = Vector2i(860, 270)
+	_build_actions()
 	_confirm_discard.discard_requested.connect(discard_requested.emit)
 	add_child(_confirm_discard)
-	min_size = Vector2i(860, 480)
 	_workout.name = tr("Workout")
 	_tabs.add_child(_workout)
 	_options.name = tr("Ride", "ride_tab")
@@ -51,7 +52,6 @@ func _ready() -> void:
 	_tabs.add_child(profile_page)
 	_devices.name = tr("Devices")
 	_tabs.add_child(_devices)
-	add_child(_tabs)
 	_translate_ride_tab()
 	_workout.changed.connect(_on_workout_changed)
 	_options.changed.connect(func() -> void: options_changed.emit(_options.options()))
@@ -76,7 +76,7 @@ func _translate_ride_tab() -> void:
 
 ## Settings apply immediately. The close button names the screen behind them.
 func set_pause_context(paused: bool) -> void:
-	ok_button_text = tr("Back to pause menu") if paused else tr("Back to ride")
+	_back.text = tr("Back to pause menu") if paused else tr("Back to ride")
 
 
 ## Closes any nested confirmation when the ride ends through another control.
@@ -85,12 +85,43 @@ func dismiss() -> void:
 	hide()
 
 
-func _on_action(action: StringName) -> void:
-	match action:
-		&"finish":
-			finish_requested.emit()
-		&"abort":
-			_confirm_discard.ask()
+func _build_actions() -> void:
+	var body: HBoxContainer = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 18)
+	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(_tabs)
+	var divider: VSeparator = VSeparator.new()
+	var rule: StyleBoxLine = StyleBoxLine.new()
+	rule.color = Color(UiTheme.TEXT, 0.16)
+	var vertical: StyleBoxLine = rule.duplicate() as StyleBoxLine
+	vertical.vertical = true
+	divider.add_theme_stylebox_override("separator", vertical)
+	body.add_child(divider)
+	var actions: VBoxContainer = VBoxContainer.new()
+	actions.custom_minimum_size.x = 218.0
+	actions.add_theme_constant_override("separation", 10)
+	UiTheme.navigation_button(_back)
+	_back.pressed.connect(
+		func() -> void:
+			hide()
+			confirmed.emit()
+	)
+	_finish.text = tr("Finish & save")
+	UiTheme.success_button(_finish)
+	_finish.pressed.connect(finish_requested.emit)
+	_abort.text = tr("Abort without saving")
+	UiTheme.danger_button(_abort)
+	_abort.pressed.connect(_confirm_discard.ask)
+	for button: Button in [_back, _finish, _abort]:
+		button.custom_minimum_size.y = 48.0
+	var separation: HSeparator = HSeparator.new()
+	separation.add_theme_stylebox_override("separator", rule)
+	actions.add_child(_back)
+	actions.add_child(_finish)
+	actions.add_child(separation)
+	actions.add_child(_abort)
+	body.add_child(actions)
+	add_child(body)
 
 
 ## Shows the devices of `orqwa` and reconnects them (R69), and shows its rider's profile.
@@ -141,7 +172,9 @@ func edit(
 	if _orqwa != null:
 		_profile.edit(_orqwa.profile())
 	_devices.refresh()
-	UiScale.popup(self, Vector2i(960, 600))
+	var workout_only: bool = not workout.is_empty() and not on_course and not shared
+	UiScale.popup(self, Vector2i(920, 320) if workout_only else Vector2i(960, 600))
+	_back.grab_focus()
 
 
 func _on_workout_changed() -> void:

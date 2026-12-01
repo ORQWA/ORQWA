@@ -199,6 +199,9 @@ func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: R
 	for button: Button in [resume, finish]:
 		var ring: StyleBoxFlat = button.get_theme_stylebox("focus") as StyleBoxFlat
 		_check(ring.border_color == UiTheme.SUCCESS, "green actions have a matching focus ring")
+	var discard: Button = pause.get("_discard")
+	var discard_ring: StyleBoxFlat = discard.get_theme_stylebox("focus") as StyleBoxFlat
+	_check(discard_ring.border_color == UiTheme.DANGER, "discard has a red focus ring")
 	_cancel_quit(main, pause)
 	_check(orqwa.is_paused() and pause.visible, "canceling quit preserves the paused workout")
 	var settings_button: Button = pause.get("_settings")
@@ -207,14 +210,10 @@ func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: R
 	settings_button.pressed.emit()
 	await process_frame
 	_check(
-		(
-			settings.visible
-			and not pause.visible
-			and settings.get_ok_button().text == "Back to pause menu"
-		),
+		settings.visible and not pause.visible and settings._back.text == "Back to pause menu",
 		"pause opens contextual settings"
 	)
-	settings.get_ok_button().pressed.emit()
+	settings._back.pressed.emit()
 	await process_frame
 	_check(pause.visible and not settings.visible and orqwa.is_paused(), "settings return to pause")
 	pause.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
@@ -223,18 +222,28 @@ func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: R
 		not pause.visible and banner.visible and orqwa.is_paused(),
 		"closing the pause menu leaves the banner and keeps the workout paused"
 	)
+	_check(banner.find_children("*", "Button").is_empty(), "pause banner only shows status")
+	pause_button.pressed.emit()
+	_check(not orqwa.is_paused() and not banner.visible, "the control bar still resumes a ride")
 	var was_folded: bool = bar.folded
 	bar.folded = true
-	var open_menu: Button = ride.get_node("%OpenPauseMenu")
-	open_menu.pressed.emit()
-	_check(pause.visible and orqwa.is_paused(), "the banner works with the bar folded")
+	var key: InputEventKey = InputEventKey.new()
+	key.keycode = KEY_P
+	key.pressed = true
+	root.push_input(key)
+	_check(pause.visible and orqwa.is_paused(), "P opens the pause menu with the bar folded")
 	bar.folded = was_folded
 	resume.pressed.emit()
 	_check(
 		not orqwa.is_paused() and not banner.visible and not pause.visible,
 		"Resume ride closes the pause menu and clears the banner"
 	)
-	pause_button.pressed.emit()
+	ride.set_overlay(true)
+	ride._overlay_hud.pause_requested.emit()
+	_check(orqwa.is_paused() and not pause.visible, "pausing in the overlay keeps the compact view")
+	ride.set_overlay(false)
+	await process_frame
+	_check(pause.visible and orqwa.is_paused(), "Full view opens the paused ride menu directly")
 	finish.pressed.emit()
 	await process_frame
 	await process_frame
@@ -279,15 +288,18 @@ func _finish_and_abort_from_settings(
 ) -> void:
 	var gear: Button = ride._bar._settings
 	var settings: RideSettingsDialog = ride._settings_dialog
-	var finish: Button = _footer_button(settings, "Finish & save")
-	var abort: Button = _footer_button(settings, "Abort without saving")
-	if finish == null or abort == null:
-		return
 	await _record_workout(orqwa, start)
 	gear.pressed.emit()
+	await process_frame
 	_check(settings.visible and not orqwa.is_paused(), "gear opens settings while riding")
-	_check(settings.get_ok_button().has_focus(), "Back stays focused in ride settings")
-	finish.pressed.emit()
+	_check(settings._back.has_focus(), "Back stays focused in ride settings")
+	_check(
+		settings._tabs.get_global_rect().end.x <= settings._back.get_global_rect().position.x,
+		"ride actions have their own column beside the settings"
+	)
+	var abort_ring: StyleBoxFlat = settings._abort.get_theme_stylebox("focus") as StyleBoxFlat
+	_check(abort_ring.border_color == UiTheme.DANGER, "Abort uses a matching red focus ring")
+	settings._finish.pressed.emit()
 	await process_frame
 	await process_frame
 	_check(summary.visible and not settings.visible, "Finish & save from settings opens summary")
@@ -300,14 +312,14 @@ func _finish_and_abort_from_settings(
 	await _record_workout(orqwa, start)
 	var saved_count: int = orqwa.history().size()
 	gear.pressed.emit()
-	abort.pressed.emit()
+	settings._abort.pressed.emit()
 	var confirm: RideDiscardDialog = settings.get("_confirm_discard")
 	_check(confirm.visible and orqwa.has_unsaved_recording(), "Abort asks before discarding")
 	_check(confirm.get_ok_button().has_focus(), "Cancel is focused in confirmation")
 	confirm.get_ok_button().pressed.emit()
 	_check(settings.visible and not confirm.visible, "Cancel returns to ride settings")
 	_check(not orqwa.is_paused() and orqwa.has_unsaved_recording(), "Cancel keeps recording")
-	abort.pressed.emit()
+	settings._abort.pressed.emit()
 	var discard: Button = _footer_button(confirm, "Discard ride")
 	if discard == null:
 		return

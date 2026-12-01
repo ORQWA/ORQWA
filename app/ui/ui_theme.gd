@@ -212,9 +212,6 @@ static func danger_button(button: Button) -> void:
 ## Marks a positive ride action in the same style as the destructive buttons.
 static func success_button(button: Button) -> void:
 	_tint_button(button, SUCCESS)
-	var ring: StyleBoxFlat = focus_ring()
-	ring.border_color = SUCCESS
-	button.add_theme_stylebox_override("focus", ring)
 
 
 ## Uses the accent for actions that move between ride settings and the ride.
@@ -223,6 +220,9 @@ static func navigation_button(button: Button) -> void:
 
 
 static func _tint_button(button: Button, color: Color) -> void:
+	var ring: StyleBoxFlat = focus_ring()
+	ring.border_color = color
+	button.add_theme_stylebox_override("focus", ring)
 	button.add_theme_stylebox_override("normal", _button_box(Color(color, 0.2)))
 	button.add_theme_stylebox_override("hover", _button_box(Color(color, 0.34)))
 	button.add_theme_stylebox_override("pressed", _button_box(Color(color, 0.85)))
@@ -233,6 +233,8 @@ static func _tint_button(button: Button, color: Color) -> void:
 	# Icons are drawn near-white and tinted by these.
 	for state: String in ["icon_normal_color", "icon_focus_color", "icon_hover_color"]:
 		button.add_theme_color_override(state, light)
+	button.add_theme_color_override("font_pressed_color", Color(PANEL, 1.0))
+	button.add_theme_color_override("icon_pressed_color", Color(PANEL, 1.0))
 
 
 ## A button background for use over the 3D scene, as dark as the HUD panels.

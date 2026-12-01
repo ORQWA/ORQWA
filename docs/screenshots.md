@@ -77,9 +77,9 @@ profile plain or coloured by gradient, as chosen in the rider's profile.
 |---|---|---|
 | ![Ride paused menu](images/app/ride-paused.png) | ![Paused banner](images/app/ride-paused-banner.png) | ![Quit confirmation](images/app/quit-ride.png) |
 
-| Ride settings while riding | German |
-|---|---|
-| ![Ride settings during a workout](images/app/ride-settings-en.png) | ![Ride settings during a workout in German](images/app/ride-settings-de.png) |
+| Ride settings on a 3D course | During a workout | German |
+|---|---|---|
+| ![Settings on a 3D course](images/app/ride-settings.jpg) | ![Ride settings during a workout](images/app/ride-settings-en.png) | ![Ride settings during a workout in German](images/app/ride-settings-de.png) |
 
 Video footage: “Le petit Menglonnais” by [Fred Van Gestel](https://cycling.vangestel.online/indoor/videos/france/le-petit-menglonnais/),
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). That screenshot has the

@@ -100,15 +100,13 @@ func _ride_settings() -> void:
 	var dialog: RideSettingsDialog = RideSettingsDialog.new()
 	root.add_child(dialog)
 	dialog.edit(wanted, PackedStringArray(["power", "speed"]), false)
-	_check(dialog.get_ok_button().text == "Back to ride", "settings opened while riding")
-	var back_style: StyleBoxFlat = (
-		dialog.get_ok_button().get_theme_stylebox("normal") as StyleBoxFlat
-	)
+	_check(dialog._back.text == "Back to ride", "settings opened while riding")
+	var back_style: StyleBoxFlat = dialog._back.get_theme_stylebox("normal") as StyleBoxFlat
 	_check(
 		back_style.bg_color == Color(UiTheme.ACCENT, 0.2), "settings back uses the accent colour"
 	)
 	dialog.set_pause_context(true)
-	_check(dialog.get_ok_button().text == "Back to pause menu", "settings opened from pause")
+	_check(dialog._back.text == "Back to pause menu", "settings opened from pause")
 	dialog.free()
 
 

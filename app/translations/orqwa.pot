@@ -2947,10 +2947,6 @@ msgstr ""
 msgid "Pause / resume"
 msgstr ""
 
-#: app/scenes/ride_screen.tscn
-msgid "Pause menu"
-msgstr ""
-
 #: app/scenes/overlay_hud.gd
 msgid "Pause the ride (P)"
 msgstr ""
