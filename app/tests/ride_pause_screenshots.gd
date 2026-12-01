@@ -20,10 +20,8 @@ static func capture(main: Control, out: String, check: Callable) -> void:
 	check.call(orqwa.has_unsaved_recording(), "workout recorded")
 	ride._bar.pause_requested.emit()
 	await tree.create_timer(0.4).timeout
-	check.call(ride._pause_dialog.visible, "pause menu")
-	viewport.get_texture().get_image().save_png(out.path_join("ride-paused.png"))
-	ride._pause_dialog.hide()
-	await tree.create_timer(0.3).timeout
+	check.call(orqwa.is_paused() and ride._pause_banner.is_visible_in_tree(), "paused banner")
+	check.call(RemoteNavigation.topmost_window(main.get_window()) == main.get_window(), "no menu")
 	viewport.get_texture().get_image().save_png(out.path_join("ride-paused-banner.png"))
 	main.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	await tree.create_timer(0.4).timeout
@@ -33,11 +31,10 @@ static func capture(main: Control, out: String, check: Callable) -> void:
 		return
 	viewport.get_texture().get_image().save_png(out.path_join("quit-ride.png"))
 	dialog.get_ok_button().pressed.emit()
-	ride._bar.pause_requested.emit()
 	ride._bar._settings.pressed.emit()
 	var settings: RideSettingsDialog = ride._settings_dialog
 	await tree.create_timer(0.4).timeout
-	check.call(settings.visible and not orqwa.is_paused(), "ride settings open during a workout")
+	check.call(settings.visible and orqwa.is_paused(), "ride settings open during a paused workout")
 	viewport.get_texture().get_image().save_png(out.path_join("ride-settings.png"))
 	settings._tabs.current_tab = settings._hud_page.get_index()
 	await tree.create_timer(0.4).timeout

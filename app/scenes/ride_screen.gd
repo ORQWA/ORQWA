@@ -36,10 +36,8 @@ const CHART_MIN_S: float = 600.0
 
 var _orqwa: OrqwaApp
 var _world: RideWorld
-var _pause_dialog: RidePauseDialog = RidePauseDialog.new()
 var _settings_dialog: RideSettingsDialog = RideSettingsDialog.new()
 var _continuation_dialog: ContinuationDialog = ContinuationDialog.new()
-var _showing_pause: bool = false
 ## The ride options in effect (`RideOptions.options()`).
 var _options: Dictionary = {}
 var _sound: RideSound = RideSound.new()
@@ -211,15 +209,6 @@ func _ready() -> void:
 	($HudColumn as VBoxContainer).minimum_size_changed.connect(_request_navigation_layout)
 	_request_navigation_layout()
 	_jumps.listen(_minimap, _profile, _show_toast)
-	add_child(_pause_dialog)
-	_pause_dialog.resume_requested.connect(_toggle_pause)
-	_pause_dialog.finish_requested.connect(_on_finish_requested)
-	_pause_dialog.settings_requested.connect(_open_settings)
-	_pause_dialog.discard_requested.connect(_on_abort_requested)
-	_pause_dialog.visibility_changed.connect(
-		func() -> void:
-			_pause_banner.visible = _showing_pause and not _finished and not _pause_dialog.visible
-	)
 	add_child(_settings_dialog)
 	_settings_dialog.options_changed.connect(_on_options_changed)
 	_settings_dialog.workout_changed.connect(_on_workout_changed)
@@ -227,8 +216,6 @@ func _ready() -> void:
 	_settings_dialog.profile_changed.connect(_on_profile_changed)
 	_settings_dialog.finish_requested.connect(_on_finish_requested)
 	_settings_dialog.discard_requested.connect(_on_abort_requested)
-	_settings_dialog.confirmed.connect(_open_pause_menu, CONNECT_DEFERRED)
-	_settings_dialog.canceled.connect(_open_pause_menu, CONNECT_DEFERRED)
 	_continuation_dialog.confirmed.connect(func() -> void: _finish_ride(true))
 	_continuation_dialog.canceled.connect(_finish_ride)
 	add_child(_continuation_dialog)
@@ -411,7 +398,6 @@ func set_overlay(on: bool) -> void:
 	if on == is_overlay():
 		return
 	if on:
-		_pause_dialog.dismiss()
 		_moment_card.clear()
 		_overlay_hud.begin(_orqwa.hud_layout(not _workout.is_empty()), _imperial, _workout)
 		_hidden_by_overlay.clear()
@@ -426,7 +412,6 @@ func set_overlay(on: bool) -> void:
 		for control: Control in _hidden_by_overlay:
 			control.show()
 		_hidden_by_overlay.clear()
-		_open_pause_menu.call_deferred()
 	_show_assistance(_orqwa.ride_state())
 
 
@@ -452,7 +437,6 @@ func _show_gear(gear: Variant) -> void:
 
 
 func _open_settings() -> void:
-	_pause_dialog.dismiss()
 	_options["camera"] = _world.camera()
 	_options["camera_angle"] = _world.camera_angle()
 	var world: bool = not _orqwa.riding_along_video()
@@ -559,7 +543,6 @@ func _on_profile_changed(profile: Dictionary) -> void:
 func _on_finish_requested() -> void:
 	if _finished or _continuation_dialog.visible:
 		return
-	_pause_dialog.dismiss()
 	_settings_dialog.dismiss()
 	_orqwa.set_paused(true)
 	if _orqwa.can_save_continuation():
@@ -914,25 +897,12 @@ func _toggle_pause() -> void:
 	if _finished or _continuation_dialog.visible:
 		return
 	_show_paused(_jumps.take_pause() or _orqwa.set_paused(not _orqwa.is_paused()))
-	_open_pause_menu()
-
-
-func _open_pause_menu() -> void:
-	if not _showing_pause or _finished or not visible or is_overlay():
-		return
-	if RemoteNavigation.topmost_window(get_window()) == get_window():
-		_pause_dialog.open(not _orqwa.world_blocks_resume())
 
 
 func _show_paused(paused: bool) -> void:
-	_showing_pause = paused
-	_pause_banner.visible = paused and not _pause_dialog.visible
+	_pause_banner.visible = paused
 	_bar.show_paused(paused)
 	_overlay_hud.show_paused(paused)
-	_pause_dialog.set_resume_available(not _orqwa.world_blocks_resume())
-	_settings_dialog.set_pause_context(paused)
-	if not paused:
-		_pause_dialog.dismiss()
 
 
 func _show_toast(message: String) -> void:
@@ -965,7 +935,6 @@ func _on_ride_finished() -> void:
 func stop_presentation() -> void:
 	_finished = true
 	_pause_banner.hide()
-	_pause_dialog.dismiss()
 	_settings_dialog.dismiss()
 	_continuation_dialog.hide()
 	_group_window.hide()

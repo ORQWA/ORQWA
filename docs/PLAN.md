@@ -454,9 +454,9 @@ Built in rideable steps:
   - [x] Automatic quick summary dialog over the finished ride, shared with Finish & save:
     essential figures, power PR badges (R62), rename, Done, confirmed discard and View details
     (R113); no redundant finish flag in the bottom controls.
-  - [x] Pause opens the menu directly, and a banner shows when the ride is paused. Finish
-    and discard from the menu or the actions beside Ride settings. Confirm before discarding
-    or quitting with unsaved samples (R313, #714).
+  - [x] A yellow banner shows when the ride is paused. Finish and abort from the action
+    column in Ride settings. Confirm before discarding or quitting with unsaved samples
+    (R313, #714).
 - [x] Auto-reconnect last-used devices (R41)
 - [x] Devices that drop come back by themselves, also after a pause: the driver looks the
   device up again (macOS forgets it at once) instead of retrying its stale link; the in-ride

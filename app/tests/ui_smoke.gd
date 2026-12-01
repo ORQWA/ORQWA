@@ -105,8 +105,6 @@ func _ride_settings() -> void:
 	_check(
 		back_style.bg_color == Color(UiTheme.ACCENT, 0.2), "settings back uses the accent colour"
 	)
-	dialog.set_pause_context(true)
-	_check(dialog._back.text == "Back to pause menu", "settings opened from pause")
 	dialog.free()
 
 

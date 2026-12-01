@@ -331,9 +331,6 @@ msgstr "Ø Geschwindigkeit"
 msgid "Back"
 msgstr "Zurück"
 
-msgid "Back to pause menu"
-msgstr "Zurück zum Pausenmenü"
-
 msgid "Back to ride"
 msgstr "Zurück zur Fahrt"
 
@@ -759,9 +756,6 @@ msgstr "Geräte"
 
 msgid "Discard ride"
 msgstr "Aktivität verwerfen"
-
-msgid "Discard ride…"
-msgstr "Aktivität verwerfen…"
 
 msgid "Disconnect"
 msgstr "Trennen"
@@ -1489,9 +1483,6 @@ msgstr "Ersetzen"
 msgid "Resume"
 msgstr "Fortsetzen"
 
-msgid "Resume ride"
-msgstr "Fahrt fortsetzen"
-
 msgid "Ride as this rider"
 msgstr "Mit diesem Fahrerprofil fahren"
 
@@ -1509,9 +1500,6 @@ msgstr "Fahrteinstellungen"
 
 msgid "Ride settings (S)"
 msgstr "Fahrteinstellungen (S)"
-
-msgid "Ride paused"
-msgstr "Fahrt pausiert"
 
 msgid "Ride summary"
 msgstr "Zusammenfassung der Aktivität"

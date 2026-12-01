@@ -34,7 +34,6 @@ func _ready() -> void:
 	theme = UiTheme.build()
 	title = tr("Ride settings")
 	get_ok_button().hide()
-	set_pause_context(false)
 	min_size = Vector2i(860, 270)
 	_build_actions()
 	_confirm_discard.discard_requested.connect(discard_requested.emit)
@@ -74,11 +73,6 @@ func _translate_ride_tab() -> void:
 		_tabs.set_tab_title(_options.get_index(), tr("Ride", "ride_tab"))
 
 
-## Settings apply immediately. The close button names the screen behind them.
-func set_pause_context(paused: bool) -> void:
-	_back.text = tr("Back to pause menu") if paused else tr("Back to ride")
-
-
 ## Closes any nested confirmation when the ride ends through another control.
 func dismiss() -> void:
 	_confirm_discard.hide()
@@ -94,12 +88,9 @@ func _build_actions() -> void:
 	var actions: VBoxContainer = VBoxContainer.new()
 	actions.custom_minimum_size.x = 218.0
 	actions.add_theme_constant_override("separation", 10)
+	_back.text = tr("Back to ride")
 	UiTheme.navigation_button(_back)
-	_back.pressed.connect(
-		func() -> void:
-			hide()
-			confirmed.emit()
-	)
+	_back.pressed.connect(hide)
 	_finish.text = tr("Finish & save")
 	UiTheme.success_button(_finish)
 	_finish.pressed.connect(finish_requested.emit)

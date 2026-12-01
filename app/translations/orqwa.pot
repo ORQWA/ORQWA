@@ -616,10 +616,6 @@ msgid "Back"
 msgstr ""
 
 #: app/scenes/ride_settings_dialog.gd
-msgid "Back to pause menu"
-msgstr ""
-
-#: app/scenes/ride_settings_dialog.gd
 msgid "Back to ride"
 msgstr ""
 
@@ -1435,10 +1431,6 @@ msgstr ""
 msgid "Discard ride?"
 msgstr ""
 
-#: app/ui/ride_pause_dialog.gd
-msgid "Discard ride…"
-msgstr ""
-
 #: app/scenes/profile_tab.gd
 msgid "Disconnect"
 msgstr ""
@@ -1775,7 +1767,7 @@ msgstr ""
 msgid "Finding the countries"
 msgstr ""
 
-#: app/scenes/button_dialog.gd app/scenes/ride_settings_dialog.gd app/ui/ride_pause_dialog.gd
+#: app/scenes/button_dialog.gd app/scenes/ride_settings_dialog.gd
 msgid "Finish & save"
 msgstr ""
 
@@ -3255,10 +3247,6 @@ msgstr ""
 msgid "Resume"
 msgstr ""
 
-#: app/ui/ride_pause_dialog.gd
-msgid "Resume ride"
-msgstr ""
-
 #: app/scenes/group_rides_tab.gd
 msgid "Resume workout for everyone"
 msgstr ""
@@ -3289,10 +3277,6 @@ msgstr ""
 
 #: app/scenes/group_rides_tab.gd
 msgid "Ride organizer"
-msgstr ""
-
-#: app/ui/ride_pause_dialog.gd
-msgid "Ride paused"
 msgstr ""
 
 #: app/scenes/ride_settings_dialog.gd
@@ -3555,7 +3539,7 @@ msgstr ""
 msgid "Set a start and an end point for the video on the route."
 msgstr ""
 
-#: app/scenes/settings_dialog.gd app/scenes/start_page.gd app/ui/ride_pause_dialog.gd
+#: app/scenes/settings_dialog.gd app/scenes/start_page.gd
 msgid "Settings"
 msgstr ""
 

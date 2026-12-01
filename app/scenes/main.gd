@@ -286,7 +286,7 @@ func _request_window_close() -> void:
 	dialog.ok_button_text = tr("Cancel")
 	UiTheme.danger_button(dialog.add_button(tr("Quit without saving"), true, "quit"))
 	dialog.custom_action.connect(func(_action: StringName) -> void: _quit_without_saving())
-	# An open pause menu or settings window may already be modal.
+	# Ride settings may already be open as a modal window.
 	RemoteNavigation.topmost_window(get_window()).add_child(dialog)
 	dialog.visibility_changed.connect(
 		func() -> void:

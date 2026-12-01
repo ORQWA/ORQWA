@@ -171,8 +171,6 @@ func _run() -> void:
 	_check(not FileAccess.file_exists(saved) and start.visible, "confirmed discard returns home")
 
 	await _finish_and_abort_from_settings(orqwa, start, ride, summary)
-	await _discard_paused_workout(orqwa, start, ride)
-	_check(start.visible and not summary.visible, "aborted rides show no summary")
 	await _continuation(main, orqwa, start, ride, summary, path)
 	DirAccess.remove_absolute(path)
 	await _confirm_quit(main, orqwa, start)
@@ -187,43 +185,29 @@ func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: R
 	_cancel_quit(main, root)
 	_check(not orqwa.is_paused(), "canceling quit leaves a running workout running")
 	var bar: RideBar = ride.get("_bar")
-	var pause: RidePauseDialog = ride.get("_pause_dialog")
 	var settings: RideSettingsDialog = ride.get("_settings_dialog")
 	var pause_button: Button = bar.get("_pause")
-	var resume: Button = pause.get("_resume")
-	var finish: Button = pause.get("_finish")
+	var gear: Button = bar.get("_settings")
 	var banner: Control = ride.get_node("%PauseBanner")
 	pause_button.pressed.emit()
 	await process_frame
-	_check(orqwa.is_paused() and pause.visible and resume.has_focus(), "pause focuses Resume ride")
-	_check(not banner.visible, "the open pause menu shows the pause state")
-	for button: Button in [resume, finish]:
-		var ring: StyleBoxFlat = button.get_theme_stylebox("focus") as StyleBoxFlat
-		_check(ring.border_color == UiTheme.SUCCESS, "green actions have a matching focus ring")
-	var discard: Button = pause.get("_discard")
-	var discard_ring: StyleBoxFlat = discard.get_theme_stylebox("focus") as StyleBoxFlat
-	_check(discard_ring.border_color == UiTheme.DANGER, "discard has a red focus ring")
-	_cancel_quit(main, pause)
-	_check(orqwa.is_paused() and pause.visible, "canceling quit preserves the paused workout")
-	var settings_button: Button = pause.get("_settings")
-	var settings_style: StyleBoxFlat = settings_button.get_theme_stylebox("normal") as StyleBoxFlat
-	_check(settings_style.bg_color == Color(UiTheme.ACCENT, 0.2), "settings uses the accent colour")
-	settings_button.pressed.emit()
+	_check(orqwa.is_paused() and banner.is_visible_in_tree(), "pause shows the banner")
+	_check(RemoteNavigation.topmost_window(root) == root, "pausing leaves the controls available")
+	_check(banner.find_children("*", "Button").is_empty(), "the pause banner is status only")
+	_cancel_quit(main, root)
+	_check(orqwa.is_paused() and banner.visible, "canceling quit preserves the paused workout")
+	gear.pressed.emit()
 	await process_frame
 	_check(
-		settings.visible and not pause.visible and settings._back.text == "Back to pause menu",
-		"pause opens contextual settings"
+		settings.visible and orqwa.is_paused() and settings._back.text == "Back to ride",
+		"the control bar opens Ride settings on a paused workout"
 	)
 	settings._back.pressed.emit()
 	await process_frame
-	_check(pause.visible and not settings.visible and orqwa.is_paused(), "settings return to pause")
-	pause.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
-	await process_frame
 	_check(
-		not pause.visible and banner.visible and orqwa.is_paused(),
-		"closing the pause menu leaves the banner and keeps the workout paused"
+		not settings.visible and orqwa.is_paused() and banner.is_visible_in_tree(),
+		"Back to ride keeps the workout paused"
 	)
-	_check(banner.find_children("*", "Button").is_empty(), "pause banner only shows status")
 	pause_button.pressed.emit()
 	_check(not orqwa.is_paused() and not banner.visible, "the control bar still resumes a ride")
 	var was_folded: bool = bar.folded
@@ -232,20 +216,21 @@ func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: R
 	key.keycode = KEY_P
 	key.pressed = true
 	root.push_input(key)
-	_check(pause.visible and orqwa.is_paused(), "P opens the pause menu with the bar folded")
+	_check(orqwa.is_paused() and banner.visible, "P pauses with the bar folded")
 	bar.folded = was_folded
-	resume.pressed.emit()
-	_check(
-		not orqwa.is_paused() and not banner.visible and not pause.visible,
-		"Resume ride closes the pause menu and clears the banner"
-	)
 	ride.set_overlay(true)
 	ride._overlay_hud.pause_requested.emit()
-	_check(orqwa.is_paused() and not pause.visible, "pausing in the overlay keeps the compact view")
+	_check(not orqwa.is_paused(), "the compact overlay resumes the workout")
+	ride._overlay_hud.pause_requested.emit()
+	_check(orqwa.is_paused() and not banner.is_visible_in_tree(), "the overlay pauses in place")
 	ride.set_overlay(false)
 	await process_frame
-	_check(pause.visible and orqwa.is_paused(), "Full view opens the paused ride menu directly")
-	finish.pressed.emit()
+	_check(
+		orqwa.is_paused() and banner.is_visible_in_tree(), "Full view restores the paused banner"
+	)
+	_check(RemoteNavigation.topmost_window(root) == root, "Full view leaves the controls available")
+	gear.pressed.emit()
+	settings._finish.pressed.emit()
 	await process_frame
 	await process_frame
 
@@ -264,24 +249,6 @@ func _cancel_quit(main: Control, owner: Window) -> void:
 	dialog.get_ok_button().pressed.emit()
 	var quitting: bool = main.get("_quitting")
 	_check(not dialog.visible and not quitting, "Cancel closes only the confirmation")
-
-
-func _discard_paused_workout(orqwa: OrqwaApp, start: StartPage, ride: RideScreen) -> void:
-	await _record_workout(orqwa, start)
-	var bar: RideBar = ride.get("_bar")
-	var pause: RidePauseDialog = ride.get("_pause_dialog")
-	var pause_button: Button = bar.get("_pause")
-	pause_button.pressed.emit()
-	var discard: Button = pause.get("_discard")
-	discard.pressed.emit()
-	var confirm: AcceptDialog = pause.get("_confirm_discard")
-	_check(confirm.visible and orqwa.has_unsaved_recording(), "discard asks before losing progress")
-	confirm.get_ok_button().pressed.emit()
-	_check(not confirm.visible and pause.visible and orqwa.is_paused(), "cancel returns to pause")
-	discard.pressed.emit()
-	confirm.custom_action.emit(&"discard")
-	await process_frame
-	_check(not orqwa.has_unsaved_recording(), "confirmed discard removes the recording")
 
 
 func _finish_and_abort_from_settings(
@@ -304,6 +271,8 @@ func _finish_and_abort_from_settings(
 	)
 	var abort_ring: StyleBoxFlat = settings._abort.get_theme_stylebox("focus") as StyleBoxFlat
 	_check(abort_ring.border_color == UiTheme.DANGER, "Abort uses a matching red focus ring")
+	var finish_ring: StyleBoxFlat = settings._finish.get_theme_stylebox("focus") as StyleBoxFlat
+	_check(finish_ring.border_color == UiTheme.SUCCESS, "Finish uses a matching green focus ring")
 	settings._finish.pressed.emit()
 	await process_frame
 	await process_frame
@@ -331,7 +300,7 @@ func _finish_and_abort_from_settings(
 	discard.pressed.emit()
 	await process_frame
 	_check(
-		start.visible and not settings.visible and not confirm.visible,
+		start.visible and not settings.visible and not confirm.visible and not summary.visible,
 		"confirmed abort closes both dialogs and returns home"
 	)
 	_check(

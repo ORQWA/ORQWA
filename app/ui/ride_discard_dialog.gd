@@ -1,6 +1,6 @@
 class_name RideDiscardDialog
 extends AcceptDialog
-## Confirmation shared by the pause menu and ride settings.
+## Confirmation before discarding the current recording from Ride settings.
 
 signal discard_requested
 
