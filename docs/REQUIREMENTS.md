@@ -886,3 +886,9 @@ residency even when generation finishes the whole course before riding.
 | ID | Requirement |
 |---|---|
 | R313 | Refines R48, R49 and R98 (2026-12-01, #714). Pausing in full view shows a yellow **Paused** banner at the top and leaves the ride controls available. The play button, **P** or space resumes the ride. Full view restores the banner when returning from a paused HUD overlay. Riders can open **Ride settings** from the control bar or with **S** while riding or paused. Its controls sit on the left, with green **Finish & save** and red **Abort without saving** on the right above the blue **Back to ride** action. Red and green buttons have matching focus rings. Settings apply as they change. **Back to ride** preserves the ride’s pause state. Abort requires confirmation, and a world error that prevents resuming still lets the rider finish and save. Closing the desktop app with unsaved samples offers **Cancel** by default and a red **Quit without saving**. Cancel preserves the recording and its pause state. |
+
+## Authored ground cover
+
+| ID | Requirement |
+|---|---|
+| R314 | Refines R284 and R299 (2026-12-01). Authored worlds can opt individual cutout assets into a continuous per-copy distance fade. ORQWA loads them ahead of the fade and ramps in late arrivals. Graphics presets scale the fade with the distance cutoff. Earlier app versions draw the same assets at their authored cutoff. |
