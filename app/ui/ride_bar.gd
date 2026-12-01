@@ -17,6 +17,8 @@ signal overlay_requested
 signal fullscreen_requested
 ## The ride should pause, or go on (P).
 signal pause_requested
+## The rider wants to save the paused ride.
+signal finish_requested
 ## The way back was asked for after a ride recorded nothing.
 signal back_requested
 ## A simulation speed was chosen.
@@ -44,6 +46,8 @@ var _overlay: Button = Button.new()
 var _fullscreen: Button = Button.new()
 var _fullscreen_on: bool = false
 var _pause: Button = Button.new()
+var _paused_controls: HBoxContainer = HBoxContainer.new()
+var _resume: Button = Button.new()
 var _back: Button = Button.new()
 var _simulation: HBoxContainer = HBoxContainer.new()
 var _speed_buttons: Array[Button] = []
@@ -60,11 +64,23 @@ func _init() -> void:
 	icon_button(_fold, "fold", "")
 	_fold.pressed.connect(_toggle_fold)
 	row.add_child(_fold)
+	var paused: Label = Label.new()
+	paused.text = tr("Paused")
+	_paused_controls.add_child(paused)
+	_resume.text = tr("Resume ride")
+	UiTheme.success_button(_resume)
+	_resume.pressed.connect(pause_requested.emit)
+	_paused_controls.add_child(_resume)
+	var finish: Button = Button.new()
+	finish.text = tr("Finish & save")
+	UiTheme.success_button(finish)
+	finish.pressed.connect(finish_requested.emit)
+	_paused_controls.add_child(finish)
+	_paused_controls.hide()
+	row.add_child(_paused_controls)
 	_tools.add_theme_constant_override("separation", 4)
 	row.add_child(_tools)
-	icon_button(
-		_settings, "cog", tr("Camera, difficulty, weather, HUD; finish or abort (keyboard: S)")
-	)
+	icon_button(_settings, "cog", tr("Ride settings (S)"))
 	_settings.pressed.connect(settings_requested.emit)
 	_tools.add_child(_settings)
 	icon_button(_group, "group", tr("Group Rides: riders, voice chat, shared workout, leaving"))
@@ -154,14 +170,15 @@ func show_speed(scale: float) -> void:
 ## Shows the pause button while a ride is under way, or hides it.
 func show_pause(shown: bool) -> void:
 	_pause.visible = shown
+	if not shown:
+		_paused_controls.hide()
 
 
-## Shows the ride as paused (play to go on) or as going (pause).
-func show_paused(paused: bool) -> void:
-	_pause.icon = UiIcons.texture("play" if paused else "pause", ICON)
-	_pause.tooltip_text = (
-		tr("Resume") if paused else tr("Pause the ride: the clock and the trainer wait (P)")
-	)
+## Keeps the pause state and its actions visible even when the rest of the bar is folded.
+func show_paused(paused: bool, can_resume: bool = true) -> void:
+	_paused_controls.visible = paused
+	_pause.visible = not paused
+	_resume.disabled = not can_resume
 
 
 ## Shows the group ride's button while riding in a group, or hides it.

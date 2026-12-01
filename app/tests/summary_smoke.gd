@@ -144,15 +144,17 @@ func _run() -> void:
 	_check(named, "the quick summary keeps the ride's name")
 	orqwa.delete_ride(saved)
 
-	# Manual finishes share the dialog, with the full summary still available.
-	_check(orqwa.start_workout({"kind": "power", "power_w": 180.0}, false, false), "workout")
-	start.ride_started.emit({"workout": {"kind": "power", "power_w": 180.0}})
-	await create_timer(1.2).timeout
-	ride.call("_on_finish_requested")
-	await process_frame
-	await process_frame
+	# Replay #710 from the workout and pause controls.
+	await _pause_and_finish(main, orqwa, start, ride)
 	_check(summary.visible, "Finish & save opens the same dialog")
 	saved = summary.get("_path")
+	_check(
+		(
+			not orqwa.has_unsaved_recording()
+			and orqwa.history().any(func(entry: Dictionary) -> bool: return entry["path"] == saved)
+		),
+		"the finished workout is in History"
+	)
 	summary.custom_action.emit(&"details")
 	_check(not summary.visible and detail.visible, "View details opens charts and uploads")
 	detail.go_back()
@@ -168,18 +170,121 @@ func _run() -> void:
 	confirm.confirmed.emit()
 	_check(not FileAccess.file_exists(saved) and start.visible, "confirmed discard returns home")
 
-	# Aborting has no saved ride and no summary.
-	_check(orqwa.start_workout({"kind": "power", "power_w": 180.0}, false, false), "abort")
-	start.ride_started.emit({"workout": {"kind": "power", "power_w": 180.0}})
-	ride.call("_on_abort_requested")
-	await process_frame
+	await _discard_paused_workout(orqwa, start, ride)
 	_check(start.visible and not summary.visible, "aborted rides show no summary")
 	await _continuation(main, orqwa, start, ride, summary, path)
 	DirAccess.remove_absolute(path)
+	await _confirm_quit(main, orqwa, start)
 	main.free()
 	if not _failed:
 		print("SUMMARY SMOKE TEST PASSED")
 	quit(1 if _failed else 0)
+
+
+func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: RideScreen) -> void:
+	await _record_workout(orqwa, start)
+	_cancel_quit(main, root)
+	_check(not orqwa.is_paused(), "canceling quit leaves a running workout running")
+	var bar: RideBar = ride.get("_bar")
+	var pause: RidePauseDialog = ride.get("_pause_dialog")
+	var settings: RideSettingsDialog = ride.get("_settings_dialog")
+	var pause_button: Button = bar.get("_pause")
+	var resume: Button = pause.get("_resume")
+	pause_button.pressed.emit()
+	await process_frame
+	_check(orqwa.is_paused() and pause.visible and resume.has_focus(), "pause focuses Resume ride")
+	_cancel_quit(main, pause)
+	_check(orqwa.is_paused() and pause.visible, "canceling quit preserves the paused workout")
+	var settings_button: Button = pause.get("_settings")
+	settings_button.pressed.emit()
+	await process_frame
+	_check(
+		(
+			settings.visible
+			and not pause.visible
+			and settings.get_ok_button().text == "Back to pause menu"
+		),
+		"pause opens contextual settings"
+	)
+	settings.get_ok_button().pressed.emit()
+	await process_frame
+	_check(pause.visible and not settings.visible and orqwa.is_paused(), "settings return to pause")
+	pause.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	await process_frame
+	var paused_actions: Control = bar.get("_paused_controls")
+	_check(
+		not pause.visible and paused_actions.visible and orqwa.is_paused(),
+		"closing the pause menu leaves labeled controls and keeps the workout paused"
+	)
+	var bar_resume: Button = bar.get("_resume")
+	bar_resume.pressed.emit()
+	_check(not orqwa.is_paused() and not paused_actions.visible, "the visible button resumes")
+	pause_button.pressed.emit()
+	resume.pressed.emit()
+	_check(not orqwa.is_paused() and not pause.visible, "Resume ride closes the pause menu")
+	pause_button.pressed.emit()
+	var finish: Button = pause.get("_finish")
+	finish.pressed.emit()
+	await process_frame
+	await process_frame
+
+
+func _cancel_quit(main: Control, owner: Window) -> void:
+	main.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var dialog: AcceptDialog = main.get("_quit_dialog")
+	_check(dialog != null and dialog.visible, "window close asks about the unsaved workout")
+	if dialog == null:
+		return
+	_check(dialog.get_parent() == owner, "quit confirmation opens over the current window")
+	_check(dialog.get_ok_button().has_focus(), "quit confirmation focuses Cancel")
+	main.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var same_dialog: AcceptDialog = main.get("_quit_dialog")
+	_check(same_dialog == dialog, "a second close keeps the same confirmation")
+	dialog.get_ok_button().pressed.emit()
+	var quitting: bool = main.get("_quitting")
+	_check(not dialog.visible and not quitting, "Cancel closes only the confirmation")
+
+
+func _discard_paused_workout(orqwa: OrqwaApp, start: StartPage, ride: RideScreen) -> void:
+	await _record_workout(orqwa, start)
+	var bar: RideBar = ride.get("_bar")
+	var pause: RidePauseDialog = ride.get("_pause_dialog")
+	var pause_button: Button = bar.get("_pause")
+	pause_button.pressed.emit()
+	var discard: Button = pause.get("_discard")
+	discard.pressed.emit()
+	var confirm: AcceptDialog = pause.get("_confirm_discard")
+	_check(confirm.visible and orqwa.has_unsaved_recording(), "discard asks before losing progress")
+	confirm.get_ok_button().pressed.emit()
+	_check(not confirm.visible and pause.visible and orqwa.is_paused(), "cancel returns to pause")
+	discard.pressed.emit()
+	confirm.custom_action.emit(&"discard")
+	await process_frame
+	_check(not orqwa.has_unsaved_recording(), "confirmed discard removes the recording")
+
+
+func _record_workout(orqwa: OrqwaApp, start: StartPage) -> void:
+	var workout: Dictionary = {"kind": "power", "power_w": 180.0}
+	_check(orqwa.start_workout(workout, false, false), "constant-power workout starts")
+	start.ride_started.emit({"workout": workout})
+	await create_timer(1.2).timeout
+	_check(orqwa.has_unsaved_recording(), "the workout has unsaved samples")
+
+
+func _confirm_quit(main: Control, orqwa: OrqwaApp, start: StartPage) -> void:
+	await _record_workout(orqwa, start)
+	var saved_count: int = orqwa.history().size()
+	main.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var dialog: AcceptDialog = main.get("_quit_dialog")
+	_check(dialog != null and dialog.visible, "quit asks before discarding the last workout")
+	if dialog == null:
+		return
+	dialog.custom_action.emit(&"quit")
+	var quitting: bool = main.get("_quitting")
+	_check(
+		quitting and not orqwa.has_unsaved_recording() and orqwa.history().size() == saved_count,
+		"Quit without saving drops the recording and starts shutdown"
+	)
 
 
 func _continuation(

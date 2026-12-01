@@ -404,8 +404,12 @@ func _run() -> void:
 		await _error_details(out_dir)
 		quit()
 		return
-	if OS.get_environment("SCREENSHOT_SUMMARY_ONLY") == "1":
-		await _summary_only(out_dir)
+	var pause_only: bool = OS.get_environment("SCREENSHOT_PAUSE_ONLY") == "1"
+	if pause_only or OS.get_environment("SCREENSHOT_SUMMARY_ONLY") == "1":
+		if pause_only:
+			await RidePauseScreenshots.capture(_main, out_dir, _check)
+		else:
+			await _summary_only(out_dir)
 		quit()
 		return
 	var orqwa: OrqwaApp = _main.get_node("Orqwa")

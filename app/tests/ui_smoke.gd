@@ -65,7 +65,7 @@ func _remote_navigation() -> void:
 	screen.free()
 
 
-## The ride options and the in-ride settings dialog (R48, R49).
+## The ride options and the in-ride settings dialog (R48).
 func _ride_settings() -> void:
 	var options: RideOptions = RideOptions.new()
 	root.add_child(options)
@@ -99,21 +99,10 @@ func _ride_settings() -> void:
 
 	var dialog: RideSettingsDialog = RideSettingsDialog.new()
 	root.add_child(dialog)
-	var events: Array[String] = []
-	dialog.finish_requested.connect(func() -> void: events.append("finish"))
-	dialog.abort_requested.connect(func() -> void: events.append("abort"))
-	dialog.options_changed.connect(func(_options: Dictionary) -> void: events.append("options"))
 	dialog.edit(wanted, PackedStringArray(["power", "speed"]), false)
-	dialog.custom_action.emit(&"finish")
-	_check(events == ["finish"], "finish at once: %s" % [events])
-	# Aborting asks first; only the confirmation aborts.
-	dialog.custom_action.emit(&"abort")
-	_check(events == ["finish"], "abort needs a confirmation: %s" % [events])
-	var confirm: ConfirmationDialog = (
-		dialog.find_children("*", "ConfirmationDialog", true, false)[0]
-	)
-	confirm.confirmed.emit()
-	_check(events == ["finish", "abort"], "abort once confirmed: %s" % [events])
+	_check(dialog.get_ok_button().text == "Back to ride", "settings opened while riding")
+	dialog.set_pause_context(true)
+	_check(dialog.get_ok_button().text == "Back to pause menu", "settings opened from pause")
 	dialog.free()
 
 
@@ -576,9 +565,18 @@ func _ride_bar() -> void:
 	var back: Button = bar.get("_back")
 	_check(back.visible and back.tooltip_text == "Back", "the way back shows")
 	var pause: Button = bar.get("_pause")
-	var pausing: Texture2D = pause.icon
+	var paused_controls: HBoxContainer = bar.get("_paused_controls")
+	var resume: Button = bar.get("_resume")
+	bar.folded = true
 	bar.show_paused(true)
-	_check(pause.icon != pausing and pause.tooltip_text != "", "paused: play to go on")
+	_check(
+		not pause.visible and paused_controls.visible and resume.text == "Resume ride",
+		"paused: show a labeled resume button even when folded"
+	)
+	bar.show_paused(true, false)
+	_check(resume.disabled, "a failed world cannot resume")
+	bar.show_paused(false)
+	_check(pause.visible and not paused_controls.visible, "unpaused: return to the usual controls")
 	screen.free()
 
 

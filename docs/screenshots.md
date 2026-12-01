@@ -73,6 +73,10 @@ profile plain or coloured by gradient, as chosen in the rider's profile.
 | ![A moment of the ride: a climb record on its card](images/app/ride-moment.png) | ![A friend's group connection dropped, on the same card in red](images/app/ride-group-away.png) |
 | ![Group riders, map markers and gaps](images/groups/riders.jpg) | ![Assisted group ride summary](images/groups/assisted-summary.png) |
 
+| Paused workout | Closing during a recording |
+|---|---|
+| ![Ride paused menu](images/app/ride-paused.png) | ![Quit confirmation](images/app/quit-ride.png) |
+
 Video footage: “Le petit Menglonnais” by [Fred Van Gestel](https://cycling.vangestel.online/indoor/videos/france/le-petit-menglonnais/),
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). That screenshot has the
 same licence; the footage is used only in documentation.

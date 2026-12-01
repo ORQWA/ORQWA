@@ -22,7 +22,7 @@ const ACTIONS: Dictionary[String, StringName] = {
 static func step(window: Window, step: String) -> void:
 	if not ACTIONS.has(step):
 		return
-	var target: Viewport = _topmost(window)
+	var target: Window = topmost_window(window)
 	if target.gui_get_focus_owner() == null and step in ["up", "down", "left", "right"]:
 		var first: Control = _first(target)
 		if first != null:
@@ -36,8 +36,8 @@ static func step(window: Window, step: String) -> void:
 
 
 ## The dialog open over `window`, the last opened, or the window itself.
-static func _topmost(window: Window) -> Viewport:
-	var topmost: Viewport = window
+static func topmost_window(window: Window) -> Window:
+	var topmost: Window = window
 	for dialog: Window in window.get_embedded_subwindows():
 		if dialog.visible:
 			topmost = dialog

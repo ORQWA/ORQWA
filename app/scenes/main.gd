@@ -23,6 +23,7 @@ var _pending_update: Array = []
 var _picture_in_picture: bool = false
 var _clear_color: Color = Color()
 var _quitting: bool = false
+var _quit_dialog: AcceptDialog
 
 @onready var _orqwa: OrqwaApp = $Orqwa
 @onready var _world: RideWorld = $World
@@ -265,6 +266,48 @@ func _notification(what: int) -> void:
 		return
 	if what != NOTIFICATION_WM_CLOSE_REQUEST:
 		return
+	_request_window_close()
+
+
+func _request_window_close() -> void:
+	if _quitting or is_instance_valid(_quit_dialog):
+		return
+	if not _orqwa.has_unsaved_recording():
+		_quit_from_window()
+		return
+	var was_overlay: bool = _overlay.active
+	if was_overlay:
+		_set_overlay(false)
+	var dialog: AcceptDialog = AcceptDialog.new()
+	_quit_dialog = dialog
+	dialog.theme = theme
+	dialog.title = tr("Quit ORQWA?")
+	dialog.dialog_text = tr("This ride hasn't been saved.")
+	dialog.ok_button_text = tr("Cancel")
+	UiTheme.danger_button(dialog.add_button(tr("Quit without saving"), true, "quit"))
+	dialog.custom_action.connect(func(_action: StringName) -> void: _quit_without_saving())
+	# An open pause menu or settings window may already be modal.
+	RemoteNavigation.topmost_window(get_window()).add_child(dialog)
+	dialog.visibility_changed.connect(
+		func() -> void:
+			if dialog.visible:
+				return
+			_quit_dialog = null
+			dialog.queue_free()
+			if was_overlay and not _quitting and _orqwa.has_unsaved_recording():
+				_set_overlay(true)
+	)
+	UiScale.popup(dialog, Vector2i(435, 125))
+	dialog.get_ok_button().grab_focus()
+
+
+func _quit_without_saving() -> void:
+	_orqwa.set_paused(true)
+	_orqwa.abort_ride()
+	_quit_from_window()
+
+
+func _quit_from_window() -> void:
 	if _overlay.active:
 		# Quit from the overlay: it opens there next time.
 		_orqwa.set_overlay_window(_overlay.geometry(), _overlay.scale)
@@ -288,6 +331,8 @@ func _quit_when_ready() -> void:
 
 ## The quick summary stays over the finished ride, like the ride settings (R113).
 func _show_quick_summary(path: String) -> void:
+	if is_instance_valid(_quit_dialog):
+		_quit_dialog.hide()
 	_set_overlay(false)
 	_quick_summary.open(path)
 
@@ -315,6 +360,8 @@ func _back_home() -> void:
 
 
 func _return_to_group() -> void:
+	if is_instance_valid(_quit_dialog):
+		_quit_dialog.hide()
 	_set_overlay(false)
 	_ride.stop_presentation()
 	_back_home()
