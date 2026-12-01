@@ -190,9 +190,14 @@ func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: R
 	var settings: RideSettingsDialog = ride.get("_settings_dialog")
 	var pause_button: Button = bar.get("_pause")
 	var resume: Button = pause.get("_resume")
+	var finish: Button = pause.get("_finish")
+	var banner: Control = ride.get_node("%PauseBanner")
 	pause_button.pressed.emit()
 	await process_frame
 	_check(orqwa.is_paused() and pause.visible and resume.has_focus(), "pause focuses Resume ride")
+	for button: Button in [resume, finish]:
+		var ring: StyleBoxFlat = button.get_theme_stylebox("focus") as StyleBoxFlat
+		_check(ring.border_color == UiTheme.SUCCESS, "green actions have a matching focus ring")
 	_cancel_quit(main, pause)
 	_check(orqwa.is_paused() and pause.visible, "canceling quit preserves the paused workout")
 	var settings_button: Button = pause.get("_settings")
@@ -211,19 +216,22 @@ func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: R
 	_check(pause.visible and not settings.visible and orqwa.is_paused(), "settings return to pause")
 	pause.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	await process_frame
-	var paused_actions: Control = bar.get("_paused_controls")
 	_check(
-		not pause.visible and paused_actions.visible and orqwa.is_paused(),
-		"closing the pause menu leaves labeled controls and keeps the workout paused"
+		not pause.visible and banner.visible and orqwa.is_paused(),
+		"closing the pause menu leaves the banner and keeps the workout paused"
 	)
-	var bar_resume: Button = bar.get("_resume")
-	bar_resume.pressed.emit()
-	_check(not orqwa.is_paused() and not paused_actions.visible, "the visible button resumes")
-	pause_button.pressed.emit()
+	var was_folded: bool = bar.folded
+	bar.folded = true
+	var open_menu: Button = ride.get_node("%OpenPauseMenu")
+	open_menu.pressed.emit()
+	_check(pause.visible and orqwa.is_paused(), "the banner works with the bar folded")
+	bar.folded = was_folded
 	resume.pressed.emit()
-	_check(not orqwa.is_paused() and not pause.visible, "Resume ride closes the pause menu")
+	_check(
+		not orqwa.is_paused() and not banner.visible and not pause.visible,
+		"Resume ride closes the pause menu and clears the banner"
+	)
 	pause_button.pressed.emit()
-	var finish: Button = pause.get("_finish")
 	finish.pressed.emit()
 	await process_frame
 	await process_frame

@@ -565,18 +565,9 @@ func _ride_bar() -> void:
 	var back: Button = bar.get("_back")
 	_check(back.visible and back.tooltip_text == "Back", "the way back shows")
 	var pause: Button = bar.get("_pause")
-	var paused_controls: HBoxContainer = bar.get("_paused_controls")
-	var resume: Button = bar.get("_resume")
-	bar.folded = true
+	var pausing: Texture2D = pause.icon
 	bar.show_paused(true)
-	_check(
-		not pause.visible and paused_controls.visible and resume.text == "Resume ride",
-		"paused: show a labeled resume button even when folded"
-	)
-	bar.show_paused(true, false)
-	_check(resume.disabled, "a failed world cannot resume")
-	bar.show_paused(false)
-	_check(pause.visible and not paused_controls.visible, "unpaused: return to the usual controls")
+	_check(pause.icon != pausing and pause.tooltip_text != "", "paused: play to go on")
 	screen.free()
 
 

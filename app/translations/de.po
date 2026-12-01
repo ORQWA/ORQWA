@@ -1363,6 +1363,9 @@ msgstr "Fahrt pausieren: Zeitmessung und Trainer pausieren (P)"
 msgid "Paused"
 msgstr "Pausiert"
 
+msgid "Pause menu"
+msgstr "Pausenmenü"
+
 msgid "Per kilogram"
 msgstr "Pro Kilogramm"
 

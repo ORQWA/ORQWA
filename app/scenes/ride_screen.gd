@@ -99,6 +99,7 @@ var _layout_pending: bool = false
 @onready var _minimap: Minimap = %Minimap
 @onready var _profile: ElevationProfile = %Profile
 @onready var _profile_info: Label = %ProfileInfo
+@onready var _pause_banner: Control = %PauseBanner
 @onready var _toast: PanelContainer = %Toast
 @onready var _toast_label: Label = %ToastLabel
 
@@ -135,6 +136,7 @@ func begin(options: Dictionary) -> void:
 	_assistance.show_feedback({})
 	_bar.show_settings(true)
 	_bar.show_back(false)
+	_bar.show_pause(true)
 	_show_paused(false)
 	_bar.folded = _orqwa.ride_bar_folded()
 	_workout = options.get("workout", {})
@@ -188,6 +190,8 @@ func begin(options: Dictionary) -> void:
 
 
 func _ready() -> void:
+	(%PausePanel as PanelContainer).add_theme_stylebox_override("panel", UiTheme.pause_banner())
+	(%PauseStatus as Label).add_theme_color_override("font_color", UiTheme.WARNING)
 	add_child(_sound)
 	# The map panel clips the map to its rounded shape; it must be opaque, as the clip mask
 	# also takes its transparency.
@@ -222,12 +226,10 @@ func _ready() -> void:
 	_continuation_dialog.confirmed.connect(func() -> void: _finish_ride(true))
 	_continuation_dialog.canceled.connect(_finish_ride)
 	add_child(_continuation_dialog)
-	# The controls in one bar at the bottom left (#189); the keys work with it folded too.
 	_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
 	_bar.grow_horizontal = Control.GROW_DIRECTION_END
 	_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_bar.settings_requested.connect(_open_settings)
-	_bar.finish_requested.connect(_on_finish_requested)
 	_bar.group_requested.connect(func() -> void: UiScale.popup(_group_window, Vector2i(980, 600)))
 	_bar.microphone_requested.connect(_group_controls.toggle_microphone)
 	_bar.overlay_requested.connect(func() -> void: overlay_requested.emit(true))
@@ -419,9 +421,7 @@ func set_overlay(on: bool) -> void:
 	else:
 		_overlay_hud.hide()
 		for control: Control in _hidden_by_overlay:
-			# A message whose time ran out meanwhile stays gone.
-			if control != _toast or _toast_left > 0.0:
-				control.show()
+			control.show()
 		_hidden_by_overlay.clear()
 	_show_assistance(_orqwa.ride_state())
 
@@ -925,10 +925,10 @@ func _open_pause_menu() -> void:
 
 func _show_paused(paused: bool) -> void:
 	_showing_pause = paused
-	var can_resume: bool = not _orqwa.world_blocks_resume()
-	_bar.show_paused(paused, can_resume)
+	_pause_banner.visible = paused
+	_bar.show_paused(paused)
 	_overlay_hud.show_paused(paused)
-	_pause_dialog.set_resume_available(can_resume)
+	_pause_dialog.set_resume_available(not _orqwa.world_blocks_resume())
 	_settings_dialog.set_pause_context(paused)
 	if not paused:
 		_pause_dialog.dismiss()
@@ -936,7 +936,6 @@ func _show_paused(paused: bool) -> void:
 
 func _show_toast(message: String) -> void:
 	_toast_label.text = message
-	# The overlay has no room for messages.
 	if not is_overlay():
 		_toast.show()
 	_toast_left = TOAST_SECONDS
@@ -965,6 +964,7 @@ func _on_ride_finished() -> void:
 ## Close activity controls when finishing or returning the saved group to its lobby.
 func stop_presentation() -> void:
 	_finished = true
+	_pause_banner.hide()
 	_pause_dialog.dismiss()
 	_settings_dialog.hide()
 	_continuation_dialog.hide()

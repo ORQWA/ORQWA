@@ -212,6 +212,9 @@ static func danger_button(button: Button) -> void:
 ## Marks a positive ride action in the same style as the destructive buttons.
 static func success_button(button: Button) -> void:
 	_tint_button(button, SUCCESS)
+	var ring: StyleBoxFlat = focus_ring()
+	ring.border_color = SUCCESS
+	button.add_theme_stylebox_override("focus", ring)
 
 
 static func _tint_button(button: Button, color: Color) -> void:
@@ -230,6 +233,15 @@ static func _tint_button(button: Button, color: Color) -> void:
 ## A button background for use over the 3D scene, as dark as the HUD panels.
 static func hud_button() -> StyleBoxFlat:
 	return _button_box(PANEL)
+
+
+## Persistent ride status over the course, with enough contrast in bright scenes.
+static func pause_banner() -> StyleBoxFlat:
+	var box: StyleBoxFlat = panel(0.97)
+	box.border_color = Color(WARNING, 0.7)
+	box.content_margin_top = 6
+	box.content_margin_bottom = 6
+	return box
 
 
 ## The slim bar of icon buttons over the 3D scene (#189).

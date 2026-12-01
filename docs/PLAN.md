@@ -454,7 +454,7 @@ Built in rideable steps:
   - [x] Automatic quick summary dialog over the finished ride, shared with Finish & save:
     essential figures, power PR badges (R62), rename, Done, confirmed discard and View details
     (R113); no redundant finish flag in the bottom controls.
-  - [x] A pause menu and persistent paused controls for resuming or saving. Confirm before
+  - [x] A pause menu and a persistent banner to reopen it. Confirm before
     discarding a ride or quitting with unsaved samples (R313, #714).
 - [x] Auto-reconnect last-used devices (R41)
 - [x] Devices that drop come back by themselves, also after a pause: the driver looks the

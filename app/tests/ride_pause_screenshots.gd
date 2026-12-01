@@ -23,6 +23,8 @@ static func capture(main: Control, out: String, check: Callable) -> void:
 	check.call(ride._pause_dialog.visible, "pause menu")
 	viewport.get_texture().get_image().save_png(out.path_join("ride-paused.png"))
 	ride._pause_dialog.hide()
+	await tree.create_timer(0.3).timeout
+	viewport.get_texture().get_image().save_png(out.path_join("ride-paused-banner.png"))
 	main.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	await tree.create_timer(0.4).timeout
 	var dialog: AcceptDialog = main.get("_quit_dialog")

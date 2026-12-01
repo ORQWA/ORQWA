@@ -99,9 +99,7 @@ layout_mode = 2
 script = ExtResource("3_profile")
 shows_progress = true
 
-[node name="Toast" type="PanelContainer" parent="."]
-unique_name_in_owner = true
-visible = false
+[node name="RideNotices" type="VBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
@@ -109,10 +107,45 @@ anchor_right = 0.5
 offset_left = -220.0
 offset_top = 24.0
 offset_right = 220.0
-offset_bottom = 64.0
 grow_horizontal = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
 
-[node name="ToastLabel" type="Label" parent="Toast"]
+[node name="PauseBanner" type="MarginContainer" parent="RideNotices"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+theme_override_constants/margin_top = 30
+
+[node name="PausePanel" type="PanelContainer" parent="RideNotices/PauseBanner"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="RideNotices/PauseBanner/PausePanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 16
+
+[node name="PauseStatus" type="Label" parent="RideNotices/PauseBanner/PausePanel/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Paused"
+
+[node name="OpenPauseMenu" type="Button" parent="RideNotices/PauseBanner/PausePanel/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Pause menu"
+
+[node name="Toast" type="PanelContainer" parent="RideNotices"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="ToastLabel" type="Label" parent="RideNotices/Toast"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
@@ -138,3 +171,5 @@ theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 11
 text = "© OpenFreeMap © OpenMapTiles · Data © OpenStreetMap contributors (ODbL) · Terrain: Mapterhorn (CC BY 4.0), AWS Terrain Tiles"
 horizontal_alignment = 2
+
+[connection signal="pressed" from="RideNotices/PauseBanner/PausePanel/Row/OpenPauseMenu" to="." method="_open_pause_menu"]
