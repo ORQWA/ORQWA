@@ -3165,6 +3165,20 @@ impl OrqwaApp {
         self.app.as_ref().is_some_and(App::is_paused)
     }
 
+    /// Whether ending the current ride without saving would lose recorded samples.
+    #[func]
+    fn has_unsaved_recording(&self) -> bool {
+        self.app
+            .as_ref()
+            .is_some_and(|app| !app.ride_samples().is_empty())
+    }
+
+    /// Whether a failed world prevents resuming the current ride.
+    #[func]
+    fn world_blocks_resume(&self) -> bool {
+        self.app.as_ref().is_some_and(App::world_blocks_resume)
+    }
+
     /// Changes difficulty and descent mode of the current ride.
     #[func]
     fn adjust_ride(&mut self, difficulty: f64, flat_descents: bool) {

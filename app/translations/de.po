@@ -187,12 +187,6 @@ msgstr "Eine aufgezeichnete Fahrt …"
 msgid "API key"
 msgstr "API-Schlüssel"
 
-msgid "Abort ride"
-msgstr "Fahrt abbrechen"
-
-msgid "Abort ride?"
-msgstr "Aktivität abbrechen?"
-
 msgid "Abort without saving"
 msgstr "Abbrechen ohne Speichern"
 
@@ -336,6 +330,9 @@ msgstr "Ø Geschwindigkeit"
 
 msgid "Back"
 msgstr "Zurück"
+
+msgid "Back to ride"
+msgstr "Zurück zur Fahrt"
 
 msgid "Back to the whole ride screen (O or Esc)"
 msgstr "Zurück zur vollständigen Fahransicht (O oder Esc)"
@@ -1432,6 +1429,12 @@ msgstr "Fortschritt"
 msgid "Quality"
 msgstr "Qualität"
 
+msgid "Quit ORQWA?"
+msgstr "ORQWA beenden?"
+
+msgid "Quit without saving"
+msgstr "Ohne Speichern beenden"
+
 msgid "Race against"
 msgstr "Fahren gegen"
 
@@ -1734,6 +1737,9 @@ msgstr "Die Aktivität und ihre FIT-Datei werden gelöscht."
 
 msgid "The ride ends and nothing is saved."
 msgstr "Die Aktivität wird beendet und nicht gespeichert."
+
+msgid "This ride hasn't been saved."
+msgstr "Diese Fahrt wurde noch nicht gespeichert."
 
 msgid "The rider profile was not found."
 msgstr "Das Fahrerprofil wurde nicht gefunden."

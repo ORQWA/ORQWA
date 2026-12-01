@@ -324,14 +324,6 @@ msgid "API key"
 msgstr ""
 
 #: app/scenes/ride_settings_dialog.gd
-msgid "Abort ride"
-msgstr ""
-
-#: app/scenes/ride_settings_dialog.gd
-msgid "Abort ride?"
-msgstr ""
-
-#: app/scenes/ride_settings_dialog.gd
 msgid "Abort without saving"
 msgstr ""
 
@@ -623,6 +615,10 @@ msgstr ""
 msgid "Back"
 msgstr ""
 
+#: app/scenes/ride_settings_dialog.gd
+msgid "Back to ride"
+msgstr ""
+
 #: app/scenes/overlay_hud.gd
 msgid "Back to the whole ride screen (O or Esc)"
 msgstr ""
@@ -767,7 +763,7 @@ msgstr ""
 msgid "Camera: %s"
 msgstr ""
 
-#: app/scenes/courses_tab.gd app/ui/graphics_benchmark.gd app/ui/group_connection_dialog.gd app/ui/group_joining_card.gd app/ui/group_next_step.gd app/ui/group_voice_dialog.gd app/ui/segment_list.gd app/ui/workout_editor.gd
+#: app/scenes/courses_tab.gd app/scenes/main.gd app/ui/graphics_benchmark.gd app/ui/group_connection_dialog.gd app/ui/group_joining_card.gd app/ui/group_next_step.gd app/ui/group_voice_dialog.gd app/ui/ride_discard_dialog.gd app/ui/segment_list.gd app/ui/workout_editor.gd
 msgid "Cancel"
 msgstr ""
 
@@ -1431,11 +1427,11 @@ msgstr ""
 msgid "Devices"
 msgstr ""
 
-#: app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd
+#: app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd app/ui/ride_discard_dialog.gd
 msgid "Discard ride"
 msgstr ""
 
-#: app/scenes/ride_summary_dialog.gd
+#: app/scenes/ride_summary_dialog.gd app/ui/ride_discard_dialog.gd
 msgid "Discard ride?"
 msgstr ""
 
@@ -1451,7 +1447,7 @@ msgstr ""
 msgid "Distance"
 msgstr ""
 
-#: app/scenes/button_dialog.gd app/scenes/history_screen.gd app/scenes/remote_dialog.gd app/scenes/ride_screen.gd app/scenes/ride_settings_dialog.gd app/scenes/ride_summary_dialog.gd app/scenes/settings_dialog.gd app/ui/group_voice_dialog.gd
+#: app/scenes/button_dialog.gd app/scenes/history_screen.gd app/scenes/remote_dialog.gd app/scenes/ride_screen.gd app/scenes/ride_summary_dialog.gd app/scenes/settings_dialog.gd app/ui/group_voice_dialog.gd
 msgid "Done"
 msgstr ""
 
@@ -2959,7 +2955,7 @@ msgstr ""
 msgid "Pause workout for everyone"
 msgstr ""
 
-#: app/scenes/group_rides_tab.gd app/scenes/remote_dialog.gd app/scenes/ride_screen.gd
+#: app/scenes/group_rides_tab.gd app/scenes/remote_dialog.gd app/scenes/ride_screen.tscn
 msgid "Paused"
 msgstr ""
 
@@ -3109,6 +3105,14 @@ msgstr ""
 
 #: app/ui/graphics_settings.gd
 msgid "Quality"
+msgstr ""
+
+#: app/scenes/main.gd
+msgid "Quit ORQWA?"
+msgstr ""
+
+#: app/scenes/main.gd
+msgid "Quit without saving"
 msgstr ""
 
 #: app/scenes/course_detail.gd
@@ -3907,7 +3911,7 @@ msgstr ""
 msgid "The ride and its FIT file are deleted."
 msgstr ""
 
-#: app/scenes/ride_settings_dialog.gd
+#: app/ui/ride_discard_dialog.gd
 msgid "The ride ends and nothing is saved."
 msgstr ""
 
@@ -3989,6 +3993,10 @@ msgstr ""
 
 #: app/ui/group_join_card.gd
 msgid "This invitation is from an older ORQWA version. Ask the organizer to update ORQWA and send a new invitation."
+msgstr ""
+
+#: app/scenes/main.gd
+msgid "This ride hasn't been saved."
 msgstr ""
 
 #: core/orqwa-app/src/failure.rs

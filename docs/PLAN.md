@@ -350,8 +350,7 @@ Built in rideable steps:
   - [x] Virtual gears by default (R98): a new rider starts on a single cog (50 × 14), so a
     connected Click shifts from the first ride; the whole profile also changes during a ride
     (ride settings → Profile), kept in the profile and followed by the ride at once: weight,
-    drivetrain, FTP of a structured workout, zones, units, map, language; pausing opens the
-    ride settings
+    drivetrain, FTP of a structured workout, zones, units, map, language
   - [x] The remote (R86, #228, ADR 0019): a page on the local network (`orqwa-remote`)
     that a phone's or tablet's browser opens from a QR code, its ten buttons (two big) doing what the
     rider gave them behind a pen like a shifter's, showing the gear and the pause under the
@@ -455,6 +454,9 @@ Built in rideable steps:
   - [x] Automatic quick summary dialog over the finished ride, shared with Finish & save:
     essential figures, power PR badges (R62), rename, Done, confirmed discard and View details
     (R113); no redundant finish flag in the bottom controls.
+  - [x] A yellow banner shows when the ride is paused. Finish and abort from the action
+    column in Ride settings. Confirm before discarding or quitting with unsaved samples
+    (R313, #714).
 - [x] Auto-reconnect last-used devices (R41)
 - [x] Devices that drop come back by themselves, also after a pause: the driver looks the
   device up again (macOS forgets it at once) instead of retrying its stale link; the in-ride

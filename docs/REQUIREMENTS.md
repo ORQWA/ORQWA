@@ -880,3 +880,9 @@ residency even when generation finishes the whole course before riding.
 | ID | Requirement |
 |---|---|
 | R312 | Refines R282, R286 and R287 (2026-12-01). **Courses** shows one card per world file with its cover, name, route count, combined distance, ascent and estimated time, and the countries from its routes. Open the card to choose any route and view its individual figures. Back from a route returns to its world. Search finds worlds by name, route name or country. Length and terrain use the combined figures, and **In progress** finds worlds with at least one saved route. A world with several known countries can appear in each country's group. Delete the world from its overview after confirming which routes go with it. |
+
+## Pausing and leaving a ride
+
+| ID | Requirement |
+|---|---|
+| R313 | Refines R48, R49 and R98 (2026-12-01, #714). Pausing in full view shows a yellow **Paused** banner at the top and leaves the ride controls available. The play button, **P** or space resumes the ride. Full view restores the banner when returning from a paused HUD overlay. Riders can open **Ride settings** from the control bar or with **S** while riding or paused. Its controls sit on the left, with green **Finish & save** and red **Abort without saving** on the right above the blue **Back to ride** action. Red and green buttons have matching focus rings. Settings apply as they change. **Back to ride** preserves the ride’s pause state. Abort requires confirmation, and a world error that prevents resuming still lets the rider finish and save. Closing the desktop app with unsaved samples offers **Cancel** by default and a red **Quit without saving**. Cancel preserves the recording and its pause state. |

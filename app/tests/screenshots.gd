@@ -404,8 +404,12 @@ func _run() -> void:
 		await _error_details(out_dir)
 		quit()
 		return
-	if OS.get_environment("SCREENSHOT_SUMMARY_ONLY") == "1":
-		await _summary_only(out_dir)
+	var pause_only: bool = OS.get_environment("SCREENSHOT_PAUSE_ONLY") == "1"
+	if pause_only or OS.get_environment("SCREENSHOT_SUMMARY_ONLY") == "1":
+		if pause_only:
+			await RidePauseScreenshots.capture(_main, out_dir, _check)
+		else:
+			await _summary_only(out_dir)
 		quit()
 		return
 	var orqwa: OrqwaApp = _main.get_node("Orqwa")
@@ -511,10 +515,7 @@ func _run() -> void:
 	await create_timer(maxf(ride_s, 4.0)).timeout
 	if OS.get_environment("SCREENSHOT_RIDE_OPTIONS_ONLY") == "1":
 		var screen: RideScreen = _main.get_node("RideScreen")
-		screen.call("_open_settings")
-		await create_timer(0.5).timeout
-		root.get_texture().get_image().save_jpg(out_dir.path_join("ride-settings.jpg"), 0.9)
-		print("saved ride settings")
+		await RidePauseScreenshots.capture_course_settings(screen, out_dir)
 		quit(0)
 		return
 
