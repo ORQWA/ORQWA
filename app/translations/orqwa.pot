@@ -755,6 +755,10 @@ msgstr ""
 msgid "Camera round to the right (Shift + →); in first person, look left"
 msgstr ""
 
+#: app/ui/ride_bar.gd
+msgid "Camera, difficulty, weather, HUD; finish or abort (keyboard: S)"
+msgstr ""
+
 #: app/scenes/ride_camera_controls.gd
 msgid "Camera: %s"
 msgstr ""
@@ -3281,10 +3285,6 @@ msgstr ""
 
 #: app/scenes/ride_settings_dialog.gd
 msgid "Ride settings"
-msgstr ""
-
-#: app/ui/ride_bar.gd
-msgid "Ride settings (S)"
 msgstr ""
 
 #: app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd

@@ -62,7 +62,9 @@ func _init() -> void:
 	row.add_child(_fold)
 	_tools.add_theme_constant_override("separation", 4)
 	row.add_child(_tools)
-	icon_button(_settings, "cog", tr("Ride settings (S)"))
+	icon_button(
+		_settings, "cog", tr("Camera, difficulty, weather, HUD; finish or abort (keyboard: S)")
+	)
 	_settings.pressed.connect(settings_requested.emit)
 	_tools.add_child(_settings)
 	icon_button(_group, "group", tr("Group Rides: riders, voice chat, shared workout, leaving"))

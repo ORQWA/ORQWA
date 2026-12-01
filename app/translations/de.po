@@ -349,6 +349,9 @@ msgstr "Trittfrequenz"
 msgid "Camera"
 msgstr "Kamera"
 
+msgid "Camera, difficulty, weather, HUD; finish or abort (keyboard: S)"
+msgstr "Kamera, Trainer-Schwierigkeit, Wetter, HUD; beenden oder abbrechen (Taste S)"
+
 msgid "Camera: %s"
 msgstr "Kamera: %s"
 
@@ -1497,9 +1500,6 @@ msgstr "Fahrtoptionen"
 
 msgid "Ride settings"
 msgstr "Fahrteinstellungen"
-
-msgid "Ride settings (S)"
-msgstr "Fahrteinstellungen (S)"
 
 msgid "Ride summary"
 msgstr "Zusammenfassung der Aktivität"
