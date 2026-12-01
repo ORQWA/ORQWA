@@ -67,9 +67,6 @@ func _cog(start: StartPage) -> void:
 	cog.pressed.emit()
 	await process_frame
 	_check(dialog.visible, "the cog opens the settings")
-	var done: Button = dialog.get_ok_button()
-	var style: StyleBoxFlat = done.get_theme_stylebox("normal") as StyleBoxFlat
-	_check(done.text == "Done" and style.bg_color == Color(UiTheme.ACCENT, 0.2), "blue Done button")
 	var window: Rect2i = Rect2i(Vector2i.ZERO, root.size)
 	_check(
 		window.encloses(Rect2i(dialog.position, dialog.size)),

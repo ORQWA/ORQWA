@@ -77,6 +77,10 @@ profile plain or coloured by gradient, as chosen in the rider's profile.
 |---|---|---|
 | ![Ride paused menu](images/app/ride-paused.png) | ![Paused banner](images/app/ride-paused-banner.png) | ![Quit confirmation](images/app/quit-ride.png) |
 
+| Ride settings while riding | German |
+|---|---|
+| ![Ride settings during a workout](images/app/ride-settings-en.png) | ![Ride settings during a workout in German](images/app/ride-settings-de.png) |
+
 Video footage: “Le petit Menglonnais” by [Fred Van Gestel](https://cycling.vangestel.online/indoor/videos/france/le-petit-menglonnais/),
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). That screenshot has the
 same licence; the footage is used only in documentation.
@@ -172,7 +176,7 @@ During a ride, the organizer can end the course for everyone from Group Rides.
 | ![Connected devices](images/issues/devices-readings.png) | ![Power curve and profile](images/app/analysis.png) |
 | ![Rider profile](images/app/profile.png) | ![Fitness and fatigue](images/app/analysis-fitness.png) |
 | ![HUD editor](images/app/hud-editor.jpg) | ![Weekly training](images/app/analysis-weekly.png) |
-| ![Graphics settings](images/app/settings-graphics.png) [German layout](images/app/settings-graphics-de.png) | ![Progress over time](images/app/analysis-progress.png) |
+| ![Graphics settings](images/app/settings-graphics.png) | ![Progress over time](images/app/analysis-progress.png) |
 
 | Calories in the HUD | Optional calorie inputs |
 |---|---|

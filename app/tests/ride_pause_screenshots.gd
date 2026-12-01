@@ -34,9 +34,12 @@ static func capture(main: Control, out: String, check: Callable) -> void:
 	viewport.get_texture().get_image().save_png(out.path_join("quit-ride.png"))
 	dialog.get_ok_button().pressed.emit()
 	ride._bar.pause_requested.emit()
-	ride._bar.settings_requested.emit()
+	ride._bar._settings.pressed.emit()
 	var settings: RideSettingsDialog = ride._settings_dialog
+	await tree.create_timer(0.4).timeout
+	check.call(settings.visible and not orqwa.is_paused(), "ride settings open during a workout")
+	viewport.get_texture().get_image().save_png(out.path_join("ride-settings.png"))
 	settings._tabs.current_tab = settings._hud_page.get_index()
 	await tree.create_timer(0.4).timeout
 	viewport.get_texture().get_image().save_jpg(out.path_join("hud-editor.jpg"), 0.9)
-	print("saved pause, quit confirmation and HUD settings")
+	print("saved pause, quit confirmation and ride settings")
