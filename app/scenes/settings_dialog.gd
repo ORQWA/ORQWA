@@ -16,6 +16,7 @@ func _ready() -> void:
 	theme = UiTheme.build()
 	title = tr("Settings")
 	ok_button_text = tr("Done")
+	UiTheme.navigation_button(get_ok_button())
 	min_size = Vector2i(760, 480)
 	# The details (R90) make the page taller than a small window (R94).
 	var graphics_page: ScrollContainer = UiTheme.scrolling(_graphics)
