@@ -23,7 +23,9 @@ var _tabs: TabContainer = TabContainer.new()
 var _tab_bar: TabBar = TabBar.new()
 var _courses_page: Control = Control.new()
 var _courses: CoursesTab = CoursesTab.new()
+var _world_detail: WorldDetail = WorldDetail.new()
 var _detail: CourseDetail = CourseDetail.new()
+var _in_world: bool = false
 var _workouts: WorkoutsTab = WorkoutsTab.new()
 var _history: HistoryScreen = (
 	(preload("res://scenes/history_screen.tscn") as PackedScene).instantiate() as HistoryScreen
@@ -61,7 +63,7 @@ func bind(orqwa: OrqwaApp, world: RideWorld) -> void:
 
 ## Back from a ride: records, history, courses and the rider's profile (R98) may have changed.
 func refresh() -> void:
-	_courses.refresh()
+	_refresh_courses()
 	_profile.refresh()
 	_workouts.refresh()
 	_detail.refresh_records()
@@ -123,12 +125,19 @@ func _ready() -> void:
 		_tab_bar.add_tab(tr(title))
 	_courses.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_courses_page.add_child(_courses)
+	_world_detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_world_detail.hide()
+	_courses_page.add_child(_world_detail)
 	_detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_detail.hide()
 	_courses_page.add_child(_detail)
 	_history.embedded = true
 	_courses.course_opened.connect(_open_course)
-	_detail.back_requested.connect(_show_gallery)
+	_courses.world_opened.connect(_open_world)
+	_world_detail.route_opened.connect(_open_course.bind(true))
+	_world_detail.back_requested.connect(_show_gallery)
+	_world_detail.delete_requested.connect(_delete_world)
+	_detail.back_requested.connect(_back_from_course)
 	_detail.ride_requested.connect(_on_ride_requested)
 	_detail.ready_to_ride.connect(_start_ride)
 	_detail.course_changed.connect(_courses.refresh)
@@ -138,7 +147,7 @@ func _ready() -> void:
 	_group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UiTheme.scroll_down_only(_group_page)
 	_group_page.add_child(_group)
-	_profile.profile_changed.connect(_courses.refresh)
+	_profile.profile_changed.connect(_refresh_courses)
 	_tabs.tab_changed.connect(_on_tab_changed)
 	_tab_bar.tab_changed.connect(func(tab: int) -> void: _tabs.current_tab = tab)
 	# The course page sits over the gallery in its tab: a click on the Courses tab, already
@@ -173,32 +182,89 @@ func _align_brand() -> void:
 
 func _on_tab_clicked(tab: int) -> void:
 	# tab_changed runs before tab_clicked, so current_tab already names the clicked tab.
-	if tab == Tab.COURSES and _tab_bar.get_previous_tab() == Tab.COURSES and _detail.visible:
+	if tab == Tab.COURSES and _tab_bar.get_previous_tab() == Tab.COURSES and not _courses.visible:
 		_show_gallery()
 
 
-func _open_course(course: Dictionary) -> void:
+func _open_course(course: Dictionary, from_world: bool = false) -> void:
 	if _group_active():
 		_tabs.current_tab = Tab.GROUP_RIDES
 		return
 	_cancel_preparation()
+	_in_world = from_world
 	_courses.hide()
+	_world_detail.hide()
 	_detail.show()
 	_detail.open(course)
 
 
-## Back from a course to the gallery, as its back button goes (the remote's Back, Escape);
+## Back from a route or world, as its back button goes (the remote's Back, Escape);
 ## false where there is nothing to go back from.
 func go_back() -> bool:
-	if not _detail.visible:
-		return false
-	_show_gallery()
-	return true
+	if _detail.visible:
+		_back_from_course()
+		return true
+	if _world_detail.visible:
+		_show_gallery()
+		return true
+	return false
+
+
+func _open_world(card: Dictionary, cover: PackedByteArray) -> void:
+	if _group_active():
+		_tabs.current_tab = Tab.GROUP_RIDES
+		return
+	_cancel_preparation()
+	_in_world = true
+	_courses.hide()
+	_detail.hide()
+	_world_detail.show()
+	_show_world_card(card, cover)
+	_world_detail.focus_route()
+
+
+func _show_world_card(card: Dictionary, cover: PackedByteArray) -> void:
+	var units: String = _orqwa.profile().get("units", "metric")
+	_world_detail.open(card, cover, units == "imperial")
+
+
+func _refresh_courses() -> void:
+	_courses.refresh()
+	if _world_detail.visible:
+		_refresh_world()
+
+
+func _refresh_world() -> void:
+	var card: Dictionary = _courses.world_card(_world_detail.selected_path())
+	if card.is_empty():
+		_show_gallery()
+	else:
+		var path: String = card["path"]
+		_show_world_card(card, _orqwa.course_preview(path))
+
+
+func _back_from_course() -> void:
+	if not _in_world:
+		_show_gallery()
+		return
+	_cancel_preparation()
+	_detail.hide()
+	_world_detail.show()
+	_refresh_world()
+	_world_detail.focus_route()
+
+
+func _delete_world(path: String) -> void:
+	if _orqwa.delete_course(path):
+		_courses.refresh()
+		_show_gallery()
 
 
 func _show_gallery() -> void:
 	_cancel_preparation()
+	_in_world = false
 	_detail.hide()
+	_world_detail.hide()
 	_courses.show()
 
 

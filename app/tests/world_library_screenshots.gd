@@ -1,6 +1,6 @@
 class_name WorldLibraryScreenshots
 extends RefCounted
-## World-library controls and previews, using the imported test world without preparing scenery.
+## World-library controls and previews, using imported worlds without preparing scenery.
 
 
 static func capture(main: Control, out: String) -> void:
@@ -8,17 +8,16 @@ static func capture(main: Control, out: String) -> void:
 	var app: OrqwaApp = main.get_node("Orqwa")
 	var start: StartPage = main.get_node("StartPage")
 	var courses: CoursesTab = start.get("_courses")
-	var imported: Array[bool] = [false]
-	app.course_added.connect(func(_path: String) -> void: imported[0] = true, CONNECT_ONE_SHOT)
-	app.import_course(ProjectSettings.globalize_path("res://../core/fixtures/worlds/test-loop.oqx"))
-	while not imported[0]:
-		await tree.process_frame
-	var course: Dictionary = {}
-	for entry: Dictionary in app.courses():
-		var world: Dictionary = entry.get("world", {})
-		if not world.is_empty():
-			course = entry
-			break
+	var imported: Array[String] = []
+	app.course_added.connect(func(path: String) -> void: imported.append(path))
+	var files: PackedStringArray = OS.get_environment("SCREENSHOT_WORLD_FILES").split(":", false)
+	if files.is_empty():
+		files.append(ProjectSettings.globalize_path("res://../core/fixtures/worlds/test-loop.oqx"))
+	for file: String in files:
+		var count: int = imported.size()
+		app.import_course(file)
+		while imported.size() == count:
+			await tree.process_frame
 	for locale: String in ["en", "de"]:
 		TranslationServer.set_locale(locale)
 		start._show_gallery()
@@ -37,8 +36,16 @@ static func capture(main: Control, out: String) -> void:
 		_save(main, out, "world-filters-" + locale)
 		var panel: PopupPanel = courses.get("_filter_panel")
 		panel.hide()
-		start._open_course(course)
-		while not app.has_route():
+		var card: Dictionary = courses.world_card(imported[0])
+		assert(not card.is_empty())
+		courses._open_card(card)
+		await tree.create_timer(0.4).timeout
+		_save(main, out, "world-routes-" + locale)
+		var world: WorldDetail = start.get("_world_detail")
+		var route: Button = world.get("_selected_route")
+		route.pressed.emit()
+		var detail: CourseDetail = start.get("_detail")
+		while not app.has_route() or app.loaded_course() != detail.get("_path"):
 			await tree.process_frame
 		await tree.create_timer(0.4).timeout
 		_save(main, out, "world-detail-" + locale)

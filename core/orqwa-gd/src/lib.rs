@@ -1046,12 +1046,13 @@ impl OrqwaApp {
     /// by code or `none` for those not known. `in_progress` is an optional boolean, false by
     /// default, limiting results to the active rider's saved points. Returns
     /// `{total, groups: [{group, label, courses}], countries}`: how
-    /// many courses the library holds; the groups shown, `group` the name of their kind,
+    /// many cards the library holds; the groups shown, `group` the name of their kind,
     /// terrain or length band, or a country's code or `none` (empty when not grouped) and
     /// `label` a country's name; and the countries the library's courses pass as `[{code,
     /// name}]` (#230). Countries are named and searched in the interface language. Courses are
     /// as in `courses()`, with `estimated_s` at the planned share of FTP (R66, from the card's
     /// profile; `null` out of reach), `last_ridden_unix_s` (`null` if never) and `terrain`.
+    /// A world card has combined figures and `routes` containing its individual courses.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
     fn course_library(&mut self, query: VarDictionary) -> VarDictionary {
@@ -1105,21 +1106,11 @@ impl OrqwaApp {
             .unwrap_or_default();
         let mut groups = VarArray::new();
         for group in &gallery.groups {
-            let mut courses = VarArray::new();
-            for course in &group.courses {
-                let mut dict = course_dict(&course.entry, &query.locale);
-                dict.set("in_progress", course.in_progress);
-                let estimated = course
-                    .estimated
-                    .map_or_else(Variant::nil, |t| t.as_secs_f64().to_variant());
-                let ridden = course
-                    .last_ridden
-                    .map_or_else(Variant::nil, |t| unix_seconds(t).to_variant());
-                dict.set("estimated_s", &estimated);
-                dict.set("last_ridden_unix_s", &ridden);
-                dict.set("terrain", course.terrain().name());
-                courses.push(&dict.to_variant());
-            }
+            let courses: VarArray = group
+                .cards
+                .iter()
+                .map(|card| library_card_dict(card, &query.locale).to_variant())
+                .collect();
             let label = if group.label == group.group.name() {
                 // A country the map named only by its code.
                 country_name_or_godots(&group.label)
@@ -5061,6 +5052,40 @@ fn course_dict(course: &orqwa_app::CourseEntry, locale: &str) -> VarDictionary {
         // A world's route (R282): its world, licence and every route deleted with it.
         "world" => &course.world.as_ref().map_or_else(VarDictionary::new, authored::info),
     }
+}
+
+fn library_card_dict(card: &library::LibraryCard, locale: &str) -> VarDictionary {
+    let mut dict = library_course_dict(&card.summary, locale);
+    if !card.routes.is_empty() {
+        let prefix = format!("{} – ", card.summary.entry.manifest.name);
+        let routes: VarArray = card
+            .routes
+            .iter()
+            .map(|route| {
+                let mut dict = library_course_dict(route, locale);
+                let name = &route.entry.manifest.name;
+                dict.set("route_name", name.strip_prefix(&prefix).unwrap_or(name));
+                dict.to_variant()
+            })
+            .collect();
+        dict.set("routes", &routes);
+    }
+    dict
+}
+
+fn library_course_dict(course: &library::LibraryCourse, locale: &str) -> VarDictionary {
+    let mut dict = course_dict(&course.entry, locale);
+    let estimated = course
+        .estimated
+        .map_or_else(Variant::nil, |t| t.as_secs_f64().to_variant());
+    let ridden = course
+        .last_ridden
+        .map_or_else(Variant::nil, |t| unix_seconds(t).to_variant());
+    dict.set("in_progress", course.in_progress);
+    dict.set("estimated_s", &estimated);
+    dict.set("last_ridden_unix_s", &ridden);
+    dict.set("terrain", course.terrain().name());
+    dict
 }
 
 fn points(points: &[[f32; 2]]) -> PackedVector2Array {

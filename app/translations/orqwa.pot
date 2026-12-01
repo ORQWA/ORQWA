@@ -531,6 +531,10 @@ msgstr ""
 msgid "Ascending"
 msgstr ""
 
+#: app/scenes/world_detail.gd
+msgid "Ascent"
+msgstr ""
+
 #: core/orqwa-app/src/hud.rs
 msgid "Ascent to go"
 msgstr ""
@@ -615,7 +619,7 @@ msgstr ""
 msgid "B (right pod)"
 msgstr ""
 
-#: app/scenes/course_detail.gd app/scenes/history_screen.gd app/scenes/remote_dialog.gd app/ui/group_voice_dialog.gd app/ui/ride_bar.gd
+#: app/scenes/course_detail.gd app/scenes/history_screen.gd app/scenes/remote_dialog.gd app/scenes/world_detail.gd app/ui/group_voice_dialog.gd app/ui/ride_bar.gd
 msgid "Back"
 msgstr ""
 
@@ -1359,7 +1363,7 @@ msgstr ""
 msgid "Default speakers"
 msgstr ""
 
-#: app/scenes/course_detail.gd app/scenes/history_screen.gd app/scenes/profile_tab.gd app/ui/course_settings.gd app/ui/workout_editor.gd
+#: app/scenes/course_detail.gd app/scenes/history_screen.gd app/scenes/profile_tab.gd app/scenes/world_detail.gd app/ui/course_settings.gd app/ui/workout_editor.gd
 msgid "Delete"
 msgstr ""
 
@@ -1395,11 +1399,15 @@ msgstr ""
 msgid "Delete workout?"
 msgstr ""
 
-#: app/ui/course_settings.gd
+#: app/scenes/world_detail.gd app/ui/course_settings.gd
 msgid "Delete world"
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/scenes/world_detail.gd
+msgid "Delete world?"
+msgstr ""
+
+#: app/scenes/world_detail.gd
 msgid "Deleting it deletes the world %s with all its routes: %s. Your rides on them are kept."
 msgstr ""
 
@@ -1439,7 +1447,7 @@ msgstr ""
 msgid "Dismiss"
 msgstr ""
 
-#: app/scenes/analysis_tab.gd app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd core/orqwa-app/src/hud.rs
+#: app/scenes/analysis_tab.gd app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd app/scenes/world_detail.gd core/orqwa-app/src/hud.rs
 msgid "Distance"
 msgstr ""
 
@@ -1595,6 +1603,10 @@ msgstr ""
 msgid "Enter up to four servers, each as name or name:port, separated by commas."
 msgstr ""
 
+#: app/scenes/world_detail.gd
+msgid "Est. time"
+msgstr ""
+
 #: core/orqwa-gd/src/lib.rs
 msgid "Estimated calories based on different sources during this ride."
 msgstr ""
@@ -1613,6 +1625,10 @@ msgstr ""
 
 #: app/scenes/courses_tab.gd
 msgid "Estimated time"
+msgstr ""
+
+#: app/ui/course_card.gd
+msgid "Estimated total time"
 msgstr ""
 
 #: app/ui/graphics_settings.gd
@@ -2135,7 +2151,7 @@ msgstr ""
 msgid "In between, the video follows your distance evenly."
 msgstr ""
 
-#: app/scenes/courses_tab.gd app/ui/course_card.gd
+#: app/scenes/courses_tab.gd app/scenes/world_detail.gd app/ui/course_card.gd
 msgid "In progress"
 msgstr ""
 
@@ -3359,8 +3375,12 @@ msgstr ""
 msgid "Round-trip time from you to the organizer. Lower is better."
 msgstr ""
 
-#: app/scenes/minimap.gd
+#: app/scenes/minimap.gd app/scenes/world_detail.gd
 msgid "Route"
+msgstr ""
+
+#: app/scenes/world_detail.gd app/ui/course_card.gd
+msgid "Routes"
 msgstr ""
 
 #: core/orqwa-app/src/failure.rs
@@ -4027,6 +4047,14 @@ msgstr ""
 msgid "Total"
 msgstr ""
 
+#: app/ui/course_card.gd
+msgid "Total ascent"
+msgstr ""
+
+#: app/ui/course_card.gd
+msgid "Total distance"
+msgstr ""
+
 #: app/scenes/devices_tab.gd app/ui/ride_devices.gd
 msgid "Trainer"
 msgstr ""
@@ -4415,7 +4443,7 @@ msgstr ""
 msgid "Workouts"
 msgstr ""
 
-#: app/scenes/courses_tab.gd app/ui/course_card.gd
+#: app/scenes/courses_tab.gd app/scenes/world_detail.gd app/ui/course_card.gd
 msgid "World"
 msgstr ""
 
