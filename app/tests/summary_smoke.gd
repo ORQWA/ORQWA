@@ -196,6 +196,7 @@ func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: R
 	pause_button.pressed.emit()
 	await process_frame
 	_check(orqwa.is_paused() and pause.visible and resume.has_focus(), "pause focuses Resume ride")
+	_check(not banner.visible, "the open pause menu shows the pause state")
 	for button: Button in [resume, finish]:
 		var ring: StyleBoxFlat = button.get_theme_stylebox("focus") as StyleBoxFlat
 		_check(ring.border_color == UiTheme.SUCCESS, "green actions have a matching focus ring")
@@ -296,6 +297,10 @@ func _finish_and_abort_from_settings(
 	_check(
 		settings._tabs.get_global_rect().end.x <= settings._back.get_global_rect().position.x,
 		"ride actions have their own column beside the settings"
+	)
+	_check(
+		settings._abort.position.y < settings._back.position.y,
+		"Back stays separate from the actions that end the ride"
 	)
 	var abort_ring: StyleBoxFlat = settings._abort.get_theme_stylebox("focus") as StyleBoxFlat
 	_check(abort_ring.border_color == UiTheme.DANGER, "Abort uses a matching red focus ring")

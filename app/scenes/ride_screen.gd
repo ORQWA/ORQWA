@@ -216,6 +216,10 @@ func _ready() -> void:
 	_pause_dialog.finish_requested.connect(_on_finish_requested)
 	_pause_dialog.settings_requested.connect(_open_settings)
 	_pause_dialog.discard_requested.connect(_on_abort_requested)
+	_pause_dialog.visibility_changed.connect(
+		func() -> void:
+			_pause_banner.visible = _showing_pause and not _finished and not _pause_dialog.visible
+	)
 	add_child(_settings_dialog)
 	_settings_dialog.options_changed.connect(_on_options_changed)
 	_settings_dialog.workout_changed.connect(_on_workout_changed)
@@ -436,7 +440,6 @@ func overlay_outline() -> PackedVector2Array:
 	return _overlay_hud.clickable_outline()
 
 
-## Tells the rider of a shift (R9).
 func _show_gear(gear: Variant) -> void:
 	if gear == null:
 		return
@@ -456,7 +459,6 @@ func _open_settings() -> void:
 	_settings_dialog.edit(_options, _orqwa.hud_layout(not _workout.is_empty()), _imperial, world)
 
 
-## Applies changed options to the scene, trainer and ride sound.
 func _on_options_changed(options: Dictionary) -> void:
 	for key: String in ["workout", "on_course"]:
 		if _options.has(key):
@@ -847,7 +849,6 @@ func _step_time_scale(step: int) -> void:
 	_show_toast(tr("Simulation: %d×") % roundi(_time_scale))
 
 
-## A shifter or phone remote button asked for a ride control.
 func _on_control_requested(control: String) -> void:
 	if not visible:
 		return
@@ -925,7 +926,7 @@ func _open_pause_menu() -> void:
 
 func _show_paused(paused: bool) -> void:
 	_showing_pause = paused
-	_pause_banner.visible = paused
+	_pause_banner.visible = paused and not _pause_dialog.visible
 	_bar.show_paused(paused)
 	_overlay_hud.show_paused(paused)
 	_pause_dialog.set_resume_available(not _orqwa.world_blocks_resume())
@@ -950,7 +951,6 @@ func _on_device_disconnected(device_name: String) -> void:
 	_show_toast(tr("%s disconnected. Reconnecting…") % tr(device_name))
 
 
-## A reconnect from the ride settings (R69) did not find some devices.
 func _on_remembered_missing(names: PackedStringArray) -> void:
 	if visible:
 		_show_toast(tr("%s not found") % ", ".join(names))

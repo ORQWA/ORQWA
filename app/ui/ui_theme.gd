@@ -219,6 +219,16 @@ static func navigation_button(button: Button) -> void:
 	_tint_button(button, ACCENT)
 
 
+## Separates groups of actions without competing with the buttons.
+static func vertical_divider() -> VSeparator:
+	var divider: VSeparator = VSeparator.new()
+	var line: StyleBoxLine = StyleBoxLine.new()
+	line.color = Color(TEXT, 0.16)
+	line.vertical = true
+	divider.add_theme_stylebox_override("separator", line)
+	return divider
+
+
 static func _tint_button(button: Button, color: Color) -> void:
 	var ring: StyleBoxFlat = focus_ring()
 	ring.border_color = color

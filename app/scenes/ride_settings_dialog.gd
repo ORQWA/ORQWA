@@ -90,13 +90,7 @@ func _build_actions() -> void:
 	body.add_theme_constant_override("separation", 18)
 	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(_tabs)
-	var divider: VSeparator = VSeparator.new()
-	var rule: StyleBoxLine = StyleBoxLine.new()
-	rule.color = Color(UiTheme.TEXT, 0.16)
-	var vertical: StyleBoxLine = rule.duplicate() as StyleBoxLine
-	vertical.vertical = true
-	divider.add_theme_stylebox_override("separator", vertical)
-	body.add_child(divider)
+	body.add_child(UiTheme.vertical_divider())
 	var actions: VBoxContainer = VBoxContainer.new()
 	actions.custom_minimum_size.x = 218.0
 	actions.add_theme_constant_override("separation", 10)
@@ -114,12 +108,10 @@ func _build_actions() -> void:
 	_abort.pressed.connect(_confirm_discard.ask)
 	for button: Button in [_back, _finish, _abort]:
 		button.custom_minimum_size.y = 48.0
-	var separation: HSeparator = HSeparator.new()
-	separation.add_theme_stylebox_override("separator", rule)
-	actions.add_child(_back)
 	actions.add_child(_finish)
-	actions.add_child(separation)
 	actions.add_child(_abort)
+	actions.add_spacer(false)
+	actions.add_child(_back)
 	body.add_child(actions)
 	add_child(body)
 

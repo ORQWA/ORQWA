@@ -18,24 +18,23 @@ func _ready() -> void:
 	theme = UiTheme.build()
 	title = tr("Ride paused")
 	get_ok_button().hide()
-	var body: VBoxContainer = VBoxContainer.new()
-	body.add_theme_constant_override("separation", 12)
+	var body: HBoxContainer = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 14)
 	_resume.text = tr("Resume ride")
-	_resume.custom_minimum_size.y = 48.0
 	_resume.pressed.connect(resume_requested.emit)
 	UiTheme.success_button(_resume)
 	_finish.text = tr("Finish & save")
-	_finish.custom_minimum_size.y = 48.0
 	_finish.pressed.connect(finish_requested.emit)
 	UiTheme.success_button(_finish)
-	body.add_child(_action_row(_resume, _finish))
 	_settings.text = tr("Settings")
 	_settings.pressed.connect(settings_requested.emit)
 	UiTheme.navigation_button(_settings)
 	_discard.text = tr("Discard ride…")
 	_discard.pressed.connect(_confirm_discard.ask)
 	UiTheme.danger_button(_discard)
-	body.add_child(_action_row(_settings, _discard))
+	body.add_child(_action_column(_resume, _settings))
+	body.add_child(UiTheme.vertical_divider())
+	body.add_child(_action_column(_finish, _discard))
 	add_child(body)
 	_confirm_discard.discard_requested.connect(discard_requested.emit)
 	add_child(_confirm_discard)
@@ -44,7 +43,7 @@ func _ready() -> void:
 ## A ride that had to stop for a world error can still be saved or discarded.
 func open(can_resume: bool) -> void:
 	set_resume_available(can_resume)
-	UiScale.popup(self, Vector2i(480, 145))
+	UiScale.popup(self, Vector2i(480, 155))
 	(_resume if can_resume else _finish).grab_focus()
 
 
@@ -70,10 +69,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			resume_requested.emit()
 
 
-func _action_row(left: Button, right: Button) -> HBoxContainer:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	for button: Button in [left, right]:
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(button)
-	return row
+func _action_column(first: Button, second: Button) -> VBoxContainer:
+	var column: VBoxContainer = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 10)
+	for button: Button in [first, second]:
+		button.custom_minimum_size.y = 48.0
+		column.add_child(button)
+	return column
