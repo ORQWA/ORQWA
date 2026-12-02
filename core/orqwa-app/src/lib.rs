@@ -806,6 +806,8 @@ pub struct App {
     world_plan: WorldPlan,
     /// The course file of the loaded route, once it is one.
     course: Option<PathBuf>,
+    /// Whether the loaded course is ridden the other way, from its end to its start (R313).
+    reversed: bool,
     /// The route key of the course being written to the library, until it is there.
     saving: Option<String>,
     /// How the rider named the course being imported.
@@ -981,6 +983,7 @@ impl App {
             loading: None,
             world_plan: WorldPlan::Now,
             course: None,
+            reversed: false,
             saving: None,
             naming: None,
             video: None,
@@ -1219,27 +1222,41 @@ impl App {
     /// reports [`AppEvent::RouteLoaded`] like [`App::load_route`]. Its 3D world is built only
     /// when asked for with [`App::build_world`].
     pub fn open_course(&mut self, path: PathBuf) {
+        self.open_course_reversed(path, false);
+    }
+
+    /// Opens a course as [`App::open_course`] does, `reversed` to ride it the other way, from
+    /// its end to its start (R313): a course file's track or a world's route, under the same
+    /// name, with records of its own. A video course is ridden along its video, never reversed.
+    pub fn open_course_reversed(&mut self, path: PathBuf, reversed: bool) {
         if self.group.is_some() {
             return;
         }
         match authored::WorldRoute::parse(&path) {
-            Some(which) => self.open_world_route(path, which),
-            None => self.open_course_mode(path, false),
+            Some(which) => self.open_world_route(path, which, reversed),
+            None => self.open_course_mode(path, false, reversed),
         }
+    }
+
+    /// Whether the loaded course is ridden the other way (R313).
+    #[must_use]
+    pub fn loaded_reversed(&self) -> bool {
+        self.reversed
     }
     pub(crate) fn open_shared_course(&mut self, path: PathBuf) {
         // Worlds are not shared (R285): a group's course is always a course file.
         if authored::WorldRoute::parse(&path).is_none() {
-            self.open_course_mode(path, true);
+            self.open_course_mode(path, true, false);
         }
     }
-    fn open_course_mode(&mut self, path: PathBuf, shared: bool) {
+    fn open_course_mode(&mut self, path: PathBuf, shared: bool, reversed: bool) {
         let used = self.start_loading(true);
         let load = self.load;
         self.naming = None;
         self.from_course = true;
         self.world_plan = WorldPlan::OnRequest(None);
         self.course = Some(path.clone());
+        self.reversed = reversed;
         let tx = self.jobs_tx.clone();
         let cache = self.cache_dir.clone();
         // A course in the library takes the map detail of the regions here (R144): its file
@@ -1275,34 +1292,27 @@ impl App {
                 }
             };
             // A video course needs its video, referenced rather than stored (R35).
-            let mut video = None;
-            if let Some(reference) = &unpacked.manifest.video {
-                let Some(file) = reference.locate(&path) else {
-                    let message = Failure::new(
-                        Kind::MissingVideo,
-                        format!(
-                            "video {} not found — put it next to the course file",
-                            reference.file_name
-                        ),
-                    )
-                    .arg(&reference.file_name);
+            let video = match course_video(&path, &unpacked) {
+                Ok(video) => video,
+                Err(message) => {
                     let _ = tx.send(JobResult::Route(load, Err(message)));
                     return;
-                };
-                video = Some(video::VideoSource {
-                    video: file,
-                    name: unpacked.manifest.name.clone(),
-                    gpx: unpacked.gpx.clone(),
-                    offset: Duration::from_secs_f64(reference.offset_s.max(0.0)),
-                    marks: video_marks(reference),
-                    located: reference.located,
-                });
-            }
+                }
+            };
             let mut report = |stage, done, total| reporter.report(stage, done, total);
             let carried = unpacked.manifest.clone();
             let detail = detail_to_read(video.is_some(), &carried.map_detail, &ready);
+            // A video is played forward: its course is only ever ridden along it.
+            let reversed = reversed && video.is_none();
+            let gpx = match ridden_gpx(unpacked.gpx, reversed) {
+                Ok(gpx) => gpx,
+                Err(message) => {
+                    let _ = tx.send(JobResult::Route(load, Err(message)));
+                    return;
+                }
+            };
             let mut imported = import_gpx(
-                unpacked.gpx,
+                gpx,
                 &unpacked.manifest.name,
                 (&cache, true),
                 (video.is_some(), &detail),
@@ -1311,8 +1321,10 @@ impl App {
             )
             .await
             .map(|imported| as_carried(imported, &carried));
+            // The course file keeps its own direction: a reversed ride never rewrites it.
             if let Ok(imported) = &imported
                 && in_library
+                && !reversed
                 && with_detail(&path, &carried, imported, (&cache, &used)).await
             {
                 let _ = tx.send(JobResult::CourseUpdated);
@@ -1345,16 +1357,17 @@ impl App {
     /// Opens a world's route (R282): read as authored, with nothing to fetch, match or build.
     /// Reports [`AppEvent::RouteLoaded`] like [`App::open_course`]; its world is "built" at
     /// once by [`App::build_world`], as the scene reads it from the file itself.
-    fn open_world_route(&mut self, path: PathBuf, which: authored::WorldRoute) {
+    fn open_world_route(&mut self, path: PathBuf, which: authored::WorldRoute, reversed: bool) {
         let _ = self.start_loading(true);
         let load = self.load;
         self.naming = None;
         self.from_course = true;
         self.world_plan = WorldPlan::OnRequest(None);
         self.course = Some(path.clone());
+        self.reversed = reversed;
         let tx = self.jobs_tx.clone();
         self.spawn_load(load, async move {
-            let opened = tokio::task::spawn_blocking(move || authored::open(&which))
+            let opened = tokio::task::spawn_blocking(move || authored::open(&which, reversed))
                 .await
                 .map_err(|e| Failure::new(Kind::PreparationStopped, e))
                 .and_then(|r| r.map_err(|e| Failure::new(Kind::OpenFile, e).arg(path.display())));
@@ -1904,6 +1917,7 @@ impl App {
                 .is_some_and(|loaded| loaded.file == which.file)
             {
                 self.course = None;
+                self.reversed = false;
             }
             return Ok(());
         }
@@ -1920,6 +1934,7 @@ impl App {
         })?;
         if self.course.as_deref() == Some(path) {
             self.course = None;
+            self.reversed = false;
         }
         // Its kept world goes too (R101), one still being built for it, and what a build of it
         // stopped wrote.
@@ -2401,6 +2416,7 @@ impl App {
         self.offline = offline;
         self.world_plan = WorldPlan::Now;
         self.course = None;
+        self.reversed = false;
         // Opening a course sets this; a GPX import goes into the library when ready.
         self.from_course = false;
         self.video = None;
@@ -2493,7 +2509,11 @@ impl App {
             }
         } else if let Some(fingerprint) = self.keep_as.take() {
             self.keep_built_world(fingerprint, world, chunks);
-        } else if let Some(course) = self.course.clone().filter(|_| self.keeps_worlds()) {
+        } else if let Some(course) = self
+            .course
+            .clone()
+            .filter(|_| self.keeps_worlds() && !self.reversed)
+        {
             // Keeping was turned on while it was built.
             self.keep_world(course, world, chunks);
         }
@@ -2657,8 +2677,12 @@ impl App {
         let mut detailed = terrain(TileSource::defaults());
         // The land beyond the corridor needs only coarse tiles, a few for the whole view.
         let mut distant = terrain(TileSource::distant());
-        // A library course's world may be kept, and is kept once built (R101).
-        let kept = self.course.clone().filter(|_| self.keeps_worlds());
+        // A library course's world may be kept, and is kept once built (R101). One ridden the
+        // other way is built along it each time: a world holds its route's order (R313).
+        let kept = self
+            .course
+            .clone()
+            .filter(|_| self.keeps_worlds() && !self.reversed);
         let radius = self.world_ahead.1;
         let from = self.entry_distance();
         let at = self.entry_position(from);
@@ -5141,6 +5165,49 @@ fn poll_sensor(
 /// A course's route `imported` again, named as the course `carried` it. Older shared courses
 /// may know their country without having bundled the border tiles: a single known country
 /// gives a useful offline fallback for the side traffic keeps to.
+/// A course file's GPX as it is ridden: as it is, or the other way if `reversed` (R313).
+///
+/// # Errors
+/// [`Kind::PrepareCourse`] if the GPX cannot be reversed.
+fn ridden_gpx(gpx: String, reversed: bool) -> Result<String, Failure> {
+    if reversed {
+        orqwa_routes::reversed_gpx(&gpx).map_err(|e| Failure::new(Kind::PrepareCourse, e))
+    } else {
+        Ok(gpx)
+    }
+}
+
+/// The video a course file references and where it lies (R35), or `None` for a 3D course.
+///
+/// # Errors
+/// [`Kind::MissingVideo`] if the video is not next to the course file.
+fn course_video(
+    path: &Path,
+    unpacked: &course::Unpacked,
+) -> Result<Option<video::VideoSource>, Failure> {
+    let Some(reference) = &unpacked.manifest.video else {
+        return Ok(None);
+    };
+    let Some(file) = reference.locate(path) else {
+        return Err(Failure::new(
+            Kind::MissingVideo,
+            format!(
+                "video {} not found — put it next to the course file",
+                reference.file_name
+            ),
+        )
+        .arg(&reference.file_name));
+    };
+    Ok(Some(video::VideoSource {
+        video: file,
+        name: unpacked.manifest.name.clone(),
+        gpx: unpacked.gpx.clone(),
+        offset: Duration::from_secs_f64(reference.offset_s.max(0.0)),
+        marks: video_marks(reference),
+        located: reference.located,
+    }))
+}
+
 fn as_carried(mut imported: Imported, carried: &Manifest) -> Imported {
     if let Some(countries) = &carried.countries
         && let [country] = countries.as_slice()
@@ -5538,6 +5605,37 @@ mod tests {
                 (rider.0 - centre.0) * at.heading.cos() - (rider.1 - centre.1) * at.heading.sin();
             assert!(right * expected_side > 0.0);
         }
+        app.shutdown();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_course_is_ridden_the_other_way_under_its_name_with_records_of_its_own() {
+        let dir = temp_dir("reversed-course");
+        let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        app.load_route(write_climb_route(&dir), true);
+        run_until(&mut app, |event| matches!(event, AppEvent::CourseAdded(_)));
+        let path = app.course.clone().unwrap();
+        let forward_key = app.route().unwrap().key();
+        let stored = std::fs::read(&path).unwrap();
+
+        app.open_course_reversed(path.clone(), true);
+        run_until(&mut app, |event| matches!(event, AppEvent::RouteLoaded(_)));
+        assert!(app.loaded_reversed());
+        let route = app.route().unwrap();
+        // From the course's end, down its climb, under the same name (R313).
+        assert!(route.position(Meters(0.0)).lat > 46.0 + 1100.0 / 111_195.0);
+        assert!(route.grade_at(Meters(500.0)).0 < -1.0);
+        assert_eq!(route.name(), Some("Hill"));
+        // Records of its own: another line than the course's.
+        assert_ne!(route.key(), forward_key);
+        // The course file keeps its own direction.
+        assert_eq!(std::fs::read(&path).unwrap(), stored);
+
+        app.open_course(path.clone());
+        run_until(&mut app, |event| matches!(event, AppEvent::RouteLoaded(_)));
+        assert!(!app.loaded_reversed());
+        assert_eq!(app.route().unwrap().key(), forward_key);
         app.shutdown();
         std::fs::remove_dir_all(dir).unwrap();
     }

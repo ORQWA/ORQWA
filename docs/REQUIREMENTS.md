@@ -874,3 +874,9 @@ residency even when generation finishes the whole course before riding.
 | ID | Requirement |
 |---|---|
 | R311 | Extends R99 (2026-11-30). After a successful interactive Windows install or upgrade, **Launch ORQWA** is checked by default. **Finish** opens ORQWA as the signed-in user if the box is checked. The in-app updater restarts ORQWA after its passive install. |
+
+## Riding a course the other way
+
+| ID | Requirement |
+|---|---|
+| R313 | Extends R32, R34 and R282 (2026-12-02): on a course's page a rider can turn **Reverse** on to ride the course the other way, from its finish to its start: an imported course (its track's points in reverse order, matched to the map and given its world as a course is) and a world's route alike (its authored points in reverse order, ridden as authored, R283). The course keeps its name; ridden reversed it is another line, so its records, continuation point and segments are its own, and its file in the library is never changed. A reversed course's 3D world is built each time, not kept (R101): a world holds its route's order. A video course is ridden only along its video and offers no Reverse. Each course page opens the way the course was made. |

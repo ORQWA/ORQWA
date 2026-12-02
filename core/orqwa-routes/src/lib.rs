@@ -104,6 +104,37 @@ pub fn route_name(xml: &str) -> Option<String> {
     gpx::parse(xml).ok()?.name
 }
 
+/// The GPX `xml` ridden the other way (R313): its points in reverse order, with their
+/// elevations and its name. Their times are left out, as they would run backwards.
+///
+/// # Errors
+/// [`RouteError::InvalidGpx`] if the file is not valid GPX.
+pub fn reversed_gpx(xml: &str) -> Result<String, RouteError> {
+    use std::fmt::Write as _;
+    let gpx = gpx::parse(xml)?;
+    let mut out = String::from(concat!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+        "<gpx version=\"1.1\" creator=\"ORQWA\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n<trk>\n"
+    ));
+    if let Some(name) = &gpx.name {
+        let _ = writeln!(
+            out,
+            "<name>{}</name>",
+            quick_xml::escape::escape(name.as_str())
+        );
+    }
+    out.push_str("<trkseg>\n");
+    for point in gpx.points.iter().rev() {
+        let _ = write!(out, "<trkpt lat=\"{}\" lon=\"{}\">", point.lat, point.lon);
+        if let Some(elevation) = point.elevation {
+            let _ = write!(out, "<ele>{elevation}</ele>");
+        }
+        out.push_str("</trkpt>\n");
+    }
+    out.push_str("</trkseg>\n</trk>\n</gpx>\n");
+    Ok(out)
+}
+
 /// The positions of a GPX file as (latitude, longitude), without building a route; for
 /// fetching data along it before importing.
 ///
@@ -830,6 +861,28 @@ mod tests {
     use std::fmt::Write as _;
 
     use super::*;
+
+    #[test]
+    fn a_course_reversed_runs_back_from_its_end_with_its_name_and_heights() {
+        let xml = r#"<gpx><trk><name>Up &amp; over</name><trkseg>
+            <trkpt lat="46.0" lon="7.0"><ele>500</ele><time>2026-01-01T10:00:00Z</time></trkpt>
+            <trkpt lat="46.01" lon="7.0"><ele>550</ele><time>2026-01-01T10:05:00Z</time></trkpt>
+            <trkpt lat="46.02" lon="7.01"><ele>620</ele><time>2026-01-01T10:10:00Z</time></trkpt>
+        </trkseg></trk></gpx>"#;
+        let reversed = gpx::parse(&reversed_gpx(xml).unwrap()).unwrap();
+        assert_eq!(reversed.name.as_deref(), Some("Up & over"));
+        let heights: Vec<_> = reversed.points.iter().map(|p| p.elevation).collect();
+        assert_eq!(heights, [Some(620.0), Some(550.0), Some(500.0)]);
+        assert_eq!(
+            (reversed.points[0].lat, reversed.points[0].lon),
+            (46.02, 7.01)
+        );
+        // Times would run backwards: a course ridden the other way has none.
+        assert!(reversed.points.iter().all(|p| p.time.is_none()));
+        // Reversed twice, it is the course again.
+        let again = gpx::parse(&reversed_gpx(&reversed_gpx(xml).unwrap()).unwrap()).unwrap();
+        assert_eq!(again.points[0].lat, 46.0);
+    }
 
     #[tokio::test]
     async fn snapping_to_the_map_keeps_the_routes_key() {

@@ -872,6 +872,22 @@ impl OrqwaApp {
         }
     }
 
+    /// Opens a course as `open_course` does, `reversed` to ride it the other way, from its end to
+    /// its start (R313). A video course is never reversed.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn open_course_reversed(&mut self, path: GString, reversed: bool) {
+        if let Some(app) = self.app.as_mut() {
+            app.open_course_reversed(PathBuf::from(path.to_string()), reversed);
+        }
+    }
+
+    /// Whether the loaded course is ridden the other way (R313).
+    #[func]
+    fn loaded_reversed(&self) -> bool {
+        self.app.as_ref().is_some_and(App::loaded_reversed)
+    }
+
     /// Builds the opened course's 3D world, for riding it from its start or, `continuing`, from
     /// where the rider left it (R220). Emits `world_ready` once the chunks within `radius`
     /// metres of there are finished (`INF` waits for all), then `world_grew` as the rest is

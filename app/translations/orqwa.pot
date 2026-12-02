@@ -3239,6 +3239,10 @@ msgstr ""
 msgid "Retry download"
 msgstr ""
 
+#: app/scenes/course_detail.gd
+msgid "Reverse"
+msgstr ""
+
 #: app/scenes/profile_dialog.gd app/scenes/profile_tab.gd app/scenes/ride_settings_dialog.gd
 msgid "Ride HUD"
 msgstr ""
@@ -3269,6 +3273,10 @@ msgstr ""
 
 #: app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd
 msgid "Ride summary"
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Ride the course the other way, from its finish to its start"
 msgstr ""
 
 #: app/scenes/course_edit_dialog.gd

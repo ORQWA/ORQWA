@@ -154,13 +154,13 @@ pub fn trust() -> world::Trust {
     world::Trust::builtin()
 }
 
-/// Opens the route `which` of a world file for riding.
+/// Opens the route `which` of a world file for riding, the other way if `reversed` (R313).
 ///
 /// # Errors
 /// A readable message if the file or its route cannot be read.
-pub fn open(which: &WorldRoute) -> Result<Opened, String> {
+pub fn open(which: &WorldRoute, reversed: bool) -> Result<Opened, String> {
     let file = WorldFile::open(&which.file, &trust()).map_err(|e| e.to_string())?;
-    let (route, widths, name) = route_of(&file, &which.route)?;
+    let (route, widths, name) = route_of(&file, &which.route, reversed)?;
     let left = file.description().drives_on == DrivesOn::Left;
     let driving_left = vec![Some(left); route.points().len()];
     Ok((
@@ -177,14 +177,21 @@ pub fn open(which: &WorldRoute) -> Result<Opened, String> {
     ))
 }
 
-/// The route `id` of an open world file: as authored, the road's width at each of its points,
-/// and its name in the library.
-fn route_of(file: &WorldFile, id: &str) -> Result<(Route, Vec<f64>, String), String> {
+/// The route `id` of an open world file: as authored, or from its end back to its start if
+/// `reversed`, the road's width at each of its points, and its name in the library.
+fn route_of(
+    file: &WorldFile,
+    id: &str,
+    reversed: bool,
+) -> Result<(Route, Vec<f64>, String), String> {
     let entry = file
         .description()
         .route(id)
         .ok_or_else(|| format!("the world has no route {id}"))?;
-    let points = file.route(id).map_err(|e| e.to_string())?;
+    let mut points = file.route(id).map_err(|e| e.to_string())?;
+    if reversed {
+        points.points.reverse();
+    }
     let origin = file.description().origin;
     let name = display_name(file.description(), &entry.name);
     let route = Route::from_world(
@@ -307,7 +314,7 @@ fn routes_of(path: &Path) -> Result<Vec<CourseEntry>, String> {
                 file: path.to_owned(),
                 route: entry.id.clone(),
             };
-            let (route, _, name) = route_of(&file, &entry.id)?;
+            let (route, _, name) = route_of(&file, &entry.id, false)?;
             Ok(CourseEntry {
                 path: which.path(),
                 manifest: manifest(description, entry, &route, name),
