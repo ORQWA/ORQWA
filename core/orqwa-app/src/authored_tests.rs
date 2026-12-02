@@ -47,6 +47,17 @@ fn glb() -> Vec<u8> {
 
 /// A world of two routes north from 2 km east of its origin: a flat one and one climbing 4 %.
 fn world(dir: &Path, name: &str, version: &str, located: bool) -> PathBuf {
+    world_with_map(dir, name, version, located, None)
+}
+
+/// A world as [`world`] makes it, with its own map (`ORQWA_map`) if `map` is given.
+fn world_with_map(
+    dir: &Path,
+    name: &str,
+    version: &str,
+    located: bool,
+    map: Option<&serde_json::Value>,
+) -> PathBuf {
     let folder = dir.join(format!("{name}-{version}"));
     let write = |file: &str, bytes: Vec<u8>| {
         let path = folder.join(file);
@@ -64,38 +75,42 @@ fn world(dir: &Path, name: &str, version: &str, located: bool) -> PathBuf {
     write("routes/flat.json", route(0.0));
     write("routes/climb.json", route(0.04));
     write("sections/0/lod0.glb", glb());
+    if let Some(map) = map {
+        write("ext/ORQWA_map/map.json", serde_json::to_vec(map).unwrap());
+    }
     let countries = if located {
         json!([{"code": "CH", "names": {"en": "Switzerland", "de": "Schweiz"}}])
     } else {
         json!([])
     };
-    write(
-        "world.json",
-        serde_json::to_vec(&json!({
-            "format": 1,
-            "id": "0b6c38f4-3f0e-4c47-9a2c-2d36c6a0e2f1",
-            "name": name,
-            "version": version,
-            "licence": "All rights reserved",
-            "attribution": ["Geodata © swisstopo (modified)"],
-            "created_unix_s": 1_795_000_000,
-            "origin": {"lat": 47.09, "lon": 7.16, "located": located},
-            "drives_on": "right",
-            "environment": {
-                "sun": {"elevation_deg": 30, "azimuth_deg": 220, "colour": [1, 0.95, 0.9], "energy": 1.5},
-                "ambient": {"colour": [0.6, 0.7, 0.8], "energy": 0.8},
-                "sky": {"kind": "atmosphere", "clouds": 0.3}
-            },
-            "sections": [{"center": [2000.0, 200.0, 600.0], "radius": 300.0,
-                          "lods": [{"file": "sections/0/lod0.glb"}]}],
-            "routes": [
-                {"id": "flat", "name": "Along the lake", "file": "routes/flat.json",
-                 "countries": countries},
-                {"id": "climb", "name": "Up the hill", "file": "routes/climb.json"}
-            ]
-        }))
-        .unwrap(),
-    );
+    let mut description = json!({
+        "format": 1,
+        "id": "0b6c38f4-3f0e-4c47-9a2c-2d36c6a0e2f1",
+        "name": name,
+        "version": version,
+        "licence": "All rights reserved",
+        "attribution": ["Geodata © swisstopo (modified)"],
+        "created_unix_s": 1_795_000_000,
+        "origin": {"lat": 47.09, "lon": 7.16, "located": located},
+        "drives_on": "right",
+        "environment": {
+            "sun": {"elevation_deg": 30, "azimuth_deg": 220, "colour": [1, 0.95, 0.9], "energy": 1.5},
+            "ambient": {"colour": [0.6, 0.7, 0.8], "energy": 0.8},
+            "sky": {"kind": "atmosphere", "clouds": 0.3}
+        },
+        "sections": [{"center": [2000.0, 200.0, 600.0], "radius": 300.0,
+                      "lods": [{"file": "sections/0/lod0.glb"}]}],
+        "routes": [
+            {"id": "flat", "name": "Along the lake", "file": "routes/flat.json",
+             "countries": countries},
+            {"id": "climb", "name": "Up the hill", "file": "routes/climb.json"}
+        ]
+    });
+    if map.is_some() {
+        description["extensions_used"] = json!(["ORQWA_map"]);
+        description["extensions"] = json!({"ORQWA_map": {"file": "ext/ORQWA_map/map.json"}});
+    }
+    write("world.json", serde_json::to_vec(&description).unwrap());
     let file = dir.join(format!("{name}-{version}.oqx"));
     let key = orqwa_licence::dev::world_key();
     let sealer = orqwa_storage::world::Sealer {
@@ -353,4 +368,47 @@ fn a_world_route_path_names_its_file_and_route() {
             "{other}"
         );
     }
+}
+
+#[test]
+fn a_worlds_own_map_is_its_routes_minimap_offline() {
+    // A lake west of the routes, a road beside them and woods to the east, in the world's metres.
+    let map = json!({
+        "areas": [
+            {"cover": "water", "outer": [[[1000, -500], [1900, -500], [1900, 900], [1000, 900]]]},
+            {"cover": "forest", "outer": [[[2100, -500], [3000, -500], [3000, 900], [2100, 900]]]}
+        ],
+        "roads": [{"class": "street", "line": [[1950, -500], [1950, 900]]}]
+    });
+    let dir = temp_dir("world-map");
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    app.import_course(world_with_map(&dir, "Lake", "1.0", true, Some(&map)));
+    added(&mut app).unwrap();
+    let flat = app
+        .courses()
+        .into_iter()
+        .find(|c| c.manifest.name.ends_with("Along the lake"))
+        .unwrap();
+    app.open_course(flat.path);
+    run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+    let (land, corridor) = app.minimap().unwrap();
+    assert!(land.is_some_and(|land| !land.areas.vertices.is_empty() && !land.lines.is_empty()));
+    assert_ne!(corridor.vertices.len(), 0);
+    // Drawn from the file alone: nothing was downloaded for it.
+    assert!(!dir.join("cache").join("osm").exists());
+    app.shutdown();
+
+    // Without the extension the route is shown alone, as before.
+    let dir_plain = temp_dir("world-no-map");
+    let mut app = App::new(dir_plain.join("data"), dir_plain.join("cache")).unwrap();
+    app.import_course(world(&dir_plain, "Plain", "1.0", true));
+    added(&mut app).unwrap();
+    let flat = app.courses().into_iter().next().unwrap();
+    app.open_course(flat.path);
+    run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+    let (land, corridor) = app.minimap().unwrap();
+    assert!(land.is_none() && corridor.vertices.is_empty());
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+    std::fs::remove_dir_all(dir_plain).unwrap();
 }

@@ -36,6 +36,7 @@ pub mod uploads;
 pub mod video;
 pub mod view;
 mod world_chunks;
+pub mod world_map;
 
 pub use detail::{DetailRegion, DetailStep, RegionOffer};
 pub use import::{Imported, LoadStage, Progress, countries, course_map, import_gpx, import_route};
@@ -1361,13 +1362,17 @@ impl App {
             let _ = tx.send(JobResult::Route(
                 load,
                 opened.map(|(route, driving_left, world, name)| {
-                    let minimap = orqwa_world::minimap(&route, &orqwa_osm::MapData::default());
+                    // The world's own map, if it ships one (`ORQWA_map`): offline, as worlds are
+                    // ridden (R282).
+                    let land = world_map::map(&world.file);
+                    let minimap = orqwa_world::minimap(&route, &land);
+                    let course_map = import::course_map_of(&route, &land);
                     Box::new(Imported {
                         route,
                         map: orqwa_osm::MapData::default(),
                         name,
                         gpx: String::new(),
-                        course_map: None,
+                        course_map,
                         minimap,
                         countries: Some(Vec::new()),
                         driving_left,

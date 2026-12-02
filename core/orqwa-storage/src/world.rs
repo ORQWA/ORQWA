@@ -366,8 +366,14 @@ impl Part {
     }
 }
 
+/// An extension's data, as `world.json` and its files hold it.
+pub use serde_json::Value;
+
 /// The world extensions this ORQWA knows; an optional one it does not know is ignored.
-pub const KNOWN_EXTENSIONS: &[&str] = &[];
+pub const KNOWN_EXTENSIONS: &[&str] = &[MAP_EXTENSION];
+/// The world's own map for the minimap and the course's picture (`docs/world-files.md`,
+/// `ORQWA_map`).
+pub const MAP_EXTENSION: &str = "ORQWA_map";
 const MAX_EXTENSIONS: usize = 64;
 
 impl Description {
@@ -1109,6 +1115,19 @@ impl WorldFile {
                 },
             );
         }
+        // An extension's files, signed like the rest: readable for the extensions this ORQWA
+        // knows (`WorldFile::extension`).
+        for (name, signed) in manifest.entries {
+            if description.extension_file(&name) {
+                parts.insert(
+                    name,
+                    Known {
+                        limit: Part::Extension.limit(),
+                        signed,
+                    },
+                );
+            }
+        }
         let textures = description.textures.iter().cloned().collect();
         Ok(Self {
             path: path.to_owned(),
@@ -1207,6 +1226,28 @@ impl WorldFile {
         let route: RoutePoints = parse(&entry.file, &bytes)?;
         route.check().map_err(|e| prefixed(&entry.file, e))?;
         Ok(route)
+    }
+
+    /// A JSON file of an extension the world uses (`ext/<extension>/…`), as signed.
+    ///
+    /// # Errors
+    /// [`WorldError`] if it is no such file, cannot be read, or is not JSON.
+    pub fn extension_json(&self, name: &str) -> Result<Value, WorldError> {
+        let bytes = self.extension(name)?;
+        serde_json::from_slice(&bytes).map_err(|e| invalid(format!("{name}: {e}")))
+    }
+
+    /// The bytes of a file of an extension the world uses (`ext/<extension>/…`), as signed.
+    ///
+    /// # Errors
+    /// [`WorldError`] if it is no such file, or cannot be read.
+    pub fn extension(&self, name: &str) -> Result<Vec<u8>, WorldError> {
+        if !self.description.extension_file(name) {
+            return Err(invalid(format!(
+                "{name}: not a file of an extension the world uses"
+            )));
+        }
+        self.read(name)
     }
 
     /// The bytes of an image the description names: the preview, a sky panorama or a texture.

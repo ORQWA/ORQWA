@@ -160,7 +160,43 @@ new format, the way glTF does:
   refused.
 - An ORQWA that does not know an extension ignores it, and shows the world without it. If the
   extension is required, ORQWA does not open the world and asks for an update instead.
-- This version of ORQWA knows no world extension yet. Each one ORQWA learns is specified here.
+- ORQWA knows the extensions specified below; each one it learns is specified here.
+
+#### `ORQWA_map`: the world's map
+
+The minimap and the course's picture draw a course's land from map data around its route
+(R70). A world is ridden offline (R282), so ORQWA fetches none for it: with this extension the
+world brings its own (R312). Optional, never required: an ORQWA without it, or a world whose map
+cannot be read, shows the route alone.
+
+```json
+"extensions_used": ["ORQWA_map"],
+"extensions": { "ORQWA_map": { "file": "ext/ORQWA_map/map.json" } }
+```
+
+`file` names a JSON file under `ext/ORQWA_map/`, points in the world's metres `[east, north]`
+as route points are, only for a world on Earth (`origin.located`):
+
+```json
+{
+  "areas": [{ "cover": "forest", "outer": [[[0, 0], [500, 0], [500, 400]]], "inner": [] }],
+  "buildings": [[[10, 10], [20, 10], [20, 18], [10, 18]]],
+  "roads": [{ "class": "major", "line": [[0, 0], [0, 900]] }],
+  "railways": [{ "line": [[40, 0], [40, 900]] }],
+  "waterways": [{ "width": 12, "line": [[-80, 0], [-80, 900]] }],
+  "places": [{ "name": "Brienz", "kind": "village", "at": [300, 800] }]
+}
+```
+
+- Every key is optional. `areas` are polygons: `outer` rings and `inner` holes, each of three
+  corners or more, closed or not. `cover` is one of `forest`, `meadow`, `farmland`, `orchard`,
+  `residential`, `industrial`, `commercial`, `public`, `water`, `rock`.
+- `buildings` are footprints. `roads` are centre lines with a `class`: `major`, `street`,
+  `service`, `track` or `path`. `waterways` are streams' centre lines, `width` in metres (4 if
+  left out). `places` name cities, towns and villages (`kind` `city`, `town`, `village`),
+  most important first.
+- A feature of a kind ORQWA does not know, or that it cannot read, is left out; keys it does
+  not know are ignored, so later versions of the map may carry more.
 
 ### Sections and levels of detail
 

@@ -874,3 +874,9 @@ residency even when generation finishes the whole course before riding.
 | ID | Requirement |
 |---|---|
 | R311 | Extends R99 (2026-11-30). After a successful interactive Windows install or upgrade, **Launch ORQWA** is checked by default. **Finish** opens ORQWA as the signed-in user if the box is checked. The in-app updater restarts ORQWA after its passive install. |
+
+## World maps
+
+| ID | Requirement |
+|---|---|
+| R312 | Extends R70 and R282 (2026-12-02): a world file can carry **its own map** (the optional `ORQWA_map` extension, [world-files.md](world-files.md)): land cover, water, buildings, roads, railways, streams and place names in the world's own metres. Riding one of its routes, the minimap shows that land around the whole route and the route's corridor in detail, in the rider's map style, colored or dark, as for courses; offline, nothing is downloaded. A world without the map, one not on Earth, or one whose map cannot be read shows its route alone, as before, and is still ridden. |
