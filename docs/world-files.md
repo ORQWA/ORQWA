@@ -160,7 +160,7 @@ new format, the way glTF does:
   refused.
 - An ORQWA that does not know an extension ignores it, and shows the world without it. If the
   extension is required, ORQWA does not open the world and asks for an update instead.
-- This version of ORQWA knows no world extension yet. Each one ORQWA learns is specified here.
+- The optional world extensions this version supports are specified below.
 
 ### Sections and levels of detail
 
@@ -199,6 +199,27 @@ then per group:
 ```
 
 Matrices may rotate and scale but not shear. A file ends after its last group.
+
+### Optional fade for repeated ground cover
+
+Declare `ORQWA_asset_fade` in `extensions_used`. Its entry in `extensions` maps asset
+names to fade widths in metres:
+
+```json
+"extensions_used": ["ORQWA_asset_fade"],
+"extensions": {"ORQWA_asset_fade": {"verge-grass": 16, "meadow-grass": 22}}
+```
+
+Each named asset must have one level with a finite `until_m`. All its surfaces use diffuse
+textured materials with `alphaMode: "MASK"`, `extras.ORQWA_diffuse: true` and
+`doubleSided: false` (or omitted). Export explicit backs for cards that face both ways.
+Widths from 1 to 50 m are accepted. Each copy fades over that distance as it approaches
+`until_m`. Both distances scale with the graphics preset. ORQWA preloads copies past the
+cutoff so the fade can finish between streaming updates. Older versions draw the same
+materials and copies with their normal distance cutoff.
+
+The extension uses no additional files. To thin grass in stages, place several assets
+with different plant sizes and cutoffs at the same patch positions.
 
 ### Optional close scenery on Ultra
 

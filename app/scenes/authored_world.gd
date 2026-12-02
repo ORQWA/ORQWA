@@ -51,6 +51,9 @@ var _threaded: bool = DisplayServer.get_name() != "headless"
 ## materials taking each copy's tint (`instances` files' tint flag).
 var _asset_meshes: Dictionary[String, Mesh] = {}
 var _tinted_meshes: Dictionary[String, Mesh] = {}
+var _fade_files: Dictionary[String, bool] = {}
+var _faded_meshes: Dictionary[String, Mesh] = {}
+var _faded_tinted_meshes: Dictionary[String, Mesh] = {}
 var _horizon: String = ""
 var _horizon_node: Node3D
 ## Optional coarse ground in the horizon, replaced by its section while that section is shown.
@@ -125,6 +128,10 @@ func start(orqwa: OrqwaApp, info: Dictionary) -> void:
 		_sections.append(section)
 	for asset: Dictionary in info["assets"]:
 		_assets.append(asset)
+		var fade_m: float = asset.get("fade_m", 0.0)
+		if fade_m > 0.0:
+			var level: Dictionary = asset["lods"][0]
+			_fade_files[level["file"]] = true
 	_horizon = info["horizon"]
 	if not _horizon.is_empty():
 		_ask(_horizon)
@@ -147,6 +154,9 @@ func stop() -> void:
 	_asked.clear()
 	_asset_meshes.clear()
 	_tinted_meshes.clear()
+	_fade_files.clear()
+	_faded_meshes.clear()
+	_faded_tinted_meshes.clear()
 	_waiting.clear()
 	_textures.clear()
 	AuthoredMaterials.forget_shared()
@@ -504,6 +514,9 @@ func _use_scene(file: String, node: Node3D) -> void:
 				var mesh: Mesh = _first_mesh(node)
 				_asset_meshes[file] = mesh
 				_tinted_meshes[file] = _tinted(mesh)
+				if _fade_files.has(file):
+					_faded_meshes[file] = AuthoredCover.faded_mesh(mesh, false)
+					_faded_tinted_meshes[file] = AuthoredCover.faded_mesh(mesh, true)
 				node.free()
 				_refresh_asset_meshes()
 				return
@@ -606,10 +619,23 @@ func _choose_asset_lods(index: int) -> void:
 	for group: Dictionary in groups:
 		var asset: int = group["asset"]
 		var asset_lods: Array = _assets[asset]["lods"]
+		var nodes: Array[MultiMeshInstance3D] = group["nodes"]
+		var fade_m: float = _assets[asset].get("fade_m", 0.0)
 		var until: PackedFloat32Array = PackedFloat32Array()
 		for level: Dictionary in asset_lods:
 			var limit: float = level.get("until_m", INF)
 			until.append(limit * _reach)
+		if fade_m > 0.0:
+			var file: String = nodes[0].get_meta("file")
+			var guaranteed: bool = not _asset_meshes.has(file) or _faded_meshes.get(file) != null
+			if guaranteed:
+				var end: float = until[0]
+				var band: Vector2 = Vector2(maxf(0.0, end - fade_m * _reach), end)
+				nodes[0].set_meta("fade_range", band)
+				if nodes[0].multimesh.mesh != null:
+					nodes[0].set_instance_shader_parameter("fade_range", band)
+				# Keep the whole fade in range between section plans and request the mesh early.
+				until[0] += REPLAN_M * 1.5
 		var near_level: int = _level_at(until, nearest)
 		var whole: int = near_level if near_level == _level_at(until, furthest) else -1
 		var was: int = group["whole"]
@@ -624,7 +650,6 @@ func _choose_asset_lods(index: int) -> void:
 		else:
 			levels = OrqwaCore.copies_by_distance(buffer, per_copy, here.x, here.y, until)
 		group["whole"] = whole
-		var nodes: Array[MultiMeshInstance3D] = group["nodes"]
 		for level: int in mini(nodes.size(), levels.size()):
 			_draw_copies(nodes[level], levels[level], per_copy)
 
@@ -648,7 +673,8 @@ func _draw_copies(instance: MultiMeshInstance3D, copies: PackedFloat32Array, per
 	multimesh.buffer = copies
 	var file: String = instance.get_meta("file")
 	if _asset_meshes.has(file):
-		multimesh.mesh = _mesh_for(instance, file)
+		if multimesh.mesh == null:
+			_attach_asset_mesh(instance, file)
 	else:
 		_ask(file)
 
@@ -661,7 +687,7 @@ func _refresh_asset_meshes() -> void:
 			for instance: MultiMeshInstance3D in nodes:
 				var file: String = instance.get_meta("file")
 				if _asset_meshes.has(file) and instance.multimesh.mesh == null:
-					instance.multimesh.mesh = _mesh_for(instance, file)
+					_attach_asset_mesh(instance, file)
 
 
 func _let_go(index: int) -> void:
@@ -681,8 +707,16 @@ func _let_go(index: int) -> void:
 		_placed.erase(index)
 
 
-func _mesh_for(instance: MultiMeshInstance3D, file: String) -> Mesh:
-	return _tinted_meshes[file] if instance.multimesh.use_colors else _asset_meshes[file]
+func _attach_asset_mesh(instance: MultiMeshInstance3D, file: String) -> void:
+	var tinted: bool = instance.multimesh.use_colors
+	var fade_meshes: Dictionary[String, Mesh] = _faded_tinted_meshes if tinted else _faded_meshes
+	var faded: Mesh = fade_meshes.get(file)
+	if faded == null or not instance.has_meta("fade_range"):
+		instance.multimesh.mesh = _tinted_meshes[file] if tinted else _asset_meshes[file]
+		return
+	instance.multimesh.mesh = faded
+	instance.set_instance_shader_parameter("fade_range", instance.get_meta("fade_range"))
+	AuthoredCover.arrive(instance)
 
 
 ## A copy of `mesh` whose materials multiply each copy's tint into their colour: Godot passes
