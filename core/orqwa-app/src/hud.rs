@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use orqwa_domain::profile::Profile;
 use orqwa_domain::recording::{RideSummary, Sample};
-use orqwa_domain::units::{BeatsPerMinute, Watts};
+use orqwa_domain::units::{BeatsPerMinute, Joules, Watts};
 use orqwa_routes::Route;
 use orqwa_session::RideState;
 
@@ -19,6 +19,8 @@ pub enum MetricKind {
     Distance,
     /// Metres (feet in imperial).
     Elevation,
+    /// Metres climbed per hour (feet per hour in imperial).
+    AscentRate,
     /// Seconds, shown as a clock time.
     Duration,
     /// A gradient in percent, shown with its sign.
@@ -51,6 +53,8 @@ pub struct Metric {
     pub kind: MetricKind,
     /// A typical value, in the units of [`values`], for previews of a layout.
     pub sample: f64,
+    /// Optional explanation shown in the editor and as a tooltip.
+    pub description: &'static str,
     /// The zones its value falls in, and the metric in watts or beats per minute that places
     /// it there: itself, or the live figure it is worked out from (W/kg from the power).
     pub zones: Option<(Zones, &'static str)>,
@@ -71,11 +75,19 @@ const fn metric(
         decimals,
         kind,
         sample,
+        description: "",
         zones: None,
     }
 }
 
 impl Metric {
+    const fn described(self, description: &'static str) -> Self {
+        Self {
+            description,
+            ..self
+        }
+    }
+
     /// The metric read against `zones`, placed there by the value of the metric `by`.
     const fn zoned(self, zones: Zones, by: &'static str) -> Self {
         Self {
@@ -181,6 +193,9 @@ pub const METRICS: &[Metric] = &[
         MetricKind::Elevation,
         356.0,
     ),
+    metric("vam", "VAM", "", 0, MetricKind::AscentRate, 720.0).described(
+        "Average ascent speed over the ride so far: total climbing divided by riding time, excluding pauses. Unavailable without a course or recorded riding time."
+    ),
     metric("grade", "Grade", "", 1, MetricKind::Grade, 4.2),
     metric(
         "upcoming_grade",
@@ -193,6 +208,9 @@ pub const METRICS: &[Metric] = &[
     metric("intensity", "Intensity", "", 2, MetricKind::Number, 0.86),
     metric("training_stress", "TSS", "", 0, MetricKind::Number, 38.0),
     metric("work", "Work", "kJ", 0, MetricKind::Number, 412.0),
+    metric("calories", "Calories", "kcal", 0, MetricKind::Number, 410.0).described(
+        "Estimated calories. Uses power first, then heart rate with your age and sex. Without either, you can choose an assumed effort in Rider settings."
+    ),
 ];
 
 // i18n-end
@@ -232,9 +250,10 @@ pub fn sanitize(layout: &[String]) -> Vec<String> {
     }
 }
 
-/// Live value of every metric, in metric display units (km/h, km, m, s); `None` where unknown,
+/// Live value of every metric, in metric display units (km/h, km, m, m/h, s); `None` where unknown,
 /// e.g. heart rate without a strap, or the road without a route. `summary` summarises the
-/// samples so far, `time_to_go` is the estimated time to the finish (R66).
+/// samples so far, `time_to_go` is the estimated time to the finish (R66), and `calories` the
+/// estimated metabolic energy (#475), distinct from mechanical work.
 #[must_use]
 pub fn values(
     state: &RideState,
@@ -243,6 +262,7 @@ pub fn values(
     route: Option<&Route>,
     profile: &Profile,
     time_to_go: Option<Duration>,
+    calories: Option<Joules>,
 ) -> Vec<(&'static str, Option<f64>)> {
     let t = state.telemetry;
     let power = t.power;
@@ -286,11 +306,18 @@ pub fn values(
                 "elevation" => state.position.map(|p| p.elevation.0),
                 "elevation_gain" => route.map(|_| summary.elevation_gain.0),
                 "ascent_remaining" => route.map(|r| r.ascent_ahead(state.distance).0),
+                "vam" => route.and_then(|_| {
+                    let seconds = summary.elapsed.as_secs_f64();
+                    (seconds > 0.0).then(|| summary.elevation_gain.0 / seconds * 3600.0)
+                }),
                 "grade" => state.position.map(|p| p.grade.0),
                 "upcoming_grade" => upcoming,
                 "intensity" => summary.intensity_factor,
                 "training_stress" => summary.training_stress,
                 "work" => summary.work.map(|w| w.0 / 1000.0),
+                "calories" => {
+                    calories.map(|energy| energy.0 / orqwa_session::calories::JOULES_PER_KCAL)
+                }
                 _ => None,
             };
             (metric.id, value)
@@ -398,6 +425,68 @@ mod tests {
         assert_eq!(sanitize(&default), default);
     }
 
+    #[tokio::test]
+    async fn vam_uses_positive_climbing_over_all_recorded_riding_time() {
+        use orqwa_domain::recording::Location;
+        use orqwa_domain::units::GradePercent;
+
+        let route = Route::from_gpx(
+            r#"<gpx><trk><trkseg>
+            <trkpt lat="46.0" lon="7.0"><ele>500</ele></trkpt>
+            <trkpt lat="46.01" lon="7.0"><ele>550</ele></trkpt>
+            </trkseg></trk></gpx>"#,
+            None,
+        )
+        .await
+        .unwrap();
+        let profile = Profile::default();
+        let state = riding(200.0, 140.0);
+        let mut samples = Vec::new();
+        for (seconds, elevation, expected) in [
+            (0, 100.0, None),
+            (1800, 700.0, Some(1200.0)),
+            (2700, 400.0, Some(800.0)),
+            (3600, 400.0, Some(600.0)),
+            (4500, 700.0, Some(720.0)),
+        ] {
+            samples.push(Sample {
+                elapsed: Duration::from_secs(seconds),
+                location: Some(Location {
+                    lat: 46.0,
+                    lon: 7.0,
+                    elevation: Meters(elevation),
+                    grade: GradePercent(0.0),
+                }),
+                ..power_samples(&[200.0])[0]
+            });
+            let summary = orqwa_session::analysis::summarize(&samples, profile.ftp);
+            let vam = |route| {
+                values(&state, &samples, &summary, route, &profile, None, None)
+                    .into_iter()
+                    .find(|&(id, _)| id == "vam")
+                    .unwrap()
+                    .1
+            };
+            assert_eq!(vam(Some(&route)), expected, "at {seconds} seconds");
+            assert_eq!(vam(None), None, "no course, no ascent speed");
+        }
+        let summary = RideSummary {
+            elapsed: Duration::from_secs(600),
+            ..RideSummary::default()
+        };
+        assert!(
+            values(&state, &[], &summary, Some(&route), &profile, None, None)
+                .contains(&("vam", Some(0.0))),
+            "a flat course has zero VAM after recording starts"
+        );
+        let layout = ["vam".to_owned(), "elevation_gain".to_owned()];
+        assert_eq!(
+            sanitize(&layout),
+            layout,
+            "VAM survives saved layout cleanup"
+        );
+    }
+
     #[test]
     fn percentages_relate_power_to_ftp_and_heart_rate_to_the_maximum() {
         let profile = Profile {
@@ -421,10 +510,18 @@ mod tests {
             gear: None,
         };
         let value = |state: &RideState, id: &str| {
-            values(state, &[], &RideSummary::default(), None, &profile, None)
-                .into_iter()
-                .find(|&(metric, _)| metric == id)
-                .and_then(|(_, value)| value)
+            values(
+                state,
+                &[],
+                &RideSummary::default(),
+                None,
+                &profile,
+                None,
+                None,
+            )
+            .into_iter()
+            .find(|&(metric, _)| metric == id)
+            .and_then(|(_, value)| value)
         };
 
         assert!((value(&state, "power_percent_ftp").unwrap() - 110.0).abs() < 1e-9);
@@ -490,7 +587,7 @@ mod tests {
             avg_power: Some(Watts(200.0)),
             ..RideSummary::default()
         };
-        let values = values(&state, &samples, &summary, None, &profile, None);
+        let values = values(&state, &samples, &summary, None, &profile, None, None);
         let zones = zones(&values, &profile);
 
         for id in ["power", "watts_per_kg", "power_percent_ftp", "power_zone"] {
@@ -526,7 +623,15 @@ mod tests {
             ..Profile::default()
         };
         let state = riding(275.0, 171.0);
-        let values = values(&state, &[], &RideSummary::default(), None, &profile, None);
+        let values = values(
+            &state,
+            &[],
+            &RideSummary::default(),
+            None,
+            &profile,
+            None,
+            None,
+        );
         let zones = zones(&values, &profile);
 
         assert!(zones.iter().all(|&(_, zone)| zone.is_none()), "{zones:?}");

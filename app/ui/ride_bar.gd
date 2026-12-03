@@ -1,14 +1,16 @@
 class_name RideBar
 extends PanelContainer
 ## The ride view's controls in one slim bar at the bottom left (#189): icon buttons with
-## tooltips for the settings, the group ride (#431), the overlay, full screen and pausing, and
-## the simulation's speeds when the ride is simulated. A chevron folds the bar away to its
-## corner and back; the keys work either way.
+## tooltips for the settings, the group ride (#431) and its microphone (R194), the overlay,
+## full screen and pausing, and the simulation's speeds when the ride is simulated. A chevron
+## folds the bar away to its corner and back; the keys work either way.
 
 ## The settings were asked for (S).
 signal settings_requested
 ## The group ride's riders, voice and shared controls were asked for (#431).
 signal group_requested
+## The rider's microphone in group voice should switch on or off (R194).
+signal microphone_requested
 ## The overlay was asked for (O).
 signal overlay_requested
 ## Full screen or a window was asked for (F11, #376).
@@ -37,6 +39,7 @@ var _fold: Button = Button.new()
 var _tools: HBoxContainer = HBoxContainer.new()
 var _settings: Button = Button.new()
 var _group: Button = Button.new()
+var _microphone: Button = Button.new()
 var _overlay: Button = Button.new()
 var _fullscreen: Button = Button.new()
 var _fullscreen_on: bool = false
@@ -54,32 +57,36 @@ func _init() -> void:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
 	add_child(row)
-	_icon_button(_fold, "fold", "")
+	icon_button(_fold, "fold", "")
 	_fold.pressed.connect(_toggle_fold)
 	row.add_child(_fold)
 	_tools.add_theme_constant_override("separation", 4)
 	row.add_child(_tools)
-	_icon_button(
+	icon_button(
 		_settings, "cog", tr("Camera, difficulty, weather, HUD; finish or abort (keyboard: S)")
 	)
 	_settings.pressed.connect(settings_requested.emit)
 	_tools.add_child(_settings)
-	_icon_button(_group, "group", tr("Group Rides: riders, voice chat, shared workout, leaving"))
+	icon_button(_group, "group", tr("Group Rides: riders, voice chat, shared workout, leaving"))
 	_group.pressed.connect(group_requested.emit)
 	_group.hide()
 	_tools.add_child(_group)
-	_icon_button(
+	icon_button(_microphone, "microphone", tr("Turn your microphone off"))
+	_microphone.pressed.connect(microphone_requested.emit)
+	_microphone.hide()
+	_tools.add_child(_microphone)
+	icon_button(
 		_overlay, "overlay", tr("Only the HUD, on top of other windows, e.g. over a video (O)")
 	)
 	_overlay.pressed.connect(overlay_requested.emit)
 	_tools.add_child(_overlay)
-	_icon_button(_fullscreen, "fullscreen", tr("Full screen (F11)"))
+	icon_button(_fullscreen, "fullscreen", tr("Full screen (F11)"))
 	_fullscreen.pressed.connect(fullscreen_requested.emit)
 	_tools.add_child(_fullscreen)
-	_icon_button(_pause, "pause", tr("Pause the ride: the clock and the trainer wait (P)"))
+	icon_button(_pause, "pause", tr("Pause the ride: the clock and the trainer wait (P)"))
 	_pause.pressed.connect(pause_requested.emit)
 	_tools.add_child(_pause)
-	_icon_button(_back, "back", tr("Back"))
+	icon_button(_back, "back", tr("Back"))
 	_back.pressed.connect(back_requested.emit)
 	_back.hide()
 	_tools.add_child(_back)
@@ -162,6 +169,20 @@ func show_group(shown: bool) -> void:
 	_group.visible = shown
 
 
+## Shows the microphone button while in group voice, struck through while the microphone is
+## off (R194); hidden otherwise.
+func show_microphone(shown: bool, on: bool) -> void:
+	_microphone.visible = shown
+	_microphone.icon = (
+		UiIcons.texture("microphone", ICON)
+		if on
+		else UiIcons.texture("microphone_off", ICON, UiTheme.DANGER)
+	)
+	_microphone.tooltip_text = (
+		tr("Turn your microphone off") if on else tr("Turn your microphone on")
+	)
+
+
 ## Shows the settings button, or hides it (once the ride is over).
 func show_settings(shown: bool) -> void:
 	_settings.visible = shown
@@ -183,8 +204,9 @@ func _toggle_fold() -> void:
 	folded_changed.emit(folded)
 
 
-func _icon_button(button: Button, icon: String, tooltip: String) -> void:
-	button.icon = UiIcons.texture(icon, ICON)
+## Makes `button` one of the bar's icon buttons, drawn at `size` pixels.
+static func icon_button(button: Button, icon: String, tooltip: String, size: int = ICON) -> void:
+	button.icon = UiIcons.texture(icon, size)
 	button.tooltip_text = tooltip
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_stylebox_override("normal", UiTheme.icon_button(Color.TRANSPARENT))

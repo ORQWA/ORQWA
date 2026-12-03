@@ -152,9 +152,8 @@ scripts/art.sh blender --background --factory-startup --python art/textures/buil
 - `kit.py` holds the pieces: walls with recessed openings, windows with frames, sills and
   shutters, doors, balconies with solid balustrades, flower boxes, gable, hipped and
   half-hipped roofs with thick edges, flat roofs behind a parapet with a cornice, bands round
-  the walls, canopies, roof machinery, flags, spires and clocks. Parts are chunky and few (ADR 0011):
-  no gutters, downpipes, rafters or glazing bars, nothing that does not show at riding
-  distance.
+  the walls, canopies, roof machinery, flags, spires and clocks. Ordinary parts stay lean (ADR 0011);
+  Ultra variants add glazing bars and main-roof gutters/downpipes for nearby views.
 
 Models use metres with x along the building, y across it and z up; the origin is the centre of
 the footprint at ground level, and walls reach 3 m below it for slopes. Texture coordinates
@@ -205,10 +204,49 @@ tropical lowland houses; castles remain mapped points of interest. See
 [regional buildings](../docs/regional-buildings.md) for placement, references, rebuild
 commands and validation. These are own-work archetypes, not replicas.
 
+### Close Ultra detail (R256)
+
+`build.py -- --detail` exports nearby Ultra variants into
+`app/assets/models/buildings/detail/`, using the ordinary model names and footprint contract.
+`details.py` supplies glazing bars and main-roof drainage; normalized window coordinates and
+a second UV channel carry stable room variation. Tall French blocks retain their existing
+balcony/dormer geometry budget and add simulated interiors without additional glazing bars.
+The ordinary GLBs and placement manifest stay unchanged.
+
+`art/textures/building_scans.py` converts archived CC0 plaster/roof scans to neutral shared
+albedo, OpenGL normal and roughness maps, preserving the regional palette colours.
+`orqwa_world::nearby_building_details` derives close frames, sills, glazing and trim from saved shell
+surfaces only for Ultra, grouped into 64 m culling cells. The production renderer selects
+detail within 160 m, with a 20 m fade; lower presets upload the original geometry.
+Nearby requests also bound allocation: camera movement adds the cells newly in reach and
+releases far façade buffers, instead of adding detailed geometry to every uploaded course chunk.
+See [implementation, review and reproduction](../docs/building-realism-study.md).
+
+### Parts buildings are assembled from (R262)
+
+`parts.py` builds the window and door that homes no model fits are assembled from on their
+mapped outlines (ADR 0041, step 7), into `app/assets/models/buildings/parts/`:
+
+```sh
+scripts/art.sh blender --background --factory-startup --python art/buildings/parts.py
+```
+
+Each part stands on a wall in the x–z plane facing −y, its origin on the wall under the
+middle of its opening at its storey's floor. Its opening covers the casing the generated walls
+draw (1.48 m along the wall, 0.95–2.44 m up; `app/shaders/building.gdshader`), so the world
+lays parts where the walls draw windows (`lay_parts` in `core/orqwa-world/src/buildings`) and
+the walls' windows show where the parts have faded, beyond the model range. The window has a
+frame with mullion and transom, a sill, shutters and a flower box; the door a stone surround,
+a step and a tiled canopy. Materials are the models' (`frame`, `glass`, `shutter`, `stone`,
+`door`, `tiles`, `wood`, `flowers`, `leaves`), so the app styles them alike, shutters and
+flowers by each building's variant. The window has 92 triangles, the door 58. `blender_io.py`
+holds the export shared with `build.py`.
+
 ## Vegetation (`vegetation/`)
 
 `build.py` holds the catalogue and the kinds in one file: `conifer` (a spruce: a trunk under
-whorls of needle sprays drooping out, long at the bottom and short at the top, and a spire),
+whorls of needle sprays drooping out, long at the bottom and short at the top, and one
+centered, tapered leader shared by its nearby, medium and far forms),
 `broadleaf` (a trunk forking into limbs that reach into crowns of leaf clusters), `bush` (clumps
 of leaf clusters) and `rock` (asymmetric masses cut along seven weathered fracture planes,
 shaded smooth); for the subtropics (#136) `palm` (coconut palms with a curving trunk under
@@ -218,6 +256,11 @@ quads textured with a cluster of leaves or a spray of needles cut out by its alp
 normals pointing out of the crown so it is lit as one soft volume. Trees are 300–550
 triangles, rocks 320–640, palms up to about 1,000; random shapes use fixed seeds, so rebuilds
 give the same files.
+
+The conifer crown envelope tapers through its upper whorls into a short, slender terminal
+shoot, lighter than the branches below it. The stem supports those upper whorls.
+[Front, side, rear and elevated model renders](../docs/images/models/conifer-single-peak.jpg)
+show both the tall and broad forms; the same leader is retained in their authored LODs.
 
 `fern` has spreading and upright crowns of arching fronds, each with paired, tapered
 leaflets and raised midribs. These are solid geometry seen from both sides, about
@@ -244,8 +287,9 @@ fewer, broader sprays and leaf clusters, simpler trunks and fronds, with the sam
 crown volumes and ground origins. They are rendering assets outside `models.json`.
 `TreeLodMesh` combines them with the original nearby geometry for Godot's automatic,
 screen-size-based LOD selection in the visible scene and shadows. No trees are removed by
-LOD. Medium–Ultra split tree instances into 160 m batches; Low keeps 480 m batches to avoid
-extra CPU and draw calls. Kept world files need no changes or regeneration.
+LOD. Every preset splits tree instances into 160 m batches, and Low takes the coarser levels
+sooner (tree LOD bias 0.5). Bushes, ferns and rocks are batched in the same 160 m cells.
+Kept world files need no changes or regeneration.
 
 | Name | Used for |
 |---|---|
@@ -339,7 +383,7 @@ bends with the road. Every prop is in the [gallery](#props).
 ## Riders (`riders/`)
 
 `build.py` makes a female and a male rider, each on their own bike, into
-`app/assets/models/riders/rider_<sex>.glb`:
+`app/assets/models/riders/rider_<sex>.glb` and `rider_<sex>_winter.glb`:
 
 ```sh
 scripts/art.sh blender --background --factory-startup --python art/riders/build.py
@@ -351,29 +395,42 @@ scripts/dev.sh scripts/render-riders.sh   # side, front, chase and face views in
   skeleton joints (see its `SOURCE.md` and `extract_realistic.py`). A skeleton is built from
   those joints, scaled to each body, and the body skinned to it (heat weights on a thinned
   copy, handed on by nearest surface). He is scaled to 1.76 m; she keeps the body's 1.64 m.
-- **Head:** fitted to the head's own shape. Hair is a shell over the scalp (to the nape and
-  over the ears for her, short for him). The helmet is a smooth shell fitted round the whole
-  skull, its rim just above the sunglasses, over the ears' tops and low over the back of the
-  head, drawn out to a short tail, with vent slots on top and chin straps; sunglasses are two
-  lenses on a shield wrapped round the face in front of the eyes (found from the nose's tip),
-  a bridge and arms back to the ears; she has a ponytail with a hair tie. The headgear moves with the head bone.
-- **Seat:** the hips go on the seat tube's line where the knee bends 30° with the pedal at the
-  bottom (a usual bike fit), the sit bones on the saddle 9 cm below the hip joints; the hoods
-  8 cm below the saddle and 0.57 m ahead of the bottom bracket for a 1.76 m rider (scaled to
-  each), as on a road bike set up for riding fast. The back bends forward, mostly at the
-  pelvis so it stays straight, until the arms, slightly bent, reach the hoods (about 40° above
-  horizontal); neck and head are aimed so the rider looks up the road; the hands rest on the
+- **Head:** fitted to the head's own shape. Hair follows the scalp, short for him and swept
+  above the ears down to the nape for her. `hair.py` builds her close scalp cap and gathered
+  ponytail as smooth curved volumes with shallow tress relief, an oval tie and unequal tapered
+  ends. Its lateral frame stays continuous through bends; the hair shape is protected during
+  body decimation. The female hair material has a subdued specular sheen.
+  The road-racing helmet is fitted round the whole
+  skull, its brow just above the sunglasses. Its white, unbranded shell follows the
+  [Lazer Z1 KinetiCore reference and 360° view](https://lazersport.us/products/z1kineticore):
+  ribs that meet at the fit dial at the back, a spine inside a ring of vents, long side
+  channels down to a low vent at the temple, recessed cross braces, exhausts beside the spine
+  and solid bands above the rim. `riders/helmet.py` carves it from a signed distance field, so
+  the vent edges come out rounded, meshes it with Blender's own OpenVDB and thins it to about
+  9,500 triangles; a couple of millimetres into each vent the white skin gives way to dark
+  foam. The lower rim clears the ears and carries the chin straps.
+  Sunglasses are two lenses on a shield wrapped round the face in front of the eyes
+  (found from the nose's tip), a bridge and arms back to the ears.
+  The headgear moves with the head bone. The reference photos are not bundled;
+  the model is generated by the project's own script.
+- **Seat:** the saddle and hip fit have a 20 mm forward rail adjustment. Height is solved
+  again for a 30° knee bend with the pedal at the bottom, with the sit bones on the saddle
+  9 cm below the hip joints. `bike_fit.py` sets the frame
+  stack, reach, steering geometry, stem and bar width before the rider is posed, using the
+  published Aethos 49/54 geometry as a dimensional reference. The back bends forward, mostly
+  at the pelvis, until slightly bent arms reach the fixed hoods (about 44° above horizontal
+  for her, 41° for him). Neck and head are aimed so the rider looks up the road; hands rest on the
   hoods, knuckles over the horns, each finger curled joint by joint round the horn's front and
   the thumb forward along the hood's inner side; feet on the pedals with the knees forward,
   the soles on them. The riding pose becomes the skeleton's rest.
-- **Kit:** after thinning the posed body to about 35,000 triangles (the hands spared, so the
-  fingers stay round), the kit's edges are cut into
+- **Kit:** after thinning the posed body (the hands and helmet spared, so fingers stay round
+  and vent edges stay smooth), the kit's edges are cut into
   it as planes across the limbs and the neck, so they run straight: shorts to above the knee,
   a jersey with a collar and sleeves to half way down the upper arm, socks and white shoes;
   the hands are bare, their fingers curled round the hoods. Each face takes the region of the
   bone that moves it most. The shoes are the convex hulls of the feet.
-- **Bike:** built around those contact points (saddle under the pelvis, hoods under the hands),
-  see below.
+- **Bike:** reference-sized road frames, with the saddle fitted to the legs and the torso and
+  arms posed to the frame's hoods; see below.
 
 Each file holds `skeleton` with `body` skinned to it (bones `pelvis`, `spine`, `chest`, `neck`,
 `head`, `shoulder`/`upper_arm`/`forearm`/`hand`, three a finger (`thumb_1`…`little_3`) and
@@ -389,19 +446,65 @@ Exports are deterministic. `PREVIEW=<dir>` also renders Cycles previews of the r
 |---|---|
 | `skin`, `hair` | skin; hair and ponytail |
 | `jersey`, `sleeve`, `shorts`, `socks`, `shoes` | the kit |
+| `cap`, `gloves`, `tights`, `gilet`, `zip` | thermal kit, gilet shell and its front zip (R245) |
 | `helmet`, `vents`, `glasses` | helmet and its vent slots, sunglasses |
 | `frame` | the frame and fork |
-| `tyre`, `rim`, `metal`, `saddle`, `bar` | the bike's other parts |
+| `tyre`, `sidewall` | rubber tread and the darker brown casing |
+| `rim`, `carbon` | satin composite rims, cockpit, seat post and bottle cage |
+| `metal`, `alloy` | bright steel drivetrain/rotors and dark anodized hardware |
+| `saddle`, `bar`, `bottle` | saddle cover, rubber grips and the bidon |
 
 Colours: the rider's own palette section (`rider_female`, `rider_male`; `frame` there too) and
-`bike` for the bike's other parts. The bike is a modern race bike: a compact frame of shaped,
+`bike` for the bike's other parts. The frame has a non-metallic clear coat; only `metal` and
+`alloy` use metallic reflection. Rubber stays rough and composite parts have a satin finish.
+The bike is a modern race bike: a compact frame of shaped,
 squared-off tubes (a deep down tube, tall head tube, aero seat tube, dropped seat stays), a
-straight tapered fork, a black aero seat post on the seat tube's line and a one-piece bar and
-stem, the stem straight and the flat tops level, round drops, rounded brake hoods and lever blades; a sculpted saddle on rails; 55 mm carbon
-rims with 24 black spokes and disc rotors; an 11-speed cassette, dark toothed chainrings on a
-spider, tapered cranks, a rear derailleur and the chain. A rider about 37,000–39,000 triangles, a
-bike about 9,800.
+straight tapered fork, a black aero seat post on the seat tube's line and a clamped cockpit
+with round headset bearings, a 6° rising stem, compact round drops,
+upright shifter horns and separate brake levers with pivots and end plugs; a compact 21 cm saddle
+on shortened rails; a shaped bottle in an open cage;
+35 mm carbon rims with 24 thinner, crossed spokes, valve stems and vented disc rotors;
+an open-centred 11-speed cassette, dark toothed chainrings on a spider, tapered cranks, a rear
+derailleur and a continuous chain with spaced side plates. Painted tube intersections are
+voxel-welded at 3 mm, rounded and reduced to 1,800 triangles. The separate arched fork crown
+joins the final mesh after that step, preserving its headset joint.
+A rider has about 41,000–43,000 triangles, a bike 18,036 (previously about 9,800); the whole
+avatar grows by about 16%, with the same six bike objects and no per-link animation.
+`riders.json` is rebuilt with the updated hips, hoods and hubs. Node/bone names and metadata
+fields stay stable, and kept worlds need no regeneration.
 Both riders, from every side, are in the [gallery](#riders).
+
+`winter_kit.py` adds the Autumn/Winter kit: a thin cap under the helmet covering the ears and
+nape, full-finger gloves, full-length tights, long sleeves and a fitted zipped gilet with
+closed hems. The gilet copies the torso's weights and is thinned independently. Winter
+assets are `rider_<sex>_winter.glb`; they retain the same skeleton, bike and fit metadata.
+The hem stays on its authored waist plane after surface fitting. Winter torso weights keep
+thigh motion below the waist, blended through the upper hips, so the gilet and its base layer
+stay smooth through the pedal stroke; the front zip is excluded from back-facing geometry.
+The winter bodies have 41,819 triangles (female) and 40,455 (male), within the short-kit budget.
+`KIT=winter` or `KIT=summer` passed through `scripts/art.sh env … blender …` limits rebuilding;
+the default builds both and validates that their fit metadata agrees.
+`RiderAvatar` maps the winter fabrics to the existing kit palette, with the gilet carrying
+the rider/ghost/group colour. Set `SEASON=Winter` or `Autumn` in the rider renderer; gallery
+filenames gain `-winter` so both kits remain visible. See the
+[seasonal clothing review](../docs/seasonal-rider-clothing.md).
+
+The rider renderer uses the app's atmospheric sky, AgX tone mapping and midday light energy.
+For bike-only close-ups, run `VIEWS="bike-side bike-drive bike-front bike-cockpit"` with
+`scripts/render-riders.sh`; `bike-clearance` and `bike-saddle` focus on tyre/frame separation
+and saddle proportions. The small/medium frames have approximately 975/979 mm wheelbases,
+80/100 mm stems and 380/420 mm bars; their hoods follow that layout instead of setting it.
+See the [bike review](../docs/bike-appearance.md) for matched
+before/after images and validation.
+
+Standing is posed at runtime: hips move 12 cm ahead of the seated fit and rise within leg
+reach, with the torso pitched 2° more upright about the hips. Compared with the previous
+standing pose, the hips sit 6 cm farther back and the torso is about 10° more upright.
+The arms retain a bend while reaching the fixed hoods.
+Hip lift is solved over the complete crank cycle, then trimmed near the bottom of each
+stroke for a small bob. Toe-down increases by 7°; body counter-roll and the existing motion
+springs keep the transition smooth. The standing gallery includes all four quarter-turn
+crank positions, a halfway transition and the chase view.
 
 ## The remote's clip (`remote/`)
 
@@ -415,6 +518,31 @@ one.
 ```sh
 scripts/art.sh blender --background --factory-startup --python art/remote/keep_awake.py
 ```
+
+## The test world (`worlds/`)
+
+`worlds/test_world.py` builds the small world file the app's tests ride
+(`core/fixtures/worlds/test-loop.oqx`, [ADR 0042](../docs/adr/0042-world-files.md)): 600 m
+of road climbing 3 % over a bridge, a brick tower, trees placed as instances, two sections in
+two levels of detail, a horizon and its own afternoon light. Its textures are made by the script
+(noise and a brick pattern), so the world is CC0 like the script. `worlds/glb.py` reads and
+writes `.glb` files in plain Python and adds ORQWA's terrain layers, which Blender's glTF
+export cannot write; tools building worlds can use it too.
+
+```sh
+scripts/art.sh blender --background --factory-startup --python art/worlds/test_world.py
+scripts/dev.sh sh -c 'cd core && cargo run -q -p orqwa-cli -- world-share ../art/worlds/build/test-loop \
+    && cargo run -q -p orqwa-cli --features dev-keys -- \
+    world-seal --dev ../art/worlds/build/test-loop fixtures/worlds/test-loop.oqx'
+```
+
+`world-share` stores the images both sections repeat once, under `textures/`, as a world's
+builder should (docs/world-files.md, Shared textures), so the app's tests read them that way.
+The test world is sealed with the development key ([ADR 0043](../docs/adr/0043-signed-licensed-worlds.md)),
+which only debug and test builds trust.
+
+The road is built from the route's own points, so the rider rides on it, not above or in it
+(docs/world-files.md, Routes). The unpacked world in `worlds/build/` is not committed.
 
 ## Gallery
 
@@ -521,14 +649,38 @@ and route screenshots check their cost and coverage in context.
 
 ### Riders
 
+Autumn and Winter share the following thermal kit; the short kit follows below.
+
+| View | Female | Male |
+|---|---|---|
+| side | ![female winter side](../docs/images/models/riders/female-winter-side.jpg) | ![male winter side](../docs/images/models/riders/male-winter-side.jpg) |
+| front | ![female winter front](../docs/images/models/riders/female-winter-front.jpg) | ![male winter front](../docs/images/models/riders/male-winter-front.jpg) |
+| chase | ![female winter chase](../docs/images/models/riders/female-winter-chase.jpg) | ![male winter chase](../docs/images/models/riders/male-winter-chase.jpg) |
+| cap | ![female winter cap](../docs/images/models/riders/female-winter-helmet-side.jpg) | ![male winter cap](../docs/images/models/riders/male-winter-helmet-side.jpg) |
+| standing | ![female winter standing](../docs/images/models/riders/female-winter-standing.jpg) | ![male winter standing](../docs/images/models/riders/male-winter-standing.jpg) |
+| back hem, seated | ![female winter back hem](../docs/images/models/riders/female-winter-kit-back.jpg) | ![male winter back hem](../docs/images/models/riders/male-winter-kit-back.jpg) |
+| back hem, standing | ![female winter standing back hem](../docs/images/models/riders/female-winter-kit-back-standing.jpg) | ![male winter standing back hem](../docs/images/models/riders/male-winter-kit-back-standing.jpg) |
+
 | | Female | Male |
 |---|---|---|
 | side | ![female side](../docs/images/models/riders/female-side.jpg) | ![male side](../docs/images/models/riders/male-side.jpg) |
 | side-down | ![female side-down](../docs/images/models/riders/female-side-down.jpg) | ![male side-down](../docs/images/models/riders/male-side-down.jpg) |
 | standing | ![female standing](../docs/images/models/riders/female-standing.jpg) | ![male standing](../docs/images/models/riders/male-standing.jpg) |
+| standing-down | ![female standing downstroke](../docs/images/models/riders/female-standing-down.jpg) | ![male standing downstroke](../docs/images/models/riders/male-standing-down.jpg) |
+| standing-back | ![female standing backstroke](../docs/images/models/riders/female-standing-back.jpg) | ![male standing backstroke](../docs/images/models/riders/male-standing-back.jpg) |
+| standing-up | ![female standing upstroke](../docs/images/models/riders/female-standing-up.jpg) | ![male standing upstroke](../docs/images/models/riders/male-standing-up.jpg) |
+| standing-rise | ![female halfway out of saddle](../docs/images/models/riders/female-standing-rise.jpg) | ![male halfway out of saddle](../docs/images/models/riders/male-standing-rise.jpg) |
 | standing-chase | ![female standing-chase](../docs/images/models/riders/female-standing-chase.jpg) | ![male standing-chase](../docs/images/models/riders/male-standing-chase.jpg) |
 | front | ![female front](../docs/images/models/riders/female-front.jpg) | ![male front](../docs/images/models/riders/male-front.jpg) |
 | chase | ![female chase](../docs/images/models/riders/female-chase.jpg) | ![male chase](../docs/images/models/riders/male-chase.jpg) |
 | face | ![female face](../docs/images/models/riders/female-face.jpg) | ![male face](../docs/images/models/riders/male-face.jpg) |
 | head | ![female head](../docs/images/models/riders/female-head.jpg) | ![male head](../docs/images/models/riders/male-head.jpg) |
+| helmet side | ![female helmet side](../docs/images/models/riders/female-helmet-side.jpg) | ![male helmet side](../docs/images/models/riders/male-helmet-side.jpg) |
+| helmet rear | ![female helmet rear](../docs/images/models/riders/female-helmet-rear.jpg) | ![male helmet rear](../docs/images/models/riders/male-helmet-rear.jpg) |
 | lean | ![female lean](../docs/images/models/riders/female-lean.jpg) | ![male lean](../docs/images/models/riders/male-lean.jpg) |
+| bike side | ![female bike side](../docs/images/models/riders/female-bike-side.jpg) | ![male bike side](../docs/images/models/riders/male-bike-side.jpg) |
+| drivetrain | ![female drivetrain](../docs/images/models/riders/female-bike-drive.jpg) | ![male drivetrain](../docs/images/models/riders/male-bike-drive.jpg) |
+| bike front | ![female bike front](../docs/images/models/riders/female-bike-front.jpg) | ![male bike front](../docs/images/models/riders/male-bike-front.jpg) |
+| cockpit | ![female cockpit](../docs/images/models/riders/female-bike-cockpit.jpg) | ![male cockpit](../docs/images/models/riders/male-bike-cockpit.jpg) |
+| wheel clearance | ![female wheel clearance](../docs/images/models/riders/female-bike-clearance.jpg) | ![male wheel clearance](../docs/images/models/riders/male-bike-clearance.jpg) |
+| saddle | ![female saddle](../docs/images/models/riders/female-bike-saddle.jpg) | ![male saddle](../docs/images/models/riders/male-bike-saddle.jpg) |

@@ -5,6 +5,18 @@ description: How to see ORQWA's 3D world and models without a GPU — render scr
 
 # Rendering ORQWA for review
 
+For optional close authored scenery (R292), compare Medium and Ultra with the same section,
+camera and light. Use the real `AuthoredDetails` controller for the detail group, so a review
+also exercises range and preset behavior. Check an object at the visibility fade, a move
+away/back and a downgrade with a load in flight. Lighter presets must request no group bytes,
+and freed nodes must release their mesh/texture references. Keep essential scenery in the
+ordinary world. `authored_detail_smoke.gd` covers the loader lifecycle without a display.
+
+For authored rider motion (R293), inspect tight hairpins in both directions and compare the
+avatar's trajectory with its heading. A width lookup must not reproject the continuous route
+onto straight sample chords. Check the ghost too, retain generated-road fitting, and preserve
+the authored route bytes, key, elevation and trainer slope.
+
 On a Windows PC with a GPU, render natively instead: `scripts/dev.sh scripts/build-gdext.sh
 release windows` cross-builds the extension into `app/bin/` (ADR 0021), and the portable Godot
 editor on the host runs the same scripts (`app/tools/render_views.gd` with `ROUTE`, `SHOTS`,
@@ -17,6 +29,15 @@ shots, run them in the background, and read the PNGs with the Read tool. Output 
 `screenshots/` (gitignored).
 
 ## Ready-made
+
+For close building detail (R256), export `building_detail_render_fixture` from the world
+crate's ignored tests and render `app/tools/render_building_details.gd`. It captures the same
+model and Rust-derived shell on Medium and Ultra with fixed cameras/light. Pair with town
+course views, Winter and the 160 m transition. `BUILDING_DETAIL=1` selects Ultra variants in
+`scripts/render-models.sh`; preserve the ordinary gallery too. View distance must never
+extend close details or enable them on a lower preset. Native FPS remains separate evidence.
+Also check allocated façade geometry after moving and jumping: nearby streaming must release
+far additions instead of retaining close-detail buffers for the whole course.
 
 For seasons (#350), `SEASON=Summer scripts/render-seasons.sh` in the dev container draws
 the real materials on fixed trees and meadow flowers at 700 m without course preparation.
@@ -60,9 +81,19 @@ finer terrain belongs only beside close ridden carriageways and under walls.
   shops, junctions, river, old town, roundabout, bridges and the Oberalp reference route) into
   `screenshots/views/`. Render them before a visual change (`OUT_DIR=…/views-before`, pass it inside
   `sh -c '…'`) and after, and compare pairs; `VIEWS="village-chase lake-drone"` limits it.
-  For a prepared course, set `COURSE=core/orqwa-gd/courses/twann-chasseral.tqc` and
+  For a prepared course, set `COURSE=core/orqwa-gd/courses/twann-chasseral.oqc` and
   `SHOTS="shortcut:4200:2:0,180,-20"` (adjust the distance/camera as needed). This opens its saved
   inputs and builds offline, rather than preparing a GPX with fresh provider requests.
+  A world file renders with `COURSE=<file.oqx> WORLD_ROUTE=<route id>`; its village shots take
+  many minutes in software, so set `RENDER_TIMEOUT` (seconds) above the default 30 minutes,
+  which otherwise stops Godot and silently drops the remaining shots.
+
+- `scripts/render-showcase.sh` (on the host, with the portable Godot editor and a release
+  extension in `app/bin/`) — website and gallery pictures of saved courses on a real GPU at
+  Ultra. `SHOTS` fields `time=`, `weather=`, `season=`, `rider=`, `group=`, `hud=0`,
+  `fov=`, `elevation=gradient` and `map=dark` set each shot's conditions. The published
+  shots and their runner are in the `orqwa-showcase` skill. Free cameras aside can land
+  inside terrain: render a few framings and look at every picture.
 
 - `scripts/dev.sh scripts/screenshots.sh` — the standard app screenshots (`app/tests/
   screenshots.gd`): start page tabs, course page, a ride in each camera, the settings, summary,
@@ -75,8 +106,31 @@ finer terrain belongs only beside close ridden carriageways and under walls.
   `screenshots/models/<group>/`, the clouds together; `GROUPS="vegetation clouds"` or
   `MODELS="house_gable_2_m chalet_2_m"` limits it (pass them inside `sh -c '…'` so they reach
   the container). `scripts/render-riders.sh` does the same for the riders.
+  Its `VIEWS="bike-side bike-drive bike-front bike-cockpit"` selection hides the body for
+  close bike review, under the riding view's atmospheric sky and AgX tone mapping. Each view
+  reports visible draw calls and primitives; these software counts do not establish native FPS.
+  `bike-clearance` isolates the fork/down-tube gap, and `bike-saddle` shows the short shell
+  and support rails from above and behind.
 - With `GALLERY=docs/images/models`, both also write the small JPEGs of the gallery in
   `art/README.md`; refresh it whenever a model changes.
+
+Rider renders include head-relative, orthographic `helmet-side` and `helmet-rear` close-ups
+(R226). Compare these with the Z1 KinetiCore views linked in `art/README.md`: the ribs meet
+at the fit dial at the back, with exhausts either side of the spine above a solid lower band.
+A chase view alone cannot establish that rear layout.
+
+For seasonal rider kit (R245), pass `SEASON=Winter` or `Autumn` to the rider runner. Output
+names gain `-winter`, including gallery JPEGs, leaving the short-kit gallery intact. Inspect
+both fits, the cap beneath the helmet and over the ears, gloves on the hoods, full leg and arm
+coverage, zipped gilet hems and the seated/standing views. Verify season reversal, first-person
+hiding and ghost/group identifying colours with the headless seasons/rider checks.
+Use `kit-back` and `kit-back-standing` to inspect the waist closely from behind on both fits:
+the hem must remain continuous through pedalling, without body intersections or zip fragments.
+
+Standing review uses `standing`, `standing-down`, `standing-back` and `standing-up` at
+quarter-turn crank positions, `standing-rise` halfway out of the saddle, and `standing-chase`.
+Review both fits: the hips must clear the saddle, hands hold the hoods and feet stay on the
+pedals through the stroke and transition.
 
 ## A view of a place on a route
 
@@ -250,7 +304,8 @@ isolate sample data, capture device/error/planned-workout fixtures and licensed 
 review contact sheets, then export to stable wiki image paths. `SCREENSHOT_DIR` chooses the app
 capture folder, and `OUT_DIR` also works for model and rider runners. The app and route wrappers
 set `ORQWA_RENDER_SOFTWARE=1` for FXAA without MSAA or glow under lavapipe. Standard route views
-wait for all chunks while hidden, pause the rider and include city streets, benches and ferns.
+wait while hidden for the chunks within reach of each view's place (far ones are freed, ADR
+0040), pause the rider and include city streets, benches and ferns.
 
 - A script error makes Godot wait forever for `world_ready`: always use `timeout`, and grep the
   output for `SCRIPT ERROR` / `SHADER ERROR` — a scene that fails to compile renders nothing.

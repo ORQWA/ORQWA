@@ -6,6 +6,7 @@
 //! the same engine runs headless in the CLI, in tests and behind the 3D world.
 
 pub mod analysis;
+pub mod calories;
 pub mod estimate;
 pub mod fitness;
 pub mod ftp_estimate;
@@ -306,8 +307,17 @@ impl Ride {
     }
 
     /// Updates bounded local group assistance. Telemetry, samples and ERG targets retain the
-    /// rider's real power; normal trainer control throttling also applies to these changes.
+    /// rider's real power. Cancellation and direction changes bypass trainer throttling so
+    /// the last assisted command cannot outlive the applied effect.
     pub fn set_group_effect(&mut self, effect: GroupEffect) {
+        let previous = self.group_effect.grade_offset().0;
+        let next = effect.grade_offset().0;
+        if (previous < 0.0 && next >= 0.0)
+            || (previous > 0.0 && next <= 0.0)
+            || (self.group_effect.drag_share() < 1.0 && effect.drag_share() >= 1.0)
+        {
+            self.last_control = None;
+        }
         self.group_effect = effect;
     }
 
@@ -389,6 +399,21 @@ impl Ride {
             self.gear = gear;
             self.last_control = None;
         }
+    }
+
+    /// Starts a fresh solo activity at an interior course position (R220).
+    /// No skipped distance, samples, elapsed time or initial speed are recorded.
+    /// Returns false without a route, with a workout, outside the route or after entry/ticking.
+    pub fn enter_course(&mut self, distance: Meters) -> bool {
+        if self.workout.is_some()
+            || !self
+                .route
+                .as_ref()
+                .is_some_and(|route| distance.0 > 0.0 && distance.0 < route.length().0)
+        {
+            return false;
+        }
+        self.enter_group(distance, None)
     }
 
     /// Enters an already running ride before the first local tick. No samples, personal time,
@@ -766,6 +791,46 @@ mod tests {
         group.set_group_effect(GroupEffect::default());
         let controls = pedal(&mut group, 200.0, 2);
         assert!(controls.iter().any(|c| matches!(c, TrainerControl::Simulation(p) if p.grade==GradePercent(0.0) && (p.cw.0-normal.cw.0).abs()<1e-9)));
+    }
+
+    #[test]
+    fn clearing_or_reversing_assistance_sends_the_trainer_update_without_threshold_or_delay() {
+        let config = RideConfig {
+            difficulty: Percent(100.0),
+            ..RideConfig::default()
+        };
+        for offset in [-0.099, -0.05, 0.05, 0.099] {
+            let mut ride = Ride::workout(Workout::ConstantPower(Watts(200.0)), config);
+            // A free step uses the same simulation path as a course, without an ERG target.
+            ride.change_workout(Workout::Structured {
+                plan: std::sync::Arc::new(orqwa_domain::workout::Plan {
+                    steps: vec![orqwa_domain::workout::Step {
+                        duration: Duration::from_secs(60),
+                        target: orqwa_domain::workout::Target::Free,
+                        cadence: None,
+                    }],
+                    ..Default::default()
+                }),
+                ftp: Watts(200.0),
+            });
+            ride.set_group_effect(GroupEffect::new(1.0, GradePercent(offset)));
+            let initial = ride.tick(Duration::from_millis(10)).unwrap();
+            assert!((grade_of(&initial) - offset).abs() < 1e-12);
+            ride.set_group_effect(GroupEffect::default());
+            let neutral = ride
+                .tick(Duration::from_millis(10))
+                .expect("cancellation sends immediately");
+            assert_eq!(grade_of(&neutral), 0.0);
+
+            ride.set_group_effect(GroupEffect::new(1.0, GradePercent(-offset)));
+            ride.resend_control();
+            ride.tick(Duration::from_millis(10)).unwrap();
+            ride.set_group_effect(GroupEffect::new(1.0, GradePercent(offset)));
+            let reversed = ride
+                .tick(Duration::from_millis(10))
+                .expect("direction changes send immediately");
+            assert!((grade_of(&reversed) - offset).abs() < 1e-12);
+        }
     }
 
     fn grade_of(control: &TrainerControl) -> f64 {

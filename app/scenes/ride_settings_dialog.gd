@@ -2,8 +2,8 @@ class_name RideSettingsDialog
 extends AcceptDialog
 ## Everything that can be changed during a ride, in one place (R48): the workout (R56), the
 ## ride options (camera, difficulty, descents, time of day, weather), the rider's HUD and
-## profile (R98), applied as they change; the devices, to reconnect them (R69); plus finishing
-## and saving, or aborting without saving after a confirmation (R49).
+## profile (R98), applied as they change; the devices, to reconnect them (R69); group voice's
+## volume beside the ride's sounds (R194).
 
 signal options_changed(options: Dictionary)
 signal workout_changed(workout: Dictionary)
@@ -11,61 +11,56 @@ signal hud_changed(layout: PackedStringArray)
 ## The rider changed their profile (R98): all of it, shaped like `OrqwaApp.profile()`.
 signal profile_changed(profile: Dictionary)
 signal finish_requested
-signal abort_requested
+signal discard_requested
 
 var _tabs: TabContainer = TabContainer.new()
 var _workout: WorkoutOptions = WorkoutOptions.new()
 var _options: RideOptions = RideOptions.new()
 var _hud: HudEditor = HudEditor.new()
+var _hud_page: VBoxContainer = VBoxContainer.new()
+var _hud_context: Label = Label.new()
 var _profile: RideProfile = RideProfile.new()
 var _devices: RideDevices = RideDevices.new()
+var _back: Button = Button.new()
+var _finish: Button = Button.new()
+var _abort: Button = Button.new()
+var _confirm_discard: RideDiscardDialog = RideDiscardDialog.new()
 var _orqwa: OrqwaApp
 ## The units the HUD editor shows its figures in, to follow the rider's.
 var _imperial: bool = false
-var _confirm_abort: ConfirmationDialog = ConfirmationDialog.new()
-var _shared_workout: Label = Label.new()
 
 
 func _ready() -> void:
 	theme = UiTheme.build()
 	title = tr("Ride settings")
-	ok_button_text = tr("Done")
-	min_size = Vector2i(860, 480)
+	get_ok_button().hide()
+	min_size = Vector2i(860, 270)
+	_build_actions()
+	_confirm_discard.discard_requested.connect(discard_requested.emit)
+	add_child(_confirm_discard)
 	_workout.name = tr("Workout")
 	_tabs.add_child(_workout)
 	_options.name = tr("Ride", "ride_tab")
 	_tabs.add_child(_options)
-	_hud.name = tr("HUD")
-	_tabs.add_child(_hud)
+	_hud_page.name = tr("HUD")
+	_hud_page.add_child(_hud_context)
+	_hud_page.add_child(_hud)
+	_tabs.add_child(_hud_page)
 	var profile_page: ScrollContainer = UiTheme.scrolling(_profile)
 	profile_page.name = tr("Profile")
 	_tabs.add_child(profile_page)
 	_devices.name = tr("Devices")
 	_tabs.add_child(_devices)
-	var content: VBoxContainer = VBoxContainer.new()
-	_shared_workout.text = tr(
-		"Use Group Rides for the shared workout. Your intensity stays personal."
-	)
-	_shared_workout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_shared_workout.hide()
-	content.add_child(_shared_workout)
-	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(_tabs)
-	add_child(content)
 	_translate_ride_tab()
 	_workout.changed.connect(_on_workout_changed)
 	_options.changed.connect(func() -> void: options_changed.emit(_options.options()))
+	_options.voice_volume_changed.connect(
+		func(volume: float) -> void:
+			if _orqwa != null:
+				_orqwa.group_voice_volume(volume / 100.0)
+	)
 	_hud.layout_changed.connect(func(layout: PackedStringArray) -> void: hud_changed.emit(layout))
 	_profile.changed.connect(_on_profile_changed)
-	add_button(tr("Abort without saving"), true, "abort")
-	add_button(tr("Finish & save"), false, "finish")
-	custom_action.connect(_on_action)
-	_confirm_abort.theme = theme
-	_confirm_abort.title = tr("Abort ride?")
-	_confirm_abort.dialog_text = tr("The ride ends and nothing is saved.")
-	_confirm_abort.ok_button_text = tr("Abort ride")
-	_confirm_abort.confirmed.connect(func() -> void: abort_requested.emit())
-	add_child(_confirm_abort)
 
 
 func _notification(what: int) -> void:
@@ -76,6 +71,40 @@ func _notification(what: int) -> void:
 func _translate_ride_tab() -> void:
 	if is_instance_valid(_options) and _options.get_parent() == _tabs:
 		_tabs.set_tab_title(_options.get_index(), tr("Ride", "ride_tab"))
+
+
+## Closes any nested confirmation when the ride ends through another control.
+func dismiss() -> void:
+	_confirm_discard.hide()
+	hide()
+
+
+func _build_actions() -> void:
+	var body: HBoxContainer = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 18)
+	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(_tabs)
+	body.add_child(UiTheme.vertical_divider())
+	var actions: VBoxContainer = VBoxContainer.new()
+	actions.custom_minimum_size.x = 218.0
+	actions.add_theme_constant_override("separation", 10)
+	_back.text = tr("Back to ride")
+	UiTheme.navigation_button(_back)
+	_back.pressed.connect(hide)
+	_finish.text = tr("Finish & save")
+	UiTheme.success_button(_finish)
+	_finish.pressed.connect(finish_requested.emit)
+	_abort.text = tr("Abort without saving")
+	UiTheme.danger_button(_abort)
+	_abort.pressed.connect(_confirm_discard.ask)
+	for button: Button in [_back, _finish, _abort]:
+		button.custom_minimum_size.y = 48.0
+	actions.add_child(_finish)
+	actions.add_child(_abort)
+	actions.add_spacer(false)
+	actions.add_child(_back)
+	body.add_child(actions)
+	add_child(body)
 
 
 ## Shows the devices of `orqwa` and reconnects them (R69), and shows its rider's profile.
@@ -107,22 +136,28 @@ func edit(
 	var workout: Dictionary = options.get("workout", {})
 	var on_course: bool = options.get("on_course", false)
 	var shared: bool = _orqwa != null and _orqwa.group_status().get("workout_shared", false)
-	_shared_workout.visible = shared
 	_tabs.set_tab_hidden(_workout.get_index(), workout.is_empty() or shared)
 	_tabs.set_tab_hidden(_options.get_index(), not workout.is_empty() and not on_course)
 	_tabs.current_tab = 0 if not workout.is_empty() else _options.get_index()
 	if shared:
-		_tabs.current_tab = _options.get_index() if on_course else _hud.get_index()
+		_tabs.current_tab = _options.get_index() if on_course else _hud_page.get_index()
 	if not workout.is_empty():
 		_workout.set_workout(workout)
 	_options.set_options(options)
 	_options.show_option_groups(world_options, not world_options, workout.is_empty())
+	var group: Dictionary = {} if _orqwa == null else _orqwa.group_status()
+	var gain: float = group.get("voice_volume", 0.6)
+	var voice: bool = group.get("voice", false)
+	_options.show_voice(voice, gain * 100.0)
 	_imperial = imperial
+	_hud_context.text = tr("Ride HUD") if workout.is_empty() else tr("Workout HUD")
 	_hud.edit(layout, imperial)
 	if _orqwa != null:
 		_profile.edit(_orqwa.profile())
 	_devices.refresh()
-	UiScale.popup(self, Vector2i(960, 600))
+	var workout_only: bool = not workout.is_empty() and not on_course and not shared
+	UiScale.popup(self, Vector2i(920, 320) if workout_only else Vector2i(960, 600))
+	_back.grab_focus()
 
 
 func _on_workout_changed() -> void:
@@ -138,11 +173,3 @@ func _on_profile_changed(profile: Dictionary) -> void:
 		_imperial = imperial
 		_hud.edit(_hud.layout(), imperial)
 	profile_changed.emit(profile)
-
-
-func _on_action(action: StringName) -> void:
-	hide()
-	if action == &"finish":
-		finish_requested.emit()
-	elif action == &"abort":
-		_confirm_abort.popup_centered()

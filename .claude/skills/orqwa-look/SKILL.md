@@ -61,7 +61,7 @@ Blender Python; its header shows how to run it).
 ## Budgets
 
 - **Triangles:** tree 1–4k with LODs (leaf cards for crowns), bush 300–1.5k, rock 200–1k,
-  house 1.5–5k, church 4–10k, rider about 37–39k, bike about 10k, props up to about 300 (a rail span 90). Godot generates LODs on
+  house 1.5–5k, church 4–10k, rider about 41–43k, bike about 18k, props up to about 300 (a rail span 90). Godot generates LODs on
   import; towns place thousands of buildings and forests thousands of trees, so measure.
 - **Textures:** 1024 px per tileable material, 2048 for the road and the ground near it (lower
   on Low); colour and roughness as lossy WebP (quality 90), normal maps lossless WebP, about
@@ -83,9 +83,10 @@ Blender Python; its header shows how to run it).
   so quality changes need no regeneration. Check Low as well as Ultra from the same camera.
 - **Tree LODs (R43/R108):** keep original nearby meshes and authored medium/far crowns from
   `art/vegetation/lods.py`. Preserve species, crown volumes, materials and every chosen tree.
-  Godot selects by projected size for camera and shadow geometry; Medium–Ultra use 160 m
-  batches, Low keeps 480 m batches. Review forest coverage from chase and drone cameras,
-  check switching while moving, and compare native FPS with Low included.
+  Godot selects by projected size for camera and shadow geometry; every preset uses 160 m
+  batches (small plants too), and Low takes the coarser levels sooner (tree LOD bias 0.5).
+  Review forest coverage from chase and drone cameras, check switching while moving, and
+  compare native FPS with Low included.
 - **Distant canopy (R146):** forest ground is the baked `canopy` texture where the generator
   thinned the woods, beyond 300 m from the route, wherever the camera is (a free camera may
   hover above them), and from 300 m from the camera on (150 m on Low: nearer the fewer trees
@@ -98,6 +99,16 @@ Blender Python; its header shows how to run it).
   at road height; use `plants.ferns`, the shared `frond` material and the short plant range.
 
 ## How to get it
+
+Close building detail (R256) belongs to Ultra within 160 m, fading over 20 m. Keep ordinary
+geometry on Low–High and preserve the regional proportions/colours. Use the shared neutral
+scans across presets; inspect raised façade frames, sills, glazing bars, home interiors, shop
+windows (lit, never curtained) and roof drainage at eye height, in Winter and across the
+140–180 m transition, where no building may turn see-through: only the appearance going away
+dithers, over the opaque one replacing it. Derive shell additions from
+saved data on nearby requests so existing courses and quality switches need no regeneration.
+Release far façade buffers; a short visibility range alone does not bound course memory.
+The production fixture and acceptance limits are in `docs/building-realism-study.md`.
 
 Road appearance (R119, ADR 0031) must agree between the ridden route and surrounding ways.
 Keep motorway carriageways separate as mapped; show shoulders and long lane dashes, narrower

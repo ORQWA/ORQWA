@@ -101,6 +101,7 @@ mod tests {
                 .unwrap(),
             ],
             nat: NatObservation::None,
+            setup: crate::code::Setup::default(),
         }
     }
 
@@ -116,6 +117,7 @@ mod tests {
             fingerprint: invite.fingerprint,
             route: invite.route,
             client: Fingerprint([5; 32]),
+            name: "Alex".into(),
             candidates: invite.candidates.clone(),
             nat: NatObservation::None,
         };
@@ -141,7 +143,7 @@ mod tests {
             "orqwa:AA+Z",
             "orqwa:AA/Z",
             "orqwa:AA==",
-            "torqa:AA",
+            "other:AA",
             "orqwa:AB",
             "orqwa:é",
         ] {

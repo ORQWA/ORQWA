@@ -101,9 +101,9 @@ on a smart trainer (primary: Wahoo KICKR Core 2) through a generated semi-realis
 | R28 | Export activities as **FIT** (MVP). |
 | R29 | Uploaders behind a common interface: Strava, intervals.icu, Garmin Connect, TrainingPeaks, Komoot. (Garmin/TrainingPeaks/Komoot require partner approval → best effort.) |
 | R30 | Local storage in a **configurable data directory** that may live in a synced folder (e.g. Nextcloud) → sync-safe design, see ADR 0002. |
-| R102 | Extends R30 and R99 (2026-10-20): the app is named **ORQWA**, before Torqa (ADR 0026). A rider updating from Torqa keeps everything: on its first start ORQWA moves Torqa's data and cache folders to its own, and keeps using a folder where it is if it cannot be moved. On Windows the ORQWA installer updates an installed Torqa in place, and Torqa's in-app update finds it. |
+| R102 | Extends R30 and R99 (2026-10-20): the app is named **ORQWA**, previously using another name (ADR 0026). A rider updating from the legacy app keeps everything: on its first start ORQWA moves the legacy app's data and cache folders to its own, and keeps using a folder where it is if it cannot be moved. On Windows the ORQWA installer updates an installed legacy app in place, and the legacy app's in-app update finds it. |
 | R103 | Extends R99 and R100 (2026-10-21): on **Android** ORQWA installs a newer version itself when the rider agrees, as on Windows: it downloads the release's APK and hands it to Android's installer, which updates ORQWA in place and keeps the rider's data. The rider allows ORQWA to install apps once (ADR 0024). |
-| R147 | Refines R102 and R103 (2026-10-26): releases after 0.5.3 carry each download **only under its versioned name** (`ORQWA-<version>-windows-x86_64.msi`), no longer under its plain name or Torqa's. ORQWA from 0.5.2 on still installs its updates itself; Torqa 0.5.0 and ORQWA 0.5.1 offer the release page instead, and the installer downloaded there still updates them in place with the rider's data kept (ADR 0023). |
+| R147 | Refines R102 and R103 (2026-10-26): releases after 0.5.3 carry each download **only under its versioned name** (`ORQWA-<version>-windows-x86_64.msi`), no longer under its plain name or the legacy app's. ORQWA from 0.5.2 on still installs its updates itself; Version 0.5.0 and ORQWA 0.5.1 offer the release page instead, and the installer downloaded there still updates them in place with the rider's data kept (ADR 0023). |
 | R148 | Extends R30 and R100 (2026-10-26): on **Android** the data folder can be **synced** like a computer's. ORQWA keeps it in its own folder in shared storage, `Android/media/org.orqwa.bike/ORQWA`, which a sync app the rider allows all files (such as Syncthing or FolderSync) reaches; the app's private folder, its home before, no other app can. On the first start after the update, ORQWA moves the data there and keeps using the private folder if that fails; a folder a sync app filled first is used as it is. Course videos stay out of the gallery, and the cache, with the kept worlds and this tablet's own settings, stays private (R78, R101). Uninstalling still deletes the folder (ADR 0024). |
 | R149 | Refines R148 (2026-10-26): from **Android 16**, Android lets ORQWA read only the course videos it wrote itself in its shared folder, not those a sync app put there. Where such a video cannot be opened, the course page offers **Allow videos**, which asks Android for **Photos and videos**; with **Allow all** the course opens. ORQWA asks for nothing until then (ADR 0024). |
 | R31 | Detailed ride history and analysis: power/HR/cadence charts, zones, PRs. *(Across rides: R61–R65. Chart lines to hide: R73.)* |
@@ -113,11 +113,11 @@ on a smart trainer (primary: Wahoo KICKR Core 2) through a generated semi-realis
 
 | ID | Requirement |
 |---|---|
-| R32 | **Course files** (`.tqc`): a prepared course is saved as one self-contained file that can be stored, copied, shared (mail, Nextcloud, USB, websites) and imported again, fully offline. See ADR 0007. |
+| R32 | **Course files** (`.oqc`): a prepared course is saved as one self-contained file that can be stored, copied, shared (mail, Nextcloud, USB, websites) and imported again, fully offline. See ADR 0007. |
 | R33 | A course contains the original GPX, the processed route (elevations, bridges/tunnels), the corridor's terrain heights and OpenStreetMap features, the **pre-built 3D world**, a preview image and a manifest (format and generator versions, name, stats, attribution). |
-| R34 | **Course library**: a `courses/` folder in the data directory (may be synced, R30). The app lists its courses to pick from, imports `.tqc` files into it and saves newly prepared routes as courses. |
+| R34 | **Course library**: a `courses/` folder in the data directory (may be synced, R30). The app lists its courses to pick from, imports `.oqc` files into it and saves newly prepared routes as courses. |
 | R35 | Courses built by an older generator still ride instantly from their stored world; they can be rebuilt from the stored inputs with a newer generator. Video courses (R17) use the same format and reference their video file instead of embedding it. |
-| R36 | **Course screenshots**: every course carries a small screenshot gallery stored in the `.tqc`. 3D courses render it automatically from the generated world when the course is built (e.g. start, highest point, scenic spots); video courses take frames from the video at fixed distances. The user can pick which image is the **cover**. *(dropped 2026-10-15: the path card, R37, is the course's picture.)* |
+| R36 | **Course screenshots**: every course carries a small screenshot gallery stored in the `.oqc`. 3D courses render it automatically from the generated world when the course is built (e.g. start, highest point, scenic spots); video courses take frames from the video at fixed distances. The user can pick which image is the **cover**. *(dropped 2026-10-15: the path card, R37, is the course's picture.)* |
 | R37 | **Path card**: every course also has a route image: the GPX path in the logo blue **`#2EB0FF`** with start/finish markers, drawn on the course's own map (#192): the land around the whole route in black and greys with its waters, main roads and the names of its towns (#203), kept in the course file as a picture when the course is prepared; or on black for a course without a place. The elevation profile is shown on the course detail page only (review of #28). |
 | R95 | Extends R34 (2026-10-19): a **new library starts with a sample course**, Twann – Chasseral (20.4 km and 1,190 m of climbing from Lake Biel up to the Chasseral), shipped with the app and prepared with its terrain and map, so that a rider who has just downloaded ORQWA can ride at once, offline. It is added on the first start, when the data directory has no library yet; an existing library stays as it is, so riders updating ORQWA get no sample, and a deleted sample does not come back. |
 | R101 | Extends R34 and R78, and supersedes R35's stored world (2026-10-20, #237): a setting of this computer, **Keep courses ready to ride**, keeps a library course's 3D world once it is built — when the course is prepared from a GPX file or first ridden — so that **Ride** on it later starts within a second or two instead of waiting for the world to be built (about half a minute for a 100 km course on a fast computer, longer on others). It is **off until turned on**, as a world takes about 10 MB per kilometre of route; the settings tell how much room the kept worlds take. They are kept in the **cache directory**, never in the course file (which stays as cheap to share) nor in the data directory (which may sync, R30). Kept worlds **stay across updates**: a world an older ORQWA kept is ridden as it is, and when an update changes how worlds look, the course's page offers to **Regenerate world**, building and keeping it anew; one an update can no longer read or draw is built again on the next ride. A course's world is found by what it is built from — its track and data files — so renaming it or finding its countries keeps it; a damaged kept world is built again without bothering the rider. Deleting a course deletes its world, also when another computer sharing the library deletes it; turning the setting off deletes them all, and turning it on keeps the world of the course loaded at once (ADR 0025). |
@@ -230,6 +230,15 @@ square gaps, clipped ends or paving across the carriageway. Curb stones have joi
 beveled lip; lowered entrances remain continuous. Placement is inferred from the existing
 road and land-use data, with mapped green spaces preserved.
 
+Rendering implementation note (2026-11-16, R43/R108, #542): Low no longer keeps chunk-sized
+tree batches. Every preset batches trees in 160 m cells so far trees take their simpler
+levels, and Low takes them sooner; on the Galaxy Tab S7 this costs about 1 ms of CPU and saves
+7–14 ms of GPU time per frame. Population, placement and kept worlds are unchanged.
+
+Rendering implementation note (2026-11-16, R43, #542): bushes, ferns and rocks are batched in
+the same 160 m cells as trees on every preset; on the Galaxy Tab S7 this saves about 2–3 ms of
+GPU time per frame in forest and nothing in open country, with the same plants and ranges.
+
 ## Workouts & overlay
 
 | ID | Requirement |
@@ -258,7 +267,7 @@ road and land-use data, with mapped green spaces preserved.
 | R63 | **Power profile** (the "power spider" of #217): a radar of the rider's best 5 s, 1, 5, 20 and 60 min of the chosen period (R62), each as a share of their best of all rides — the rim is the rider's own best, so no age, sex or reference tables are needed. |
 | R64 | **Fitness, fatigue and form** over the days of the chosen period, from the rides' TSS (the performance management chart: 42- and 7-day exponentially weighted averages, form the day before's fitness minus fatigue, with form's bands), computed in ORQWA offline; and **weekly bars** of the period: time, distance, climbing, TSS, number of rides, and the time in each power and heart-rate zone of the rider's zones today, as the summary counts it. |
 | R65 | **Progress** over the chosen period, week by week (month by month for periods over 13 weeks): the best 1, 5 and 20 min of each, the FTP the rides were saved with and the FTP tests. And an **FTP estimated** from the best efforts of the last 90 days (the critical power of Morton's three-parameter model, or 95 % of the best 20 min where the model does not fit), shown beside the rider's FTP with a button to take it — **never applied without asking**. |
-| R139 | Refines R31 and R102 (2026-10-25): the history lists the rider's rides **newest first by when they started**, whatever their files are called: rides kept from Torqa (`torqa-…`) and FIT files copied in by hand fall in by date among those ORQWA saves (`orqwa-…`). |
+| R139 | Refines R31 and R102 (2026-10-25): the history lists the rider's rides **newest first by when they started**, whatever their files are called: rides kept from the legacy app (with the legacy prefix) and FIT files copied in by hand fall in by date among those ORQWA saves (`orqwa-…`). |
 | R140 | Refines R64 and R65 (2026-10-25): a week on the weekly bars and on the progress chart is named by its **days, Monday to Sunday** — "19–25 Oct", or "28 Sep – 4 Oct" across two months — under the chart and when read off, as its Monday's date alone reads as that one day. Under the chart go as many weeks' dates as fit side by side, evenly spread. |
 | R66 | Extends R59 (2026-10-13): a Di2 channel's press, hold or double press can also **pause and resume** the ride, make the **trainer difficulty** 10 % harder or easier (within 0–100 %, as the ride settings show), and in a workout make its **intensity** 5 % harder or easier (50–150 % of every planned power, for constant-power and structured workouts) or **skip to the next step** of a structured workout (the last one ends it). The keyboard does the same: H / E harder and easier, I / L more and less intensity, N the next step. Heart-rate holds and FTP tests keep their powers and steps: a hold would undo the change, and a test's FTP comes from its protocol. |
 | R75 | Extends R59 (2026-10-15, #228): the **Zwift Click** — the original single unit with a + and a − button, sold with the Zwift Cog — shifts the virtual gears directly over Bluetooth, with no app in between. On today's firmware its protocol is plain (a `RideOn` handshake, then the buttons' states), with no encryption and no daily unlock, as checked on a unit (ADR 0003). Its + and − are buttons 1 and 2 of the shifter's assignments (#139, R66): a press and a hold can each be given an action; it has no double press, so a tap shifts the moment the button comes up. It is chosen, remembered and reconnected like a Di2. The two-pod Click v2, the Play and the Ride stay out (R59): they are unlocked daily in Zwift or send other messages, and none was checked. |
@@ -381,7 +390,7 @@ Import a GPX → generate the 3D world → ride it on the KICKR Core 2 in SIM mo
 
 | ID | Requirement |
 |---|---|
-| R217 | Experimental refinement of R177 and R189 (2026-11-02): a draft test build may use local **WebRTC AEC3** in native macOS/Linux speaker mode to evaluate simultaneous conversation. Process microphone audio against bounded references to audio consumed by the speaker device, including underrun silence; reset history across missing references, mute/deafen, device recovery and mode changes. Preserve microphone consent, existing Opus/group transport and finite work/memory budgets. Unsupported backends/platforms and processor failures retain the existing speaker gate; a process-local override permits comparing it in the same build. No network service, recording or transcription is added. Physical-device acceptance is pending, and the experimental PR does not update the usage wiki. |
+| R321 | Experimental refinement of R177 and R189 (2026-11-02): a draft test build may use local **WebRTC AEC3** in native macOS/Linux speaker mode to evaluate simultaneous conversation. Process microphone audio against bounded references to audio consumed by the speaker device, including underrun silence; reset history across missing references, mute/deafen, device recovery and mode changes. Preserve microphone consent, existing Opus/group transport and finite work/memory budgets. Unsupported backends/platforms and processor failures retain the existing speaker gate; a process-local override permits comparing it in the same build. No network service, recording or transcription is added. Physical-device acceptance is pending, and the experimental PR does not update the usage wiki. |
 
 ## Group ride view
 
@@ -396,7 +405,7 @@ Import a GPX → generate the 3D world → ride it on the KICKR Core 2 in SIM mo
 
 | ID | Requirement |
 |---|---|
-| R185 | Refines R165 (2026-11-01, #435): a rider who already has the selected course **rides their own copy and downloads nothing**, whatever they named it and whatever map picture or countries it shows, e.g. a `.tqc` the organizer sent beforehand or one received in an earlier ride. The selection carries a key of what the course rides on (its route, terrain and map data and the other manifest facts) without the name, map picture and countries, and each joiner looks through their course library for it. A downloaded course may likewise be the sender's own copy, renamed or with another picture, so an organizer after a handover shares theirs: its bytes are checked against what the transfer announces, and its key against the selection's. A course received earlier and changed since keeps its name and contents; the new download is saved beside it. Protocol and invitation version 10 require matching builds and fresh codes. |
+| R185 | Refines R165 (2026-11-01, #435): a rider who already has the selected course **rides their own copy and downloads nothing**, whatever they named it and whatever map picture or countries it shows, e.g. a `.oqc` the organizer sent beforehand or one received in an earlier ride. The selection carries a key of what the course rides on (its route, terrain and map data and the other manifest facts) without the name, map picture and countries, and each joiner looks through their course library for it. A downloaded course may likewise be the sender's own copy, renamed or with another picture, so an organizer after a handover shares theirs: its bytes are checked against what the transfer announces, and its key against the selection's. A course received earlier and changed since keeps its name and contents; the new download is saved beside it. Protocol and invitation version 10 require matching builds and fresh codes. |
 
 ## Reconnecting lost riders
 
@@ -434,6 +443,40 @@ Import a GPX → generate the 3D world → ride it on the KICKR Core 2 in SIM mo
 |---|---|
 | R192 | Extends R160, R174 and R176 (2026-11-02, #415): under **More connection options**, a rider may name their own **STUN servers** for finding their internet address, instead of the public ones: up to four, each as a name or IP address with an optional port (3478 unless given), separated by commas; `stun:` addresses as WebRTC configurations write them are taken too. Left empty, the field shows the public servers it then asks. A group ride's every address lookup, including a fallback organizer's, asks the servers named when it was created or joined, and the computer keeps them for later rides (R78) once a ride is confirmed with the lookup on. They can be changed only while the lookup is on, and **Same home Wi-Fi** still asks none. A server that cannot be asked is pointed out while typing; confirming then shows it, even in folded options, and connects nothing. The field tells riders that two or more servers let ORQWA tell whether friends can reach them (R176). The CLI's `--stun` reads a server the same way. |
 
+## Smooth, consistent group positions
+
+| ID | Requirement |
+|---|---|
+| R193 | Refines R164 and R179 (2026-11-02): group riders move continuously between position updates, including through ordinary delivery jitter, short bursts and isolated packet loss. Every screen presents its own rider and friends from the same host-accepted samples at the same buffered time on the shared ride clock, so network delay cannot make each rider appear ahead of the other. Road avatars, map/profile markers and distance gaps use that presentation together. Fixed motion histories, limited prediction and stale/departed membership removal remain bounded. Local trainer control, telemetry, HUD measurements and recordings stay live; a rider never drafts their own delayed position. Protocol and invitation version 14 require matching builds and fresh codes. |
+
+## Joining voice, guided
+
+| ID | Requirement |
+|---|---|
+| R194 | Refines R162, R177, R178, R180 and R190 (2026-11-02): group voice is joined through a **guided window** that asks anew every time and remembers nothing. First **how the rider listens**: **Headphones** (*Everyone talks freely*, recommended) turns **Prevent speaker echo** (R177) off, **Speakers** (*One at a time*) turns it on. Then their sound: the speakers or headphones with **Play test sound** (R178), the voice volume, and the **Microphone**, **Off** or **On**. **On** shows the microphone's choice and a live level with **Voice detected** while it checks the microphone on this computer only, for at most two minutes, ended by Off, closing the window or joining; **Join voice** then joins with the microphone sending, the rider's explicit consent in place of R162's microphone-off start. With **Off**, ORQWA joins listening only and asks for no microphone permission. In voice, the voice panel shows, without explanations, **Volume**, **Mute all**, **Audio devices…** (asking first how the rider listens, then the same check, its meter following the open microphone without pausing voice) and **Leave voice**; there is no separate switch for how the rider listens, which would be forgotten when changing headphones. Voice follows the system's default output when it moves to another device, e.g. headphones plugged in or earbuds connected, and whenever voice plays on another output than the one the rider last answered for, ORQWA asks again **How are you listening?**, naming the device: in the voice panel, and over the ride while the group's panel is closed. Devices chosen right after the question need no second one. In the participant list each rider has one voice button on the right instead of the speaker beside their name and the **Mute** button: a friend's speaker, green while heard speaking and struck through in red when muted here; the rider's own microphone, green while it sends speech and struck through in red while off. A click switches it, and its tooltip says what the click does; the rider's own is where they switch their microphone, as the voice panel has no switch of its own. Before the start, the organizer removes a friend with a red bin after it, with a tooltip. During a group ride the control bar has a **microphone button** beside **Group Rides** while in voice, struck through while off, and the ride's settings set the **Voice chat** volume beside the wind and bicycle sounds. A sound check that pauses voice brings it back with the microphone as it was (R188), no longer always off. |
+
+## Inviting friends, outside ORQWA
+
+| ID | Requirement |
+|---|---|
+| R195 | Refines R164, R169, R174 and R175 (2026-11-02): codes are exchanged outside ORQWA in plain steps. The organizer's **Invite friends** says to send the invitation by chat, email or text message and shows it, one for every friend, read-only with **Copy** and **Show QR code**: Copy says **Copied** for two seconds once the invitation is on the clipboard and never when copying failed; the QR code holds the plain text, for a phone's camera to pass on. Below the riders in **Your group**, an empty seat, badged with a person and a small plus like the ride's Group Rides icon, takes the reply a friend sent back: pasted into its field and added with **Add** or Enter, without a dialog. A code pasted with the message it came in, or wrapped over lines by a messenger, is found in it, on both sides. Whatever adds nobody says why in one line below the field, gone once the field is edited: the organizer's own invitation, no reply at all, a reply to another invitation, a reply added already, a ride full or started, or a reply whose friend did not connect within its minute, which is no longer reported as a failure. A friend added shows as **Connecting…** until they are in the group, and the next seat follows while the ride has room for eight riders. A joining friend pastes the invitation into the field under **Join friends**; pasting a reply or anything else says so, and **Back** from the connection choice keeps what was pasted. Their page, **Joining Alex's ride**, has two steps: send the reply, shown like the invitation with Copy and its QR code, then wait while the time left to be added counts down. Not added in time, it says so without a failure, and **New reply** makes another from the same invitation and connection choice, no new invitation needed. |
+
+## One lobby for everyone
+
+| ID | Requirement |
+|---|---|
+| R196 | Refines R164, R169, R180, R184 and R191 (2026-11-02): the group lobby keeps one layout for organizer and friends, what is ridden on the left and the group on the right, stacking only in a narrow window. Friends never see the organizer's pickers: **Alex is choosing the ride**, with a spinner, until the organizer looks at something (R191) or shares it, then the course and workout by name with **Chosen by Alex**, and until their copy is ready its name. The rules read as text (**Drafting on · Keep together on**) where the organizer has their switches, whose tooltips say that assisted rides set no speed records. The organizer shares with **Share with the group**; the explanations above the pickers and below the rules are gone. Before the start, every rider's row has a readiness pill in one column, green **Ready** or quiet **Not ready**, instead of the word below their name; the rider's own pill is their button: **I'm ready** in the accent colour while they can press it, waiting with a tooltip saying why while their ride is prepared or their trainer is missing, then the same green **Ready** as their friends', which takes readiness back when pressed again. One main button in **Your group**, always the same size, follows the rest: **Connect your trainer**, then for the organizer **Start group ride**, which starts once everyone is ready, or **Join ride now** for friends joining late; no button carries a tick. One line says only what the group waits for (**Waiting for Mia**, **Everyone is ready**, **You're ready. Alex starts the ride.**), how far the ride is prepared, a stopped download or a lost connection. **Leave group** sits at the top right, and the line below the heading speaks only of connecting, the countdown, a lost or ended connection and friends joining late. The shared workout's explanation becomes a tooltip and the organizer card's goes; offers to organize keep theirs. During a ride, the **Group Rides** icon opens a window at least as large as the ride's settings, with the riders, the empty seat, the invitation and the organizer on the left, voice and the shared workout on the right, and **Leave group** and **Done**. |
+
+| ID | Requirement |
+|---|---|
+| R197 | Refines R174, R176, R187 and R192 (2026-11-03): only the organizer chooses where everyone rides, **Separate homes**, **Same home Wi-Fi** or **Some together, some elsewhere**, and whether to find internet addresses automatically, when creating the ride. The invitation carries that choice, and every rider follows it: friends joining are asked nothing, so **Join** connects at once, using the STUN servers named on their own computer while the lookup is on, and a new organizer after a handover or takeover keeps it for later friends. The joining page names it (**Alex chose Same home Wi-Fi**), so home-network access never comes silently; an invitation for separate homes holding a home-network address is refused. A ride on one home network shows no reachability warning, to the organizer or to a rider offered organizer duties, since nobody joins from another home, and any rider there may stand in as fallback organizer, whatever addresses their computer has besides, e.g. a provider's IPv6. In a ride with friends elsewhere, a rider reachable only on the home network is no longer asked to stand in. The CLI's invitations say **Some together, some elsewhere** with `--lan`, otherwise **Separate homes**. Protocol and invitation version 14 require matching builds and fresh codes. |
+
+## Joiner activity previews
+
+| ID | Requirement |
+|---|---|
+| R216 | Refines R196 (2026-11-04, #508): a rider joining an already running group sees the **selected activity**, by its received name while the local files download, then its course map and workout chart as they become available. A shared activity never says the organizer is still choosing, including during download retry. A joiner's course image is **no larger than the organizer's preview**, including a course without a workout; in the side-by-side lobby it ends no lower than the bottom of the **Voice chat** card. Narrow layouts continue to stack normally. |
+
 ## Test hardware available
 
 KICKR Core 2, Polar H9 heart-rate strap, Garmin Venu 3 (broadcasting heart rate), Favero
@@ -445,3 +488,419 @@ Click, R75), and a Zwift Click v2 (R77, R96).
 | ID | Requirement |
 |---|---|
 | R164 | Extends R45 and R89 (2026-11-01): **Asian, Nordic and French rides** select regional houses and castle models from bundled outlines, independently of climate. Asian rides use East Asian timber-and-plaster houses and tiered keeps with varied pastel, earth, green and blue colours. Nordic rides use painted-timber houses with pale trim, steep gables and stone keeps with four corner towers, in varied red, ochre, cream, green and blue. French rides in metropolitan France and Corsica use plastered village houses, five- and six-storey Haussmann-inspired city apartments, and château-inspired stone keeps, with varied pale limestone walls, zinc roofs and slate or terracotta roofs. Asian, Nordic and French mountain houses do not become Swiss chalets or Bernese farmhouses; tropical lowland houses retain their existing set. Castles still require mapped castle points. Region selection works offline, and fallback/distant shells retain regional colours and broad silhouettes. Models are scripted, exported and reviewed through the existing asset pipeline. |
+
+## Calories in the HUD
+
+| ID | Requirement |
+|---|---|
+| R197 | Extends R23 and R98 (2026-11-03, #475): a rider may choose **Calories**, in **kcal**, in their HUD before or during a ride, including the overlay, independently of metric/imperial units. **Work** remains mechanical work in kJ. Each recorded second uses measured power first, including zero watts, then heart rate with explicitly supplied optional age, sex and weight, then a rough effort the rider may opt into. Age and sex are independent of the avatar; no effort is assumed by default. Without enough information show `--`; tooltips name the source and disclose unestimated intervals. Pauses add no calories and changing sensors never counts a second twice. Rider settings remember the optional inputs and apply changes to the estimate so far. All calculation is in Rust, with no extra dependency or internet access. See ADR 0038. |
+| R198 | Refines R197 (2026-11-03, #475): **Age** advances automatically at the start of each local calendar year using an approximate birth year inferred when it is entered; no birthday is requested. The field stays **Age**, with the New Year behaviour explained on hover. Reopening settings or the app shows the current age, a live or paused ride follows the new year, and saving other settings does not reset the annual increase. An explicit age edit takes effect in the year it is entered; 0 clears it and an unset age stays unset. Previously saved fixed ages are carried over. |
+
+## Settings dialog bounds
+
+| ID | Requirement |
+|---|---|
+| R199 | Refines R94 (2026-11-03): settings dialogs, including their title and action buttons, stay inside the application window on their first opening, after switching tabs or reflowing content, and while the application window is resized. A temporary content minimum must not enlarge a dialog beyond those bounds. Tall content scrolls, including either column of the HUD editor with all 13 figures selected; available figures stay reachable with the mouse wheel. |
+
+## Idle mouse pointer
+
+| ID | Requirement |
+|---|---|
+| R200 | Extends R25 (2026-11-03, #477): the main window's **mouse pointer hides after three seconds without mouse activity**, in a window and full screen. Moving the mouse or clicking shows it immediately, including over controls, without consuming the input. Keyboard and remote controls do not reveal it, nor do motion events without movement. A held mouse button keeps it visible. Leaving the window, switching focus to a dialog or another app, and closing the view restore the pointer. *Scope refined by R201.* |
+| R201 | Refines R200 (2026-11-03, #477): idle pointer hiding applies **only during a ride or workout showing a 3D world or video**. The start page, course pages, history, summaries, workouts without a course and the HUD-only overlay keep the pointer visible. Leaving the course view restores it immediately; entering a 3D or video ride starts a fresh three-second delay. |
+
+## All application subwindows stay inside the app
+
+| ID | Requirement |
+|---|---|
+| R202 | Extends R199 (2026-11-03, #485): all application subwindows inherit containment automatically, including current and future dialogs, confirmation messages, popup panels, menus and embedded file choosers, regardless of whether they open with a sizing helper, a standard popup method or visibility alone. Their decorated frame and dialog action row stay inside the application window after opening, reopening, dragging, content changes and app resizing, including nested dialogs and Retina scaling. Oversized bodies remain reachable by scrolling; a transient wrapped-text minimum cannot force a larger window. The microphone-permission guidance and organizer/fallback picker are explicit regressions, including a solo group ride. |
+| R203 | Refines R202 (2026-11-03, #485): fitting the content takes priority over scrolling for every application subwindow. An initial or preferred size is not a content limit: grow to show the body in full whenever the application window has room, including bodies already placed in a scroll container. Measure wrapped height after width has settled, and account for panel margins, reserved scrollbar space and fixed dialog actions. Scroll only when the content exceeds the available bounds; grow to fit again when a larger app window provides room. The shared policy applies to standard popup and visibility methods as well as the sizing helper. |
+
+## Group countdown layout
+
+| ID | Requirement |
+|---|---|
+| R204 | Refines R53 and R196 (2026-11-03): starting a group ride keeps the lobby's **course map, elevation profile and workout preview in the same positions and sizes throughout the countdown**, for the organizer and friends, with or without a shared workout. The organizer's activity choices and shared rules become disabled in place; the countdown replaces the readiness message without adding a row above the map. Window resizing still reflows the layout normally. |
+
+## Pointer visibility in dialogs
+
+| ID | Requirement |
+|---|---|
+| R205 | Refines R200–R201 (2026-11-03): opening any application **dialog or popup** immediately restores the pointer and keeps it visible for the entire time that any such window is open, including nested windows over an ongoing group ride. Embedded windows that leave the main window focused follow the same rule. Moving the pointer within a dialog never hides it. Closing the last dialog starts a fresh three-second idle delay when the course view is active. |
+
+## VAM in the HUD
+
+| ID | Requirement |
+|---|---|
+| R206 | Extends R23, R24 and R51 (2026-11-04, #498): riders may choose **VAM** (average ascent speed) in their saved HUD layout before or during a ride, including the overlay. It shows total positive elevation gain divided by recorded riding time so far, in **m/h** or **ft/h** according to the rider's units, rounded to a whole number. Flat and descending riding time count; descents do not subtract ascent and pauses do not count. Before recorded riding time, or without a course, show `--`; a flat course shows zero once riding time is recorded. The editor and tooltip explain the averaging period. Calculation stays in Rust and presentation converts units; existing layouts are preserved. |
+
+## Separate ride and workout HUDs
+
+| ID | Requirement |
+|---|---|
+| R207 | Extends R51 and R54 (2026-11-04, #483): each rider has **separate HUD layouts for rides and workouts**, editable under HUD in their profile settings. Rides without a workout use the ride layout; every workout, including constant power, heart-rate workouts, structured workouts and FTP tests, uses the workout layout, with or without a course. The same distinction applies to **group rides**, including shared workouts, and the overlay. In-session HUD settings show and immediately save only the layout in use. Existing riders start both layouts with their previous figures, and changing either preserves the other; both layouts stay with the rider across restarts and syncing. |
+
+## Group ride settings
+
+| ID | Requirement |
+|---|---|
+| R208 | Refines R48 and R167 (2026-11-04): during a group ride, **Ride settings** shows its tabs without the shared-workout helper text above them. Shared workout controls remain in **Group Rides**. |
+
+## Active group assistance
+
+| ID | Requirement |
+|---|---|
+| R209 | Extends R166 (2026-11-04, #425): the main **3D course riding view** automatically shows active local assistance near the bottom centre, independent of camera choice: **Drafting** with a strength bar and **Support** or **Braking** with a centred directional strength bar. Both may appear together, without numbers; each disappears when inactive, leaving no empty panel. Strengths follow the actual effect applied by Rust, including stale-source fading and organizer-transition blending, normalized against the existing 30% maximum aerodynamic reduction and ±2 percentage-point Keep together limit. Relative speed may cause braking while still behind. Indicators clear ride controls and organizer/voice prompts and do not intercept input. They are absent from video rides, overlay mode and workouts without a course. This display changes no assistance physics, measured telemetry, ERG targets or record eligibility; group-based Keep together behavior independent of organizer status is a separate follow-up (#504). |
+
+## Compact assistance below the HUD
+
+| ID | Requirement |
+|---|---|
+| R210 | Refines R209's presentation (2026-11-04, #425): active assistance appears in **one compact panel directly below the main metrics HUD, matching its width**, replacing the bottom-centre placement. The panel uses two columns, with smaller labels on the left and aligned strength bars on the right: **Drafting:** and **Support:** or **Braking:**, one active effect per row. Inactive rows collapse and the whole panel disappears without active effects. Its position follows changes to the HUD's height and layout. R209's effect semantics and view exclusions still apply. |
+
+## Keep together around the group
+
+| ID | Requirement |
+|---|---|
+| R211 | Refines R166 and R209 (2026-11-04, #504): **Keep together treats every rider equally**, including the organizer, around a shared reference from the group's current moving riders. Riders falling behind receive support and riders pulling away gentle braking; those close to the reference at its speed remain unaffected. A single sprint or stopped rider must not abruptly change everyone's assistance. Stopped, paused, finished and disconnected riders do not anchor the group; stale samples lose influence and cease contributing after two seconds. Moving riders may coast without leaving the reference. Reference calculation and transition limits are defined in ADR 0037. Local help still requires pedaling, clears immediately on pause/finish/leave, and stays within ±2 gradient percentage points; otherwise changes are limited to one percentage point per second and fade to zero within two seconds after losing all eligible peers. Indicators show the actual applied effects. Measured telemetry, ERG targets and assisted-ride record rules remain unchanged. |
+
+## Stable group ride window
+
+| ID | Requirement |
+|---|---|
+| R212 | Refines R53, R196 and R203 (2026-11-04): the in-ride **Group ride** window keeps its size and position while open and idle, including when connection warnings arrive, riders join, telemetry changes or voice controls update. Its content scrolls inside the opened frame rather than widening or growing the window. Resizing the application still keeps the decorated frame and action buttons inside the app, restoring the preferred size when room returns. Nested microphone and organizer dialogs retain content fitting. |
+
+## Power record notification cooldown
+
+| ID | Requirement |
+|---|---|
+| R213 | Refines R124 (2026-11-04, #482): after a **power record notification**, suppress further notifications for the same record duration for **five minutes of recorded riding time**. Pauses do not consume the cooldown, which starts afresh for each ride; different record durations remain independent. Continue tracking higher power during the cooldown and include it in the final records, without queuing suppressed notifications. Once the cooldown expires, only a further improvement beyond every best reached so far can produce another notification when the effort tops out. |
+
+## Continuous Keep together reference
+
+| ID | Requirement |
+|---|---|
+| R214 | Refines R211 (2026-11-04): at steady rider gaps and speeds, **Keep together's requested effect varies continuously as source samples age**, including when fading starts at 500 ms. A tiny freshness change must not abruptly move the group reference or switch support to braking. The reference retains a two-fresh-rider midpoint and bounded sprint influence; stale riders still fade and expire after two seconds. Existing applied transition limits, local safety cancellation, measured telemetry, ERG targets and assisted-record rules remain in force. |
+
+## Stable drafting and live assistance
+
+| ID | Requirement |
+|---|---|
+| R215 | Refines R166, R193, R209, R211 and R214 (2026-11-04): **Drafting supplies no shelter beside or overlapping another rider**, including a zero or rounded-zero gap. Shelter starts beyond a 1 m forward gap, rises smoothly to its 30% maximum at 3 m and tapers to zero at 15 m; only the strongest eligible source applies. Drafting and Keep together compare peer positions at the live local sample's time, with freshness measured on the current shared clock. Live prediction and the freshness grace cover the ordinary 800 ms delivery budget; fading then expires sources at two seconds, superseding R214's 500 ms grace detail. Applied effects filter packet corrections with a 0.5 s response; Keep together retains its one-percentage-point-per-second limit and reaches zero within two seconds without eligible peers. Drafting clears when no source remains ahead/in range. Pause, finish, coasting and disabled rules retain immediate local cancellation. Buffered rider playback, gap displays, telemetry, ERG targets and record eligibility retain their behavior. |
+
+## Group rider nameplates
+
+| ID | Requirement |
+|---|---|
+| R217 | Refines R53, R94 and R164 (2026-11-04): road avatars show **only the rider's name**, with effort and status in the existing riders panel. Names remain sharp at a steady interface text size as riders approach or recede, across camera fields of view and window sizes. Long names are ellipsized to a bounded width; nearer names take priority when labels overlap. Names fade out at their distance limit and do not appear behind the camera or along screen edges for off-screen riders. Scenery still occludes them. |
+
+## Rider nameplate styling
+
+| ID | Requirement |
+|---|---|
+| R218 | Refines R217 (2026-11-05): rider names use **compact UI nameplates** matching ORQWA's interface: rounded charcoal panels, semibold white text, a subtle rider-colour edge and a soft shadow. They show the name alone, without flags or status readouts. A steady screen-space gap keeps the badge close above the animated helmet when riding seated or standing; approaching riders do not push the name far above their head. Text size, padding and panel dimensions stay consistent across distance, field of view, window size and display scaling. The existing width limit, nearest-first overlap priority, fading and scenery occlusion remain. |
+| R219 | Refines R218 (2026-11-05): nameplates sit **slightly farther above the helmet**, with a very small, centred downward triangle pointing towards the rider. The pointer matches the charcoal panel and shares its scaling, fading and scenery occlusion. Screen-edge and overlap handling include the pointer. |
+
+## Course continuation
+
+| ID | Requirement |
+|---|---|
+| R220 | A rider can split a solo 3D or video course across days with **one opt-in continuation point per rider and stable route identity** (#497). Pressing **Finish & save** before the course finish asks **Remember where you stopped?** over the paused course, before the summary or main screen. **Save point** creates or replaces the point; **Not now** or closing leaves an existing point unchanged. Pausing, coasting, simulated rides, workouts, group rides and discarded activities create no point. Saving a genuine solo course finish clears it. The course gallery adds only a small **In progress** pill over its map. Course detail shows saved/remaining distance, a thin progress bar and the saved elevation-profile position, with adjacent, equally sized **Continue ride**, **From start** and **Reset progress** buttons. Continue starts stationary at the validated saved position, with fresh time, recorded distance, samples and training metrics; video and ghosts align to that position. Each day has its own FIT/history entry: no samples or distance for the skipped beginning, no whole-course speed record and no timing a climb whose start was skipped; fully ridden later climbs and measured power remain eligible. From start preserves the point; Reset progress removes only the point. Changed prepared route geometry invalidates the point; names, filenames, course/world formats and saved activities remain independent. |
+| R221 | Refines R67 and R220 (2026-11-06): the Courses **Filters** panel includes an **In progress** toggle that shows only courses with a saved continuation point for the active rider, in both 3D and video courses. It combines with search, type, terrain, length and country filters and preserves sorting and grouping. Its removable active chip and **Clear filters** turn it off without deleting saved points. Resetting progress, saving the finish or invalidating a point removes that course from the filtered results. |
+| R222 | Refines R220 (2026-11-06): the in-course continuation question uses plain language: **Continue another day?**, explains that the course is unfinished and offers equally sized **Yes** (blue) and **No** (red) buttons. Yes saves the position; No or closing preserves any earlier point. The course detail map marks the same saved position as the elevation profile, using the prepared map's coordinates and image fit when a map is present and the route's fit otherwise. The marker follows resizing and clears with reset, a changed course or rider. Usage instructions stay in Courses without a separate sidebar entry. |
+
+## Fully prepared course starts
+
+| ID | Requirement |
+|---|---|
+| R223 | Refines R40 and R101 (2026-11-06): after pressing **Ride** on a 3D course, or starting a workout on a course, the loading page stays visible with progress until the complete course scene is prepared, including terrain, scenery and background ground meshes with the chosen season and graphics settings. Only then does the ride start and its clock and recording begin. Opening a course page alone does not build its world. Returning to the gallery or opening another course abandons the pending start. Video rides and workouts without a course do not wait for a 3D scene. |
+
+## Prepare the rider's surroundings first
+
+| ID | Requirement |
+|---|---|
+| R224 | Refines R223 (2026-11-06), superseding its wait for the entire course scene and background ground meshes: after **Ride** or a course workout's **Start**, prepare the terrain and scenery around the rider's start first. Begin riding once the visible surroundings, including a movement and visibility margin for the selected graphics, are present. Upload farther chunks in the background with bounded work per frame and update their priority as the rider moves. Optional ground LODs do not hold up the start while full-resolution ground is available. Keep the existing generation/loading progress, cancellation, season and graphics behavior; course world data generation still finishes before scene uploads. |
+
+## Road-racing helmets
+
+| ID | Requirement |
+|---|---|
+| R225 | Refines R46 and R89 (2026-11-07): both riders wear realistic **road-racing bicycle helmets**, fitted to their heads, with longitudinal shell ribs, open recessed vents, dark foam interiors and chin straps. Use the Lazer Z1 KinetiCore as a shape reference, with a rounded rear rather than a pointed tail; keep the shell white and unbranded. The ventilation and shell thickness read from front, side and chase views, seated and standing. |
+| R226 | Refines R225 (2026-11-07): the helmet follows the Z1 KinetiCore's **vent layout** in front, side, top and rear views: ribs meeting at the fit dial at the back, a central spine inside a ring of vents, long side channels down to a low vent at the temple, recessed braces, exhausts either side of the spine and solid bands above the rim. Vent edges are rounded; the shell stays white and unbranded. Dedicated side and rear helmet close-ups show it. |
+
+## Road bike appearance
+
+| ID | Requirement |
+|---|---|
+| R227 | Refines R46 and R89 (2026-11-07): both fitted road bikes have smooth, joined frame silhouettes and physically distinct painted composite, satin carbon, rubber and metal surfaces. Wheels, brakes, drivetrain and cockpit retain plausible construction in close views, including crossed spokes, valve stems, vented rotors, cassette openings, a continuous chain and a bottle mounted in a cage. Seated/standing pedaling, rider contact points, group accent colours, ghosts and first-person bike visibility remain compatible. |
+| R228 | Refines R227 (2026-11-07): the female bike's front tyre clears the fork crown and down tube, including its smaller frame and low handlebar fit. Both bikes use compact 21 cm saddles with shortened support rails. Preserve the rider's existing contact points, hubs and animation fit; show wheel clearance and saddle proportions in dedicated review views. |
+| R229 | Refines R227–R228 (2026-11-07), superseding R228's fixed contact-point detail: each avatar uses coherent road-frame dimensions based on published reference geometry, with a conventional round headset, modest rising stem, compact drop bars, upright shifter hoods and a separate fork crown. Pose the torso and arms to the resulting hoods, and regenerate hips, hands and hubs in the fit metadata together. Keep tyre clearance and compact saddles, stable animation node/bone contracts, and review the complete bike and rider silhouette seated and standing. |
+| R230 | Refines R229 (2026-11-07): both saddles use a 20 mm forward rail adjustment. Move the rider's hip fit with the saddle and solve saddle height and torso/arm reach again so the seated rider remains supported, feet reach the pedals and hands hold the fixed hoods. Keep the reference frame and wheel geometry. |
+| R231 | Refines R46 and R91 (2026-11-07): standing on the pedals has a distinct silhouette for both riders: hips move forward clear of the saddle, rise within leg reach, and the torso pitches independently while elbows bend to keep hands on the hoods. Preserve pedal contact throughout the crank cycle, a small body bob, counterbalance against the bike's rock and smooth transitions through the existing motion springs. Review side views across the stroke, the transition and the chase view. |
+| R232 | Refines R231 (2026-11-07): place the standing rider farther back and more upright, with the hips 6 cm behind the previous standing pose and the torso about 10° more upright. Keep the seated saddle fit, fixed hood grips, pedal contact and smooth motion; both arm and leg reach must accommodate the upright stance throughout the crank cycle. |
+
+## Keep together direction and real-time motion
+
+| ID | Requirement |
+|---|---|
+| R233 | Refines R166, R209, R211 and R215 (2026-11-08), superseding R209's braking-while-behind behavior: **position relative to the middle of the moving group determines Keep together's direction**, including for the organizer. Behind the reference, apply support or zero; ahead, braking or zero; within the existing middle dead zone, zero. Relative speed may reduce the position effect to zero but must never reverse it or strengthen it. Constrain retained, filtered effects too: an old effect in the wrong direction clears immediately, while allowed effects retain their existing transition limits and missing-source fading. Physics and riding time follow real monotonic elapsed time, including when slow rendering caps Godot frame delta, so a rider's reported speed and progress do not diverge because of frame rate. Cancellation or direction reversal sends the trainer its updated simulation parameters without retaining a tiny residual effect through ordinary command thresholds. Both shared rules off remain unassisted across consecutive rides without an app or trainer restart. Measured telemetry, ERG targets, buffered group presentation and assisted-record eligibility retain their behavior. |
+
+## Group readiness without layout shifts
+
+| ID | Requirement |
+|---|---|
+| R234 | Refines R53, R196 and R204 (2026-11-08): the rider marks themselves ready using **Mark ready** (**Bereit melden** in German), in the existing button beside their name. Once their ride is prepared and their trainer connected, the existing subtitle says **Please mark ready** (**Bitte bereit melden**) and their row has a subtle blue highlight. Pressing the button changes the subtitle to **You're ready** (**Du bist bereit**) and the button to green **Ready**; pressing it again takes readiness back. Preparing, marking ready and the countdown keep rider rows, readiness buttons, the next-action area and activity previews in place: names and subtitles use fixed single lines, and loading messages, spinner, progress and action controls have reserved space. English and German layouts work at the supported small and normal window sizes. |
+
+## Group connection latency
+
+| ID | Requirement |
+|---|---|
+| R235 | Extends R169 (2026-11-08): **friends' ping in milliseconds** appears in the group roster before a ride and, during a ride, only in the **Group Rides** dialog. Each friend's figure measures their connection's round trip to the organizer; the organizer's row measures this rider's connection to them. The local rider has no self ping. Readings refresh automatically, explain that lower is better, and show an unavailable value before measurement, during reconnection and after stale measurements expire. Membership reuse and organizer changes discard old readings. Ping does not appear in the ride HUD, beside the map or on rider nameplates. |
+
+## Ride screen without scrolling
+
+| ID | Requirement |
+|---|---|
+| R236 | Refines R23, R53, R164 and R190 (2026-11-09): at **1280 × 720**, the ride's map, full-course elevation profile, active climb and all seven other **Riders** fit together without scrolling, in that order. The map and profile adapt to the available height. Workout targets follow the metrics on the left, whose selected figures can use extra columns without changing their saved order. The climb keeps its category/title and one uniformly sized line for positive ascent still to climb before its end, remaining distance and average gradient, ending in **to go**, or **verbleibend** in German, without a prefix, arrows, an average suffix or separate timing line. Rust calculates the remaining ascent, including intermediate dips and partial segments; Godot converts units for display. The **Riders** panel has aligned name, watts, W/kg and distance-gap columns, with identity colors and speaking indicators, explicit ahead/behind words and no column headers, rider count, legend, comma or slash separators. |
+
+## Reusable group lobby
+
+| ID | Requirement |
+|---|---|
+| R237 | Refines R164–R168 and R196 (2026-11-08): the organizer can **End course for everyone** during countdown or riding. Ending deliberately, completing the organizer's course or workout-only ride, or the organizer using **Finish & save** saves each rider's own recording and returns everyone to the **Group Rides** lobby without closing their connections or voice. Countdown cancellation saves no empty recording. Memberships, invitation, assistance choices and personal voice gates remain; selection, preparation, readiness, entry, motion and workout/start clocks reset. The organizer can select the same or a different activity, everyone readies again and a fresh countdown starts a new recording. Participants cannot end the group's activity; their own finish affects only themselves. Delayed previous-activity controls, readiness and motion cannot end, ready or move riders in the next activity. Reconnecting riders learn the current lobby/activity state. Connection loss and leaving continue local riding as before. |
+
+## Organizer controls before starting
+
+| ID | Requirement |
+|---|---|
+| R238 | Refines R187, R196 and R237 (2026-11-09): the organizer sees **Choose fallback organizer…** in the lobby before pressing Start. With nobody else present it remains visible and disabled, with an explanation. Choosing a connected friend immediately asks for their consent, even before readiness or selecting an activity. The lobby shows whether they agreed or the reply is pending. Consent opens no standby connections before riding, lasts while the friend remains in the group and is not requested again at ride start or in later activities. A decline is respected; without a previous decision, the existing in-ride consent and automatic alternative selection still apply. Reachability checks remain. Leaving, replacing the choice, timeout or slot reuse dismisses obsolete requests; queued choices cannot select a replacement membership. During countdown, **Cancel** occupies the same action slot as **Start group ride**. The lobby has no separate End course for everyone control; that wording remains in the in-ride group panel. Cancellation retains the connected group and saves no empty recording. |
+
+## Automatic fallback consent in the lobby
+
+| ID | Requirement |
+|---|---|
+| R239 | Refines R187 and R238 (2026-11-09): ORQWA automatically chooses the first eligible connected friend and requests fallback consent in the lobby, before selecting an activity or marking ready. The organizer can override the choice. A decline, timeout or departure moves to another eligible friend without repeatedly asking someone who declined or timed out; obsolete replies cannot approve a later request. Acceptance and the selected membership persist across activities, with no new prompt at ride start. Standby connections are prepared only while riding. If the original organizer unexpectedly leaves and the fallback takes over during a ride, the new organizer still automatically chooses and asks a replacement fallback during that ride. |
+
+## Course worlds within a tablet's memory
+
+| ID | Requirement |
+|---|---|
+| R240 | Refines R101, R223 and R224 (2026-11-10, #542), superseding R224's "course world data generation still finishes before scene uploads": long, densely mapped courses build and ride on tablets with about 6 GB of RAM ([ADR 0040](adr/0040-world-residency.md)). **Memory:** *Wada – Ōtarumi Pass* (57 km, Japan), where ORQWA was ended for low memory at about 2.5 GB, builds and is ridden end to end on a Galaxy Tab S7 without a low-memory kill, with ORQWA's peak, counting swap, below 1.5 GB. In the dev container, the core's peak while building Wada stays below 1 GB, and while riding it stays below 500 MB. Riding a lower graphics preset needs less memory. **Storage:** while a course is open, its world is kept in the cache directory even when courses are not kept ready to ride (10 to 25 MB per kilometre, about 1.1 GB for Wada), and deleted when the course is closed unless it is kept. On Android, a course whose world doesn't fit in the free storage isn't started, and the rider is told how much room it needs. **Start:** the first ride of a course starts once the surroundings of the rider's start are built. The rest is built while riding. On the Tab S7, frame time stays within 10 % of the same ride with the world already built. A solo rider who reaches parts not yet built is paused automatically with the loading page, and the ride goes on by itself when they are ready. In a group ride nobody is paused, and the scenery appears around the road. With **Keep courses ready to ride** on, a world left unfinished when the ride ends is finished in the background while ORQWA stays open and no other ride runs, and kept (R101). **Identity:** worlds come out byte for byte as before on the same platform. |
+
+## Gradient colours in the elevation profile
+
+| ID | Requirement |
+|---|---|
+| R241 | Refines R19 and R40 (2026-11-11): the area under the elevation profile is coloured by gradient, during a ride and wherever a course's profile is shown: **yellow on the flat, green going down and red going up, darker the steeper**, reaching the darkest green or red at 25% and beyond. During a ride the colours stay strong so they read at a glance in the small panel over the 3D world: the ridden part nearly solid and the part still ahead lighter but clearly coloured; the course view shows the whole profile solid. The outline, rider, friends, ghost and climb bands are unchanged. |
+| R242 | Refines R241 (2026-11-11): gradient colours are **opt-in**, per rider: **Elevation colors** in the rider's profile, a dropdown like **Ride map**: **Plain** (for new and existing riders) or **By gradient**. Plain, the profile looks as before, with the ridden part in the accent colour and the rest light. The choice applies to the ride, course detail and group activity previews, and to a ride in progress as soon as it is saved. |
+| R243 | Refines R195 (2026-11-15, #574): a joiner's reply waits **ten minutes** to be added instead of one, as passing it on by chat takes longer than connecting; the organizer's computer still waits one minute for a friend's connection, from when it adds their reply. The reply carries the friend's name, so a reply added whose connection never arrives says **Couldn't reach Alex's computer**, as a router or firewall probably blocked it, with **How to check** opening the usage guide, instead of calling the reply too late. A joiner whose reply runs out, or whose connection the organizer gave up on, reads **Alex didn't add you in time, or the connection was blocked**, with why the connection failed and a link to the usage guide's connection troubleshooting, still without a failure, and **New reply** as before. |
+| R244 | Refines R114 and R153 (2026-11-15, #619): **Settings → Sound** sets the **Wind sound** and **Bicycle sound** volumes every ride starts with, for the installation; half until changed. Course rides, workouts and group rides all start with them, so a rider who never wants these sounds sets them to zero once. The ride's own options still change them for that ride only, without changing the default. |
+
+## Seasonal rider clothing
+
+| ID | Requirement |
+|---|---|
+| R245 | In Autumn and Winter, both rider avatars wear a thermal cap beneath the helmet, full-finger gloves, full-length cycling tights and a long-sleeved top with a gilet. The selected local season dresses the rider, ghost and group riders, including friends joining later. Switching to Spring or Summer restores short kit during the ride, preserving rider colours, ghost transparency, first-person hiding and pedalling. Clothing follows the existing seated and standing animation and requires no course regeneration. |
+
+## Selected course across tabs
+
+| ID | Requirement |
+|---|---|
+| R246 | Refines R39 and R40 (2026-11-15, #569): after selecting a course, switching to another start-page tab and returning to **Courses** shows that course again, including while its route or world is loading. Its ride options and preparation are preserved. **Back** on the course page, Escape or the remote's Back, or clicking **Courses** while that tab is already active explicitly returns to the gallery; subsequent tab switches keep the gallery until another course is selected. |
+
+## Adaptive ride map
+
+| ID | Requirement |
+|---|---|
+| R247 | Refines R19 and R236 (2026-11-15, #617): the ride map grows to its larger **300 px** height even on small screens whenever there is enough room below it, including solo rides. Its height follows the space needed by the visible elevation profile, active climb, riders and ghost panels, adapting when panels change or the window resizes while keeping the sidebar visible without scrolling. |
+
+## Joining the group again
+
+| ID | Requirement |
+|---|---|
+| R248 | Extends R186 and R195 (2026-11-12, #536): when a friend's connection to the group **has ended**, because the five minutes of R186 passed or the connection closed otherwise, or connecting failed, their page offers **Join again** instead of only Leave group. A friend the organizer **removed**, or whose organizer **ended the group**, reads which instead and is not offered Join again. ORQWA makes a **fresh reply from the same invitation** for the organizer to add as before, also **during a ride**, in the ride's window. Once the organizer adds it, the friend gets **their old seat back** while it is free, and joining again never uses up the group's room for replies. Reconnecting by itself (R186) keeps trying until the organizer has released the seat, so Join again appears only then. The ride and its recording **go on meanwhile**. If the group still rides the same activity, the friend **rides on where they are**, nothing is downloaded or built again, and the group's workout step and assistance apply again. Otherwise their ride goes on alone, and the group's activity is prepared once they end it. **New reply**, after a reply ran out, works the same way. After a fallback organizer took over (R187), Join again goes to the new organizer. An invitation from another ORQWA version says whether this rider or the organizer must update. |
+
+## Dropped connections told during a ride
+
+| ID | Requirement |
+|---|---|
+| R249 | Extends R124, R186 and R248 (2026-11-15, #536): during a group ride, a dropped connection is told on the moments' card with their chime, in **red**: a friend who **lost the connection** (named, with their place kept for five minutes), one who then **left the group**, this rider **losing the group** (their ride goes on, reconnected automatically for up to five minutes), and this rider's **group ending**, with why: lost (Join again in Group Rides), removed or ended by the organizer. A friend **back in the group**, with how long they were away, or this rider **reconnected**, is told the same way in **green**. Friends who drop, come back or leave **together are told on one card** ("Ben and Carla"), and a drop shorter than two seconds not at all; when everyone else dropped at the organizer, the card says the organizer's own network has probably dropped. While a friend is away, everyone's group list shows how long, in red, and no readiness or ping for them; in the organizer's list that friend's row has a **field for their new reply** with Add instead (R250). Joining, leaving on purpose and the lobby's comings and goings stay untold. In the overlay, the line names the friend in its bar. They show whatever the moments' voice, and the chime follows the app's sounds. |
+
+## Changed networks and the fallback organizer
+
+| ID | Requirement |
+|---|---|
+| R250 | Extends R186 and R248 (2026-11-15, #536): when the network under a friend's ORQWA changes (another Wi-Fi, a cable, a new address), ORQWA notices **within seconds** rather than after the connection's 30 s timeout, starts reconnecting at once and says that reconnecting cannot work from the changed network: the page offers **Join again** at once, and no **Reconnect now**. Join again is offered **while reconnecting** too, not only once the group connection has ended. The organizer adds the new reply as any, also while ORQWA still counts that friend as connected: a reply from them with new addresses ends the old connection and holds the friend's place, so they get **their seat back**. Where the organizer's network lets the friend's new address in, they are back in their held seat before the organizer adds anything. The same reply added again, or one from where the friend already connects, still says it was added already. |
+| R251 | Refines R187 (2026-11-15): a fallback organizer whose own connection drops does **not** take over: after the organizer has been unreachable for half a minute, it takes over only when the friends it still reaches all lost the organizer too, or the organizer left for good. A fallback that reaches nobody lost its own network, and once back it rides on in the group under the same organizer. |
+| R252 | Refines R237 and R238 (2026-11-15, #556): once the organizer has shared a course or workout, **Cancel** stands beside **Start group ride** before the countdown too, while friends still download or build the ride or are not yet ready. It withdraws the shared activity for everyone: their downloads and world building stop, and everyone is back in the lobby, connected and with voice, to share the same or another activity. Friends cannot withdraw it. During the countdown Cancel replaces Start as before. |
+
+## Workout targets without a course
+
+| ID | Requirement |
+|---|---|
+| R253 | Refines R236 (2026-11-16): a workout ridden **on its own**, solo or as a group, shows its targets at the **top of the right column**, where a course's map and elevation profile would be; the metrics on the left keep their full height. A workout **on a course** keeps its targets below the metrics on the left, so the map, profile, climb and Riders still fit without scrolling. |
+
+## Safe Android course preparation
+
+| ID | Requirement |
+|---|---|
+| R254 | Refines R100 (2026-11-16): on Android, a 3D world that cannot be stored, before or during its build, stops building and reports a storage error instead of holding the unstored chunks in RAM. A ride already started pauses locally, releases trainer resistance and preserves its recording for **Finish & save**; it stays paused until ended. Reopening the course after restoring storage retries preparation. Starting another build or a ride that stops background building waits without blocking the interface until the stopped workers have released their preparation and chunk buffers. |
+| R255 | Extends R100 and R254 (2026-11-16): before preparing a course in 3D on Android, compare its estimated generation and resident scene memory with the phone or tablet's **current available system memory**, preserving headroom for Android. Account for map complexity, viewing distance and concurrent generation, rather than only the course's length or file size. Read memory again after cancelled workers release their buffers. Refuse preparation with the estimated need and available memory when short, and refuse it explicitly if memory cannot be read. Kept worlds still need a rendering-memory check. Recheck memory during generation and before further scene uploads; when short, stop preparing, pause only the local 3D ride, release trainer resistance, preserve its recording for **Finish & save**, and require the course to be reopened to retry. |
+
+R255 clarification (2026-11-16): show memory in decimal **GB**, separating the course's
+estimated additional need, usable memory after Android's reserve, and the reserve. Count
+only additional allocations after the free-memory snapshot, and use the selected graphics
+residency even when generation finishes the whole course before riding.
+
+## Close building detail
+
+| ID | Requirement |
+|---|---|
+| R256 | Extends R43, R89 and R101 (2026-11-07, #521): **Ultra** adds nearby building detail: glazing bars, main-roof gutters and downpipes on fitted models, plus raised frames, sills, glazing and trim on supported generated façade panels, with varied simulated home interiors: mostly plain rooms, some curtains, blinds or nets. Shop windows show a lit sales floor, never curtains. A building is never see-through while it changes between its ordinary and close appearances, or between model and shell. Draw this detail within 160 m with a short fade; allocate façade buffers only around the camera and release them as it moves, rather than retaining them for the whole course. View distance overrides do not enable it on other presets or extend its range. Low, Medium and High retain their original building geometry and do not upload the extra façade meshes. Shared scanned plaster and roof materials preserve regional colours. Preset changes refresh already uploaded scenery, including when reusing a kept course, without regeneration; world inputs, model names and instance data remain valid. Materials work offline and across seasons. |
+
+## Buildings on slopes
+
+| ID | Requirement |
+|---|---|
+| R257 | Refines R16 and R89 (2026-11-18, #554): **a building on a slope is set into it** as hillside buildings are dug in. Its ground floor lies at the mean ground under it, buried at most about a storey (2.4 m) on the uphill side, where the unchanged terrain hides the lower walls; fitted models, whose doors may face uphill, are set in at most 1 m. No storey shows windows on a wall whose ground lies over their sills. Downhill, where the ground falls below the floor, the wall shows as many lower storeys as fit with their windows clear of the ground, at most four, instead of a blank plinth; a semi-basement's floor may lie up to 1 m below the ground. Only the remainder is plinth, so windows start within a storey of the downhill ground. Fitted models, whose basement is a plain stone plinth, are used only where the ground falls less than 1.8 m below their floor; steeper plots get the generated building with its lower storeys. Kept worlds offer regeneration (R101). |
+
+## Buildings mapped in parts and mapped heights
+
+| ID | Requirement |
+|---|---|
+| R258 | Refines R16 and R89 (2026-11-18): **a building mapped in parts stands as its parts**. The map tiles carry the outline of such a building, marked as drawn in parts, beside its parts: the outline is not drawn as a building of its own, and each part stands on the outline's ground with its own height. A part mapped from a height above the ground (an overhang, a passage, the upper stage of a tower) starts there and is closed from below; trim and balconies start there too. Churches, castles and lighthouses mapped in parts stay whole, from their outline, as before. Outlines still keep plants and props off the ground. **Fitted models follow a mapped height**: where the map gives one, a model fits only if it reaches the mapped walls within 15 %, stretched up or down to them; otherwise the building is generated. Models without a mapped height keep theirs. Kept worlds offer regeneration (R101). |
+
+## Buildings on their mapped outlines
+
+| ID | Requirement |
+|---|---|
+| R259 | Refines R16, R89 and R258 (2026-11-18): **buildings stand on their mapped outline under a roof over it**. A building is drawn as the rectangle around its outline only where the outline fills at least 95 % of it; gable roofs, balconies and chimneys stay on those. Every other building's walls follow its outline, and a pitched roof over it rises from every wall at the same pitch to hips, valleys and ridges, eaves standing out all round, instead of a band with a flat top. Fitted models, drawn on that rectangle, stand only on outlines filling 90 % of it. Flat roofs keep following their outline. Kept worlds offer regeneration (R101). |
+
+## What buildings are
+
+| ID | Requirement |
+|---|---|
+| R260 | Extends R142, R144 and R258 (2026-11-18): **where a region's map detail is downloaded, buildings are what the map says they are** (`building=*`). Garages, sheds and barns are drawn without windows, carports and shelters as a roof on posts open below, churches as churches even without a church point, factories and warehouses as halls, shops and offices, public buildings and hotels as such, apartments as blocks where they are large, and houses and farmhouses stay homes, as their region and elevation build them. Buildings the map says nothing more of, and courses without map detail, are drawn as before. Regions downloaded before keep working and are prepared again from their downloads in the background; courses carry the detail they used, so a course opened elsewhere draws the same buildings. Kept worlds offer regeneration (R101). |
+
+## Roofs, colours and materials the map gives
+
+| ID | Requirement |
+|---|---|
+| R261 | Extends R260 (2026-11-18): **where a region's map detail is downloaded, a building's roof, levels, colours and materials are those the map gives**. A mapped roof shape is built: flat, gabled, hipped, pyramidal (with domes and onions as pyramids) or of one slope, with half-hipped and mansard roofs hipped and gambrel roofs gabled; a ridge mapped across the building runs across it, and a mapped roof height is its rise. Mapped levels set the storeys. A mapped wall or roof colour keeps its hue, its lightness and saturation kept to what buildings show, walls light; a colour no longer snaps to the nearest palette colour. Timber walls show boards, metal walls cladding, glass walls bands of glass, brick, stone and concrete walls their colour where none is mapped; slate roofs slate, metal and glass roofs sheet. Fitted models stand only where their roof is the one mapped. Regions downloaded before are prepared again. Kept worlds offer regeneration (R101). |
+
+## Buildings assembled from parts
+
+| ID | Requirement |
+|---|---|
+| R262 | Refines R89 and R259 (2026-11-18): **homes no model fits are assembled from parts on their mapped outline**. Houses, chalets and farmhouses of the general region whose walls have windows, standing on the ground and without a shop front, get a window on every storey of every wall where their walls draw one, with frame, mullion and transom, sill, and shutters and flower boxes as models have them, and a front door with a canopy in the middle of the ground floor of the longest wall whose ground there lies by the floor, never sunk in the ground; a storey the ground buries on a wall, on a slope, gets no windows there. Parts show up close, as models do, over the windows their walls draw further off; the walls stand at every distance. Gables and lower storeys keep the windows the walls draw. Kept worlds of an earlier format are built again. |
+
+## Buildings by the road
+
+| ID | Requirement |
+|---|---|
+| R263 | Refines R16 and R259 (2026-11-19, #100, #138): **no building is left out for the road, and the road stays clear**. The ridden road lies in the street its buildings line: where houses stand on one side closer to the map's line than the road's estimated width allows, the road moves away from them (as far as the map's line stays on it) and narrows by the rest; between houses on both sides it narrows, down to 3 m, easing in and out; riders, sidewalks and the ground beside it follow. Smoothing the route keeps to the map's line where buildings line it. A building whose drawn rectangle alone would reach the road stands on its own walls. What still stands on the road is cut along its edges: the pieces beside it stand, and the piece across its middle is raised at least 4 m above the road for riders to pass beneath, as through a gate. A street on the ground running through a building cuts it the same way into a passage; service roads, driveways and car park aisles lead into buildings and leave them whole, as does a street ending inside one, roads on another level pass beneath or above, and streets pass beneath roofs on posts. Buildings mapped raised off the ground (bridges between buildings) span the road whole, and buildings above tunnels stay. Kept worlds offer regeneration (R101). |
+
+## Roofs like the neighbours'
+
+| ID | Requirement |
+|---|---|
+| R264 | Refines R261 (2026-11-19): **where a region's map detail is downloaded, a building whose roof the map leaves out takes the roofs mapped around it**: flat, gabled or hipped as often as the mapped roofs of buildings its size within a few kilometres are, so a village of pitched roofs has no flat-roofed hotels, schools or barns, and a town centre of flat roofs keeps them. Where too few roofs are mapped nearby, each kind of building keeps its own roof. The same building gets the same roof every time. Kept worlds offer regeneration (R101). |
+| R265 | Refines R164 and R264 (2026-11-19): **chalets and Bernese farmhouses always have pitched roofs**. A building whose roof is flat, as mapped or as the roofs mapped around it make it, is built as a house of its region under that flat roof, never as a timber chalet or a farmhouse, in the mountains as in the countryside; pitched roofs like the neighbours' leave chalets and farmhouses as they are. Kept worlds offer regeneration (R101). |
+
+## Distant land
+
+| ID | Requirement |
+|---|---|
+| R266 | Refines R45 and #75 (2026-11-19, #560): **the land never has holes where the route runs on into the distance**. The coarse distant land also lies under the route's detailed corridor and stands in for each chunk wherever that chunk is not drawn: beyond the drawn distance, before it is loaded, while it is still being built, or when it cannot be read. On every preset, mountains along the route therefore stay whole out to the horizon, without sky showing through them or the sky's ground colour lying across a valley. Where drawn detailed ground meets the coarse land, which lies lower on ridges and higher in hollows, no crack opens between them, seen from above or below, from either side: the edges of each reach down below the other, facing it, but never into the ridden road's tunnels. Nearby chunks keep their detailed ground unchanged. Worlds kept from before offer to be built again (R101). |
+| R267 | Refines R266 (2026-11-19, #560): **lakes and the sky stay whole too**. A lake covers all the detailed ground it reaches, also where the map's tiles cut it into pieces whose corners lie beyond the corridor; no bare lake bed shows through it as a flat slab. The sky's clouds show no straight seam, however long the rider has ridden. Worlds kept from before offer to be built again (R101). |
+| R268 | Extends R99 (2026-11-20): on **Linux** ORQWA installs a newer version itself when the rider agrees, as on Windows: it downloads the release's tarball for this processor (x86_64 or arm64), puts the new release in place of the folder it was unpacked into, keeping that folder's name and place, and starts again once the old version has quit. A broken or incomplete download leaves ORQWA as it was. Where ORQWA's folder cannot be changed, the rider gets the release page instead, as on macOS. The rider's rides, courses and settings, kept outside that folder, stay as they are; files the rider put into the folder itself are replaced with it. The replaced release is removed at the next start (ADR 0023). |
+| R276 | Extends R16 and R48 (2026-11-24): **chase and drone look at the rider from any side**. Besides from behind, they look from eight sides 45° apart (behind, behind right, right, front right, front, front left, left, behind left), always at the rider, and stand near, at their usual distance or far. Shift + left and right take the camera round the rider to the next side, swinging round rather than cutting through rider or bike; Shift + up and down bring it nearer and take it further. Small buttons just above the ride bar do the same and switch to the next camera, for riders without a keyboard; they fold away with the bar, while the keys keep working. The side is a ride option beside the camera, set before or during a ride. In first person the same keys and buttons turn the rider's head instead, in the same eight steps round: an arrow key looks the way it points (Shift + left looks left), while a button swings the view as it does round the rider (round to the left looks right), and three up and down (down at the road just ahead, along it, up at the hills), and switching to first person looks down the road again; the camera stays at the rider's eyes. Plain up and down still shift gears (R9); with the free camera of simulated rides Shift + arrows still look around (#78). Video courses and workouts without a course have no camera to turn. |
+
+## Worlds authored outside ORQWA (#433)
+
+| ID | Requirement |
+|---|---|
+| R282 | Extends R32 and R34 (2026-11-20, #433, [ADR 0042](adr/0042-world-files.md)): a rider can add **ORQWA World files** (`.oqx`) to the library: complete worlds an author built outside ORQWA, with their own terrain, roads, buildings, models, textures and light, and one or more named routes ([world-files.md](world-files.md)). Importing checks the whole file and keeps it in `worlds/` in the data directory; each route is a ride of its own in the library, with the world's name, licence and credits on its page. A world is **ridden as it is**, offline: ORQWA builds, downloads and regenerates nothing for it, never changes or deletes the file (only the rider deletes it, which deletes all its routes after naming them), and updates and cleared caches leave it as it was. A file of a newer format is refused with a message that a newer ORQWA is needed. |
+| R283 | Extends R282 (2026-11-20): **a world's route is what riders ride**. Its distance, elevation and grade drive the physics, the trainer's slope, the HUD, climbs, the time estimate and the course statistics, without smoothing; the rider rides on the road at the route's elevation, to the side of the road the world's traffic keeps to. Rides, records and ghosts on a world route work as on courses and belong to its line, so a new version of the world with the same line keeps them. A world placed on Earth saves rides with positions; one that is not saves them without, as an indoor ride. |
+| R284 | Extends R282 and supersedes R89's seasons, weather and time of day for worlds (2026-11-20): **a world looks as its author made it**: its own materials, its own sun, sky, ambient light and fog. ORQWA's time of day, weather and seasons do not apply, nor do snow, wet roads, puddles, wind in plants or autumn leaves. The rider's graphics quality still sets view distance, detail, shadows and screen effects. |
+| R285 | Extends R282 (2026-11-20): **worlds are not shared from ORQWA**: there is no export of world files, and world routes cannot be chosen for group rides (R165), as worlds are to be sold. |
+| R286 | Extends R39, R67, R68 and R282 (2026-11-22): world-file routes have their own **World** type chip and group alongside **3D** and **Video**, with the same combined filters and removable active chips. A world author can name each route's countries, with translated names, in the file; cards show their codes and names, and country search, filters and groups use them offline. Missing country metadata stays unknown; worlds not on Earth have none. World covers and course maps have rounded corners at the image's bounds, including square and portrait covers. |
+| R287 | Extends R39 and R286 (2026-11-22): each world-file course card shows a **World** pill beside its name, matching the existing **Video** pill's styling and translated in the interface language. |
+| R288 | Refines R284 (2026-11-23): an authored world's dry surfaces may explicitly request **diffuse lighting without specular reflections** (`extras.ORQWA_diffuse`), preserving their light, shadows, normal maps and colours. The response remains the same with terrain detail layers and on asset detail levels. Ordinary PBR materials, including glass, water and metal, retain their authored response. Older viewers may ignore the optional metadata while still importing the world. |
+| R289 | Refines R282 and R284 (2026-11-24): authored horizon nodes may provide **section backgrounds** using `extras.ORQWA_section`, a zero-based section index. A background is visible when its section is unloaded and hidden while that section is shown, regardless of arrival order, so matching coarse ground fills the view without buried terrain cliffs or coplanar overlaps. Unlinked horizon scenery remains visible and invalid links are ignored. |
+| R290 | Refines R286 (2026-11-24): a single-country world card shows the country's localized name directly, retaining its code on hover. Author covers sized 1072 × 640 fill the same image bounds as imported GPX maps; other authored aspect ratios remain supported. |
+| R291 | Supersedes R290's country display (2026-11-24): world cards show country codes with localized names on hover, matching other course cards (R68, R286). The GPX-sized cover behavior remains as specified in R290. |
+| R292 | Refines R284 (2026-11-24): authors may provide optional **close scenery for Ultra**, through a section scene's `extras.ORQWA_ultra_details` reference to a manifest asset. Lighter presets never request or allocate the group; view-distance overrides cannot enable it. Each small object fades at its short authored range, and moving away, unloading its owner or downgrading releases its geometry and textures. Terrain, roads, landmarks and ordinary instances stay intact. Invalid references are ignored and older viewers retain the ordinary world. |
+| R293 | Refines R91 and R283 (2026-11-24): the rider and ghost in an authored world follow a continuous traffic lane through tight bends. A coarse width index must not project the smooth route position onto its straight sample chords, causing lateral drift or uneven progress through hairpins. The route line, route key, recorded distance, elevation and trainer slope remain unchanged; generated roads retain their fitted carriageway correction. |
+| R294 | Refines R223 and R282 (2026-11-25): a rider can finish and save a ride, then start another authored or GPX course without restarting the app. Preparing an authored world loads its requested entry even when the previous ride's camera is far away. Switching worlds or closing the app waits for pending authored scene workers and releases unattached scenes before their owner is destroyed. |
+| R295 | Extends R282 and supersedes ADR 0042's unchecked files (2026-11-24, #433, [ADR 0043](adr/0043-signed-licensed-worlds.md)): ORQWA opens **only world files the maintainers signed**. A file that is unsigned, signed by a key ORQWA does not trust, signed by a withdrawn key, or changed after signing is refused at import and on every ride, with a message saying so. Signatures use Ed25519 and ML-DSA-65 together and both must hold, so a world stays safe from forgery if either one is broken. |
+| R296 | Extends R295 (2026-11-24): **paid worlds are bought from the maintainers' shop as downloads** and imported like any world file. A bought world opens on **all of the buyer's own devices**, offline, for good: there is no activation, no device limit, and ORQWA contacts no server for it. Its licence, shown on its page, says it is for the buyer's own use and not to be shared. |
+| R297 | Extends R295 (2026-11-24): the maintainers can **replace the keys** that sign worlds without an ORQWA update, and worlds signed with a replaced key keep opening. A key or a world version can be **withdrawn**: ORQWA learns withdrawals with its releases and then refuses what was withdrawn. |
+| R298 | Extends R17 and R295 (2026-11-24): **premium video courses** come as signed world files, ridden like other video courses and sold like other worlds (R296). *(Later stage.)* |
+| R299 | Extends R282 (2026-11-24, [ADR 0042](adr/0042-world-files.md)): world files can use **extensions** for features later ORQWA versions add, as glTF does: an ORQWA that does not know an optional extension shows the world without it, and one that does not know a required extension asks for an update instead of opening the world. Adding an extension needs no new world format. |
+
+## Climb detection
+
+| ID | Requirement |
+|---|---|
+| R300 | Refines R27 (2026-11-27). On GPX courses, if a rise averages below 3%, ORQWA checks whether a shorter section qualifies after trimming gentle stretches from its ends. The shorter section must meet the same climb criteria as any other rise. |
+
+## Phone remote camera controls
+
+| ID | Requirement |
+|---|---|
+| R301 | Extends R86 and R276 (2026-11-27, #684): riders can assign **Camera round to the left**, **Camera round to the right**, **Camera nearer** and **Camera further away** to phone remote buttons. Each press works like the corresponding button on the ride's camera bar, including in first person and when the ride bar is folded. Camera controls act only while the ride shows a 3D world. Existing assignments are preserved. |
+
+## Organizer changes and friends still connecting
+
+| ID | Requirement |
+|---|---|
+| R302 | Refines R173 and R186 (2026-11-28, #699): while a friend whose reply the organizer added is still connecting, **Change organizer…** waits, as it does for a rider reconnecting. Their reply admits them only at the organizer who added it, so a change in the meantime would leave them connecting to an organizer that no longer exists until their reply ran out. Once they are in, or their reply ran out and the organizer read why, the organizer can be changed again. |
+
+## Group rides through a stalled computer
+
+| ID | Requirement |
+|---|---|
+| R303 | Refines R186 (2026-11-28, #698): a friend whose ORQWA **stops for a while**, for less than the connection's 30 s timeout (the process frozen, the computer briefly asleep or overloaded), **rides on over the same connection**, as after the same time without network: the organizer keeps them in the group and nobody is told. Everything the organizer sent meanwhile arrives at once when ORQWA runs again and is taken in, not mistaken for a flood. A fallback whose computer stalls, alone or with friends, stays with the organizer it can reach again and takes nobody over (#696, R187, R251). A longer stop is a lost connection, reconnected as R186 says. |
+
+## Riders' own segments
+
+| ID | Requirement |
+|---|---|
+| R304 | Extends R27 and R124 (2026-11-25): riders mark **their own segments** of a course, for sprints and favourite stretches: start and end typed in or clicked on the elevation profile, or taken from a GPX track of the stretch (one exported from a segment on a cycling site, say), which must follow the course forward. Segments are the rider's own, per course, renamed, moved or removed on its page, and need no account or connection. Each is timed as climbs are: the ride shows the next segment from 500 m before it and, on it, the time so far, the distance left and how far ahead or behind the rider's best they are; finishing one tells a moment, a personal record when faster than ever. The history lists each ride's segment times. Simulated and assisted rides are not timed, and a segment entered past its start (a continued ride, a jump) is not timed on that ride. As R44/R89 rule out racing furniture, segments show only on the HUD and the profile, never as banners or arches in the world. A segment is known by its ends: renaming it keeps its times, moving it starts afresh. |
+| R305 | Extends R304 and R124 (2026-11-26): shortly before one of the rider's segments starts, a **card with the chime tells them it is coming**, by name and with the distance to its start in the rider's units, so they can shift and wind up. It comes about **15 seconds ahead at their current speed**, so as early before a sprint on a fast flat road as on a slow climb, but not before the segment shows on the HUD (500 m) and no later than 50 m before its start. It shows the distance rather than a countdown in seconds, which would be wrong as soon as the speed changes; the distance counts down while the card shows, and the card goes once the rider reaches the start. Each segment is told once a ride; none that will not be timed (entered past its start). It is a heads-up, not an achievement: in the segments' colour, without the burst. |
+| R306 | Amends R304 (2026-11-26): a segment is also marked by **dragging across the elevation profile** from its start to its end, either way, with its ends following the pointer; two clicks still work. A ride's **quick summary lists its segment times**, a ★ on a new best, as a card told at the finish goes with the ride screen. Simulated and assisted rides are timed as well and keep their times, but set no records and count for no best; the summary says so of a simulated ride. |
+| R307 | Amends R306 (2026-11-27): the stretch being marked **stays on the profile** after the mouse is released, until the segment is saved or the form closed, and can be **adjusted by dragging**: an end moves that end, the middle shifts the whole stretch within the course, and typed ends move it too. Segments are drawn in a **light tint of the accent blue**, in the palette but apart from the climb categories and the ghost, with a dark outline on the maps where they lie over the blue route. |
+| R308 | Amends R304 (2026-11-27): a ride's **segment times are kept for good**: renaming the ride, an older ORQWA or a second computer sharing the data directory never loses them, and if they cannot be saved with the ride, the rider is told where. Segments changed on two computers before they sync all come through. When a course is **prepared differently** (other map or elevation data), its segments are listed but not timed or drawn on the profiles and maps until the rider **checks their ends**, moved or not, and saves; their times so far keep counting. Times compare only on the same stretch of the same prepared course, so a renamed segment keeps its bests and a moved one starts afresh. |
+| R309 | Amends R307 (2026-11-29): on the elevation profiles a segment **follows the profile** between its ends, shaded under the curve and traced along it on a dark casing, so it reads over the gradient colours too; nothing is drawn as a box. The stretch being marked is shaded stronger than the saved segments. Segments keep their **one colour everywhere**. On the course page's map, where the route is the same blue, the route is **dimmed** while the course has segments, so they are the brightest lines; start and finish keep their colours, and each segment has a **dot where it starts and a ring where it ends**, showing its direction. |
+| R310 | Extends R309 (2026-11-29): on a course's page, **pointing at a segment** in the list, on the elevation profile or on the map **shows it in all three**: its row is marked, it is shaded stronger on the profile and drawn over the others on the map, and the other segments dim. The profile and the map name the segment under the pointer. While a segment is being marked, the profile's drag keeps the pointer to itself. |
+
+## Windows setup
+
+| ID | Requirement |
+|---|---|
+| R311 | Extends R99 (2026-11-30). After a successful interactive Windows install or upgrade, **Launch ORQWA** is checked by default. **Finish** opens ORQWA as the signed-in user if the box is checked. The in-app updater restarts ORQWA after its passive install. |
+
+## World cards
+
+| ID | Requirement |
+|---|---|
+| R312 | Refines R282, R286 and R287 (2026-12-01). **Courses** shows one card per world file with its cover, name, route count, combined distance, ascent and estimated time, and the countries from its routes. Open the card to choose any route and view its individual figures. Back from a route returns to its world. Search finds worlds by name, route name or country. Length and terrain use the combined figures, and **In progress** finds worlds with at least one saved route. A world with several known countries can appear in each country's group. Delete the world from its overview after confirming which routes go with it. |
+
+## Pausing and leaving a ride
+
+| ID | Requirement |
+|---|---|
+| R313 | Refines R48, R49 and R98 (2026-12-01, #714). Pausing in full view shows a yellow **Paused** banner at the top and leaves the ride controls available. The play button, **P** or space resumes the ride. Full view restores the banner when returning from a paused HUD overlay. Riders can open **Ride settings** from the control bar or with **S** while riding or paused. Its controls sit on the left, with green **Finish & save** and red **Abort without saving** on the right above the blue **Back to ride** action. Red and green buttons have matching focus rings. Settings apply as they change. **Back to ride** preserves the ride’s pause state. Abort requires confirmation, and a world error that prevents resuming still lets the rider finish and save. Closing the desktop app with unsaved samples offers **Cancel** by default and a red **Quit without saving**. Cancel preserves the recording and its pause state. |
+
+## Authored ground cover
+
+| ID | Requirement |
+|---|---|
+| R314 | Refines R284 and R299 (2026-12-01). Authored worlds can opt individual cutout assets into a continuous per-copy distance fade. ORQWA loads them ahead of the fade and ramps in late arrivals. Graphics presets scale the fade with the distance cutoff. Earlier app versions draw the same assets at their authored cutoff. |
+
+## Loading that keeps moving
+
+| ID | Requirement |
+|---|---|
+| R315 | Refines R40 and R223 (2026-12-03). A long preparation never looks frozen. While a route is imported, and while a course page opens its route, builds its world or prepares its scene, ORQWA's mark pedals beside the progress: its crank turns round the chainring, also where no count moves, such as after the last elevation is corrected. Until a step has counted anything, its progress bar slides instead of standing empty. A world file's loading page counts the sections around the start as they load. |

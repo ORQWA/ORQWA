@@ -8,18 +8,22 @@ const ANDROID: StringName = &"OrqwaAndroid"
 
 ## Video courses are ridden along their video instead of the 3D world (R17).
 var _video: VideoView = VideoView.new()
+var _idle_pointer: IdlePointer = IdlePointer.new()
 var _overlay: OverlayWindow
 ## Over everything, the window opaque but the overlay's: other windows showed through the sky
 ## on Windows (#220, see opaque.gdshader).
 var _opaque: ColorRect = ColorRect.new()
 var _failures: FailureDetails = FailureDetails.new()
 var _update: UpdateDialog = UpdateDialog.new()
+var _fallback_consent: GroupFallbackConsentDialog = GroupFallbackConsentDialog.new()
 var _quick_summary: RideSummaryDialog = RideSummaryDialog.new()
 ## A newer ORQWA found during a ride, offered once back on the start page (R99).
 var _pending_update: Array = []
 ## On Android: the ride's HUD shows in a small window on top of other apps.
 var _picture_in_picture: bool = false
 var _clear_color: Color = Color()
+var _quitting: bool = false
+var _quit_dialog: AcceptDialog
 
 @onready var _orqwa: OrqwaApp = $Orqwa
 @onready var _world: RideWorld = $World
@@ -33,6 +37,7 @@ func _ready() -> void:
 	print("ORQWA %s" % OrqwaCore.version() + ("" if build.is_empty() else " (%s)" % build))
 	UiScale.apply(get_window())
 	UiScale.size_new(get_window())
+	add_child(_idle_pointer)
 	theme = UiTheme.build()
 	_failures.standalone = true
 	add_child(_failures)
@@ -49,13 +54,17 @@ func _ready() -> void:
 	move_child(_video, _world.get_index() + 1)
 	_world.bind(_orqwa)
 	_world.apply_quality(_orqwa.graphics_quality(), _orqwa.graphics_options())
-	_start.bind(_orqwa)
+	_start.bind(_orqwa, _world)
 	_ride.bind(_orqwa, _world)
 	_summary.bind(_orqwa)
 	add_child(_quick_summary)
 	_quick_summary.bind(_orqwa)
 	_quick_summary.closed.connect(_back_home)
 	_quick_summary.details_requested.connect(_show_summary)
+	_ride.visibility_changed.connect(_sync_idle_pointer)
+	_world.visibility_changed.connect(_sync_idle_pointer)
+	_video.visibility_changed.connect(_sync_idle_pointer)
+	_quick_summary.visibility_changed.connect(_sync_idle_pointer)
 	move_child(_failures, get_child_count() - 1)
 	_start.ride_started.connect(_on_ride_started)
 	_overlay = OverlayWindow.new(get_window())
@@ -72,6 +81,7 @@ func _ready() -> void:
 	_opaque.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_opaque)
 	_ride.closed.connect(_back_home)
+	_orqwa.group_returned.connect(_return_to_group, CONNECT_DEFERRED)
 	# Saving emits from the core: read its history only after that call has returned.
 	_ride.summary_requested.connect(_show_quick_summary, CONNECT_DEFERRED)
 	_ride.overlay_requested.connect(_set_overlay)
@@ -88,7 +98,12 @@ func _ready() -> void:
 		get_window().mode = Window.MODE_FULLSCREEN
 	add_child(_update)
 	_update.bind(_orqwa)
+	_update.quit_requested.connect(_quit_when_ready)
+	add_child(_fallback_consent)
+	_fallback_consent.bind(_orqwa)
 	_orqwa.update_available.connect(_on_update_available)
+	# Workers creating scenes may need the rendering loop before they can be joined.
+	get_tree().auto_accept_quit = false
 	# Released builds look for a newer one unless this computer turned it off (R99); builds
 	# from the editor and the checks never contact GitHub on their own.
 	if not OS.is_debug_build():
@@ -118,6 +133,17 @@ func _on_ride_started(options: Dictionary) -> void:
 		_set_overlay(true)
 
 
+func _sync_idle_pointer() -> void:
+	if not is_inside_tree():
+		return
+	_idle_pointer.enabled = (
+		_ride.visible
+		and not _ride.is_overlay()
+		and not _quick_summary.visible
+		and (_world.visible or _video.visible)
+	)
+
+
 ## Turns the window into the overlay (R55, R57) or back; the ride goes on either way.
 func _set_overlay(on: bool) -> void:
 	if Engine.has_singleton(ANDROID):
@@ -127,6 +153,7 @@ func _set_overlay(on: bool) -> void:
 		return
 	if on:
 		_ride.set_overlay(true)
+		_sync_idle_pointer()
 		_video.hide()
 		_opaque.hide()
 		# One frame for the overlay's content to take its size.
@@ -143,6 +170,7 @@ func _set_overlay(on: bool) -> void:
 		_ride.set_overlay(false)
 		_video.visible = _ride.visible and _orqwa.riding_along_video()
 		_opaque.show()
+		_sync_idle_pointer()
 
 
 ## On Android the overlay is picture-in-picture (ADR 0024): Android makes the window small and
@@ -152,6 +180,7 @@ func _set_picture_in_picture(on: bool) -> void:
 		return
 	_picture_in_picture = on
 	_ride.set_overlay(on)
+	_sync_idle_pointer()
 	# Only the HUD shows, so the world is not drawn behind it, as in the overlay window.
 	get_window().disable_3d = on
 	# Around the HUD, the window is the panels' colour: Godot's grey would frame them.
@@ -237,16 +266,73 @@ func _notification(what: int) -> void:
 		return
 	if what != NOTIFICATION_WM_CLOSE_REQUEST:
 		return
+	_request_window_close()
+
+
+func _request_window_close() -> void:
+	if _quitting or is_instance_valid(_quit_dialog):
+		return
+	if not _orqwa.has_unsaved_recording():
+		_quit_from_window()
+		return
+	var was_overlay: bool = _overlay.active
+	if was_overlay:
+		_set_overlay(false)
+	var dialog: AcceptDialog = AcceptDialog.new()
+	_quit_dialog = dialog
+	dialog.theme = theme
+	dialog.title = tr("Quit ORQWA?")
+	dialog.dialog_text = tr("This ride hasn't been saved.")
+	dialog.ok_button_text = tr("Cancel")
+	UiTheme.danger_button(dialog.add_button(tr("Quit without saving"), true, "quit"))
+	dialog.custom_action.connect(func(_action: StringName) -> void: _quit_without_saving())
+	# Ride settings may already be open as a modal window.
+	RemoteNavigation.topmost_window(get_window()).add_child(dialog)
+	dialog.visibility_changed.connect(
+		func() -> void:
+			if dialog.visible:
+				return
+			_quit_dialog = null
+			dialog.queue_free()
+			if was_overlay and not _quitting and _orqwa.has_unsaved_recording():
+				_set_overlay(true)
+	)
+	UiScale.popup(dialog, Vector2i(435, 125))
+	dialog.get_ok_button().grab_focus()
+
+
+func _quit_without_saving() -> void:
+	_orqwa.set_paused(true)
+	_orqwa.abort_ride()
+	_quit_from_window()
+
+
+func _quit_from_window() -> void:
 	if _overlay.active:
 		# Quit from the overlay: it opens there next time.
 		_orqwa.set_overlay_window(_overlay.geometry(), _overlay.scale)
 	else:
 		# Full screen may also have been turned on or off by the system (macOS's green button).
 		_orqwa.set_fullscreen(FullScreen.is_on(get_window()))
+	_quit_when_ready()
+
+
+func _quit_when_ready() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	_start.call("_cancel_preparation")
+	_world.set_process(false)
+	# Let cancelled preparation coroutines unwind before the tree and GDScript shut down.
+	await get_tree().process_frame
+	await _world._authored.finish_pending()
+	get_tree().quit()
 
 
 ## The quick summary stays over the finished ride, like the ride settings (R113).
 func _show_quick_summary(path: String) -> void:
+	if is_instance_valid(_quit_dialog):
+		_quit_dialog.hide()
 	_set_overlay(false)
 	_quick_summary.open(path)
 
@@ -271,6 +357,15 @@ func _back_home() -> void:
 	if not _pending_update.is_empty():
 		_offer_update.callv(_pending_update)
 		_pending_update = []
+
+
+func _return_to_group() -> void:
+	if is_instance_valid(_quit_dialog):
+		_quit_dialog.hide()
+	_set_overlay(false)
+	_ride.stop_presentation()
+	_back_home()
+	_start.show_group_lobby()
 
 
 ## A newer ORQWA: offered on the start page, or after the ride (R99).

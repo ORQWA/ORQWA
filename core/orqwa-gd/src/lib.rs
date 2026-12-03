@@ -6,8 +6,9 @@
 // `#[gdextension]` macro drops item-level attributes, so the allow must be crate-wide.
 #![allow(unsafe_code)]
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use godot::classes::image::Format as ImageFormat;
 use godot::classes::{Engine, INode, Image, Node, TranslationServer};
@@ -17,11 +18,16 @@ use orqwa_app::failure::{Failure, Kind};
 use orqwa_app::hud::{MetricKind, Zones};
 use orqwa_app::media::MediaCommand;
 use orqwa_app::moments::Moment;
-use orqwa_app::{App, AppEvent, DetailStep, GhostChoice, TrainerChoice, paths};
+use orqwa_app::{
+    App, AppEvent, DetailStep, GhostChoice, RideVolumes, TrainerChoice, WinterMask, paths,
+};
 use orqwa_app::{library, view};
 use orqwa_devices::ble::{ControllerModel, DeviceKind};
 use orqwa_devices::fake::{FakeHeart, FakeRider};
-use orqwa_domain::profile::{Avatar, Drivetrain, MapStyle, Profile, UnitSystem, Voice};
+use orqwa_domain::profile::{
+    Avatar, CalorieEffort, CalorieProfile, CalorieSex, Drivetrain, MapStyle, Profile, UnitSystem,
+    Voice,
+};
 use orqwa_domain::shifting::{BUTTONS, ButtonAction, Control, Press, Shift};
 use orqwa_domain::telemetry::CadenceSource;
 use orqwa_domain::units::{
@@ -32,10 +38,20 @@ use orqwa_physics::{DescentMode, lean_angle};
 use orqwa_routes::{ElevationSource, LocalProjection};
 use orqwa_session::estimate;
 use orqwa_session::workout::{EffortTest, HeartRateHold, RampTest, Workout};
-use orqwa_world::MapFeature;
+use orqwa_world::{DetailCell, MapFeature};
+
+// A release build trusting the development root would open worlds anyone can sign (ADR 0043).
+const _: () = assert!(
+    !orqwa_licence::DEV_KEYS || cfg!(debug_assertions),
+    "dev-keys is for development builds only: release builds must not trust it"
+);
 
 #[cfg(target_os = "android")]
 mod android_audio;
+#[cfg(target_os = "android")]
+mod android_memory;
+mod authored;
+mod background;
 mod graphics;
 mod group;
 mod log;
@@ -57,6 +73,59 @@ impl OrqwaCore {
     #[func]
     fn microphone_permission(request: bool) -> GString {
         microphone_permission::access(request).into()
+    }
+
+    /// The mipmap chain of a world file's cut-out texture (RGBA8, `width` × `height`), each
+    /// level keeping the image's cover at `cutoff` (ADR 0042), as `Image.create_from_data`
+    /// takes it; empty if `rgba` is not that image.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn cutout_mipmaps(
+        rgba: PackedByteArray,
+        width: i64,
+        height: i64,
+        cutoff: f64,
+    ) -> PackedByteArray {
+        let (Ok(width), Ok(height)) = (usize::try_from(width), usize::try_from(height)) else {
+            return PackedByteArray::new();
+        };
+        let bytes = rgba.as_slice();
+        if width == 0 || height == 0 || bytes.len() != width * height * 4 {
+            return PackedByteArray::new();
+        }
+        #[allow(clippy::cast_possible_truncation)] // a share in 0–1
+        let cutoff = cutoff as f32;
+        PackedByteArray::from(
+            orqwa_app::authored::cutout::mipmaps(bytes, width, height, cutoff).as_slice(),
+        )
+    }
+
+    /// The copies an `instances` group places (`per_copy` floats each) sorted into an asset's
+    /// levels of detail by each one's horizontal distance from (`x`, `z`) in the section's frame,
+    /// one buffer per level of `until` (metres, the last may be `INF`) (ADR 0042); empty if
+    /// `buffer` is not whole copies.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn copies_by_distance(
+        buffer: PackedFloat32Array,
+        per_copy: i64,
+        x: f64,
+        z: f64,
+        until: PackedFloat32Array,
+    ) -> Array<PackedFloat32Array> {
+        let floats = buffer.as_slice();
+        let Ok(per_copy) = usize::try_from(per_copy) else {
+            return Array::new();
+        };
+        if per_copy < 12 || !floats.len().is_multiple_of(per_copy) {
+            return Array::new();
+        }
+        #[allow(clippy::cast_possible_truncation)] // metres within a world
+        let here = [x as f32, z as f32];
+        orqwa_app::authored::copies::by_distance(floats, per_copy, here, until.as_slice())
+            .iter()
+            .map(|level| PackedFloat32Array::from(level.as_slice()))
+            .collect()
     }
 
     /// Version of the ORQWA core.
@@ -82,7 +151,17 @@ impl OrqwaCore {
     /// The branch and commit together, as the log and bug reports name the build (R130).
     #[func]
     fn build() -> GString {
-        GString::from(&build_name(BRANCH, COMMIT))
+        let name = build_name(BRANCH, COMMIT);
+        // A build anyone can sign worlds for says so where the rider sees the version (ADR 0043).
+        if orqwa_licence::DEV_KEYS {
+            let joined = if name.is_empty() {
+                String::new()
+            } else {
+                format!("{name}, ")
+            };
+            return GString::from(&format!("{joined}development keys"));
+        }
+        GString::from(&name)
     }
 
     /// Where ORQWA's source code is.
@@ -113,6 +192,10 @@ const COMMIT: &str = env!("ORQWA_COMMIT");
 /// The branch the build script found (see `build.rs`).
 const BRANCH: &str = env!("ORQWA_BRANCH");
 
+/// As finely as the maps draw the whole route (`track(2000)` in the app), so a segment's
+/// stretch lies on its road.
+const MAP_POINTS: usize = 2000;
+
 /// `main@90b74ef`; the commit alone without a branch, and nothing without a commit, as a
 /// branch alone does not tell which build it is.
 fn build_name(branch: &str, commit: &str) -> String {
@@ -126,8 +209,8 @@ fn build_name(branch: &str, commit: &str) -> String {
 /// The course a new library starts with (R95), with its terrain and map so that it rides
 /// offline. Here rather than in the core, which the command-line tool shares: only the app
 /// ships it. See `courses/README.md`.
-const SAMPLE_COURSE: &[u8] = include_bytes!("../courses/twann-chasseral.tqc");
-const SAMPLE_COURSE_FILE: &str = "twann-chasseral.tqc";
+const SAMPLE_COURSE: &[u8] = include_bytes!("../courses/twann-chasseral.oqc");
+const SAMPLE_COURSE_FILE: &str = "twann-chasseral.oqc";
 
 /// What the running engine reports of its licence and of the components it is built from.
 fn engine_credits() -> orqwa_app::about::EngineCredits {
@@ -177,6 +260,9 @@ pub struct OrqwaApp {
     app: Option<App>,
     last_failure: VarDictionary,
     startup_failure: Option<Failure>,
+    updated_at: Instant,
+    /// The loaded world's distant land split by its chunks (#560), made with `horizon_meshes`.
+    horizon_parts: orqwa_world::HorizonParts,
 }
 
 #[godot_api]
@@ -189,29 +275,44 @@ impl INode for OrqwaApp {
         } else {
             // Set once per process; a second node keeps the first one's.
             let _ = tracing::subscriber::set_global_default(log::StderrLog);
-            App::new(data_dir(), paths::cache_dir())
-                .inspect(|app| {
-                    if let Err(error) = app.add_sample_course(SAMPLE_COURSE_FILE, SAMPLE_COURSE) {
-                        tracing::warn!(%error, "cannot add the sample course");
-                    }
-                })
-                .inspect_err(|error| {
-                    godot_error!("ORQWA: {error}");
-                    startup_failure = Some(Failure::new(Kind::Runtime, error));
-                })
-                .ok()
+            // Started again after an update, the replaced release can go (R268).
+            App::clean_up_update();
+            let app = App::new(data_dir(), paths::cache_dir()).map(|mut app| {
+                app.set_lower_priority(background::lower_this_thread);
+                app
+            });
+            #[cfg(target_os = "android")]
+            let app = app.map(|mut app| {
+                app.require_world_store();
+                app.check_free_memory(std::sync::Arc::new(android_memory::free));
+                app.check_free_storage(std::sync::Arc::new(android_storage::free));
+                app
+            });
+            app.inspect(|app| {
+                if let Err(error) = app.add_sample_course(SAMPLE_COURSE_FILE, SAMPLE_COURSE) {
+                    tracing::warn!(%error, "cannot add the sample course");
+                }
+            })
+            .inspect_err(|error| {
+                godot_error!("ORQWA: {error}");
+                startup_failure = Some(Failure::new(Kind::Runtime, error));
+            })
+            .ok()
         };
         Self {
             base,
             app,
             last_failure: VarDictionary::new(),
             startup_failure,
+            updated_at: Instant::now(),
+            horizon_parts: orqwa_world::HorizonParts::default(),
         }
     }
 
     fn ready(&mut self) {
         // Courses from before ORQWA knew countries, or prepared offline, learn them (#230).
         if let Some(app) = self.app.as_mut() {
+            app.set_calendar_year(current_calendar_year());
             app.fill_in_countries(false);
             // Courses deleted on another computer, or an update, may leave kept worlds no
             // course needs (R101).
@@ -221,14 +322,20 @@ impl INode for OrqwaApp {
         }
     }
 
-    fn process(&mut self, delta: f64) {
+    fn process(&mut self, _delta: f64) {
+        // Godot caps frame delta during slow rendering; the ride and network sample clock
+        // must both advance in real time, including while a rider's window stutters.
+        let now = Instant::now();
+        let elapsed = now.saturating_duration_since(self.updated_at);
+        self.updated_at = now;
         if let Some(failure) = self.startup_failure.take() {
             self.report_failure(&failure);
         }
         let Some(app) = self.app.as_mut() else {
             return;
         };
-        let events = app.update(Duration::from_secs_f64(delta.max(0.0)));
+        app.set_calendar_year(current_calendar_year());
+        let events = app.update(elapsed);
         // A course imported from a file, or prepared offline, may not know its countries yet.
         if events.iter().any(|e| matches!(e, AppEvent::CourseAdded(_))) {
             app.fill_in_countries(false);
@@ -261,9 +368,15 @@ impl OrqwaApp {
     #[signal]
     fn route_loaded(route: VarDictionary);
 
-    /// The 3D world for the loaded route is ready: `{chunks, fallback_samples}`.
+    /// The 3D world for the loaded route can be ridden: `{chunks, fallback_samples}`. The
+    /// chunks around where the ride enters it are finished; the rest follow (`world_grew`).
     #[signal]
     fn world_ready(world: VarDictionary);
+
+    /// More of the 3D world being ridden was built: `{structures, complete}`, whether bridges
+    /// were (`structures_mesh` changed) and whether every chunk is finished now.
+    #[signal]
+    fn world_grew(info: VarDictionary);
 
     /// A device connected (also after reconnecting).
     #[signal]
@@ -285,6 +398,14 @@ impl OrqwaApp {
     /// describes it.
     #[signal]
     fn moment(info: VarDictionary);
+
+    /// Someone's connection to the group dropped, came back or ended (R249): `kind` ("away",
+    /// "back", "gone", "lost", "reconnected" or "ended"), the friends' `names` together, none
+    /// for this rider, whether `everyone` else dropped at the organizer, for "back" the
+    /// longest any was away (`away_s`), and for "ended" the `ending` ("lost", "removed" or
+    /// "ended").
+    #[signal]
+    fn group_connection(info: VarDictionary);
 
     /// The ride was saved as a FIT file.
     #[signal]
@@ -406,10 +527,8 @@ impl OrqwaApp {
             .is_some_and(|app| app.fetch_planned_workouts(&day.to_string()))
     }
 
-    /// A shifter's button asked for a ride control (#139), to be carried out as its key is:
-    /// `next_camera`, `overlay`, the music's `play_pause`, `next` and `previous`, `pause`,
-    /// `difficulty_up` and `_down`, the workout's `intensity_up` and `_down`, `skip_step`, or
-    /// `finish_ride`.
+    /// A shifter or phone remote asked for a ride control by its button action name.
+    /// Music track controls use `next` and `previous`.
     #[signal]
     fn control_requested(control: GString);
 
@@ -753,11 +872,50 @@ impl OrqwaApp {
         }
     }
 
-    /// Builds the opened course's 3D world, for riding it (emits `world_ready`); true if it is
-    /// ready already.
+    /// Builds the opened course's 3D world, for riding it from its start or, `continuing`, from
+    /// where the rider left it (R220). Emits `world_ready` once the chunks within `radius`
+    /// metres of there are finished (`INF` waits for all), then `world_grew` as the rest is
+    /// built in the background (ADR 0040). True if it is ready already.
     #[func]
-    fn build_world(&mut self) -> bool {
-        self.app.as_mut().is_some_and(App::build_world)
+    fn build_world(&mut self, continuing: bool, radius: f64) -> bool {
+        self.app
+            .as_mut()
+            .is_some_and(|app| app.build_world(continuing, Meters(radius)))
+    }
+
+    /// How far around the rider the scene draws chunks in group rides, in metres: a group's
+    /// world is ridden once that much around its start is built (ADR 0040).
+    #[func]
+    fn set_group_upload_radius(&mut self, radius: f64) {
+        if let Some(app) = self.app.as_mut() {
+            app.set_group_upload_radius(Meters(radius));
+        }
+    }
+
+    /// Actual graphics residency, separate from generation waiting for a whole course.
+    #[func]
+    fn set_world_upload_radius(&mut self, radius: f64) {
+        if let Some(app) = self.app.as_mut() {
+            app.set_world_upload_radius(Meters(radius));
+        }
+    }
+
+    /// Whether stopped background builds have released their memory for the next ride.
+    #[func]
+    fn prepare_ride(&mut self) -> bool {
+        self.app.as_mut().is_some_and(App::prepare_ride)
+    }
+
+    /// Whether a failed world must be reopened before it can be ridden again.
+    #[func]
+    fn world_failed(&self) -> bool {
+        self.app.as_ref().is_some_and(App::world_failed)
+    }
+
+    /// Whether Android has room for more 3D scene allocations; failure pauses the local ride.
+    #[func]
+    fn check_world_memory(&mut self) -> bool {
+        self.app.as_mut().is_some_and(App::check_world_memory)
     }
 
     /// Builds the loaded course's world again with this ORQWA, in place of the one kept from an
@@ -765,7 +923,11 @@ impl OrqwaApp {
     /// loaded.
     #[func]
     fn regenerate_world(&mut self) -> bool {
-        self.app.as_mut().is_some_and(App::regenerate_world)
+        let mut regenerating = false;
+        self.command(|app| {
+            regenerating = app.regenerate_world()?;
+            Ok(())
+        }) && regenerating
     }
 
     /// Whether the course at `path` has a world kept that an older ORQWA built, which
@@ -866,21 +1028,31 @@ impl OrqwaApp {
         let locale = locale();
         let mut array = VarArray::new();
         for course in self.app.as_ref().map(App::courses).unwrap_or_default() {
-            array.push(&course_dict(&course, &locale).to_variant());
+            let mut dict = course_dict(&course, &locale);
+            dict.set(
+                "in_progress",
+                self.app
+                    .as_ref()
+                    .is_some_and(|app| app.course_continuation(&course).is_some()),
+            );
+            array.push(&dict.to_variant());
         }
         array
     }
 
     /// The library as the Courses tab shows it (R67), for `query` `{search, sort, descending,
-    /// group, kinds, terrains, lengths, countries}`: the names of `course_library_choices()`,
-    /// the chips as `PackedStringArray`s (empty for all), countries by code or `none` for
-    /// those not known. Returns `{total, groups: [{group, label, courses}], countries}`: how
-    /// many courses the library holds; the groups shown, `group` the name of their kind,
+    /// group, kinds, terrains, lengths, countries, in_progress}`: the names of
+    /// `course_library_choices()`, the chips as `PackedStringArray`s (empty for all), countries
+    /// by code or `none` for those not known. `in_progress` is an optional boolean, false by
+    /// default, limiting results to the active rider's saved points. Returns
+    /// `{total, groups: [{group, label, courses}], countries}`: how
+    /// many cards the library holds; the groups shown, `group` the name of their kind,
     /// terrain or length band, or a country's code or `none` (empty when not grouped) and
     /// `label` a country's name; and the countries the library's courses pass as `[{code,
     /// name}]` (#230). Countries are named and searched in the interface language. Courses are
     /// as in `courses()`, with `estimated_s` at the planned share of FTP (R66, from the card's
     /// profile; `null` out of reach), `last_ridden_unix_s` (`null` if never) and `terrain`.
+    /// A world card has combined figures and `routes` containing its individual courses.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
     fn course_library(&mut self, query: VarDictionary) -> VarDictionary {
@@ -921,6 +1093,10 @@ impl OrqwaApp {
                 .filter_map(|n| library::LengthBand::from_name(n))
                 .collect(),
             countries: chips("countries"),
+            in_progress: query
+                .get("in_progress")
+                .and_then(|value| value.try_to::<bool>().ok())
+                .unwrap_or(false),
             locale: locale(),
         };
         let gallery = self
@@ -930,20 +1106,11 @@ impl OrqwaApp {
             .unwrap_or_default();
         let mut groups = VarArray::new();
         for group in &gallery.groups {
-            let mut courses = VarArray::new();
-            for course in &group.courses {
-                let mut dict = course_dict(&course.entry, &query.locale);
-                let estimated = course
-                    .estimated
-                    .map_or_else(Variant::nil, |t| t.as_secs_f64().to_variant());
-                let ridden = course
-                    .last_ridden
-                    .map_or_else(Variant::nil, |t| unix_seconds(t).to_variant());
-                dict.set("estimated_s", &estimated);
-                dict.set("last_ridden_unix_s", &ridden);
-                dict.set("terrain", course.terrain().name());
-                courses.push(&dict.to_variant());
-            }
+            let courses: VarArray = group
+                .cards
+                .iter()
+                .map(|card| library_card_dict(card, &query.locale).to_variant())
+                .collect();
             let label = if group.label == group.group.name() {
                 // A country the map named only by its code.
                 country_name_or_godots(&group.label)
@@ -1051,8 +1218,9 @@ impl OrqwaApp {
     /// The active rider's rides, newest first: `[{path, route, name, start_unix_s, elapsed_s,
     /// distance_m, elevation_gain_m, avg_speed_kmh, avg_power, max_power, normalized_power,
     /// intensity_factor, training_stress, work_kj, avg_cadence, avg_heart_rate,
-    /// max_heart_rate, route_time_s, route_record, ftp_estimate_w, climbs, power_curve,
-    /// power_records, uploads}]`; values the ride did not record are `null`, and
+    /// max_heart_rate, route_time_s, route_record, assisted, simulated, ftp_estimate_w, climbs,
+    /// segments, power_curve, power_records, uploads}]`; values the ride did not record are
+    /// `null`, and
     /// `ftp_estimate_w` for all but FTP tests (R22). `power_curve` holds `(duration s, W)`
     /// points of the ride's best power, `power_records` the durations in seconds over which it
     /// is the rider's best (R62). `uploads` has the page of the ride's activity by platform id
@@ -1087,8 +1255,10 @@ impl OrqwaApp {
                     "route_time_s" => &optional(entry.record.route_time.map(|t| t.as_secs_f64())),
                     "route_record" => entry.route_record,
                     "assisted" => entry.record.assisted,
+                    "simulated" => entry.record.simulated,
                     "ftp_estimate_w" => &optional(entry.record.ftp_estimate.map(|w| w.0)),
                     "climbs" => &climb_times(&entry),
+                    "segments" => &segment_times(&entry),
                     "power_curve" => &entry
                         .record
                         .analysis
@@ -1753,13 +1923,7 @@ impl OrqwaApp {
                 .to_variant(),
             );
         }
-        let frame = map.frame;
-        // Drawing precision.
-        #[allow(clippy::cast_possible_truncation)]
-        let frame = Rect2::new(
-            Vector2::new(frame.west as f32, frame.south as f32),
-            Vector2::new(frame.width() as f32, frame.height() as f32),
-        );
+        let frame = map_frame_rect(map.frame);
         let size = Vector2i::new(
             i32::try_from(PICTURE[0]).unwrap_or(i32::MAX),
             i32::try_from(PICTURE[1]).unwrap_or(i32::MAX),
@@ -1807,6 +1971,23 @@ impl OrqwaApp {
     #[func]
     fn set_sounds(&mut self, on: bool) {
         self.command(|app| app.set_sounds(on));
+    }
+
+    /// The wind and bicycle volumes every ride starts with (#619), `{wind, bike}` in percent.
+    #[func]
+    fn default_ride_volumes(&self) -> VarDictionary {
+        let volumes = self.app.as_ref().map(App::ride_volumes).unwrap_or_default();
+        vdict! { "wind" => volumes.wind.0, "bike" => volumes.bike.0 }
+    }
+
+    /// Remembers the volumes every ride starts with, in percent.
+    #[func]
+    fn set_default_ride_volumes(&mut self, wind: f64, bike: f64) {
+        let volumes = RideVolumes {
+            wind: Percent(wind),
+            bike: Percent(bike),
+        };
+        self.command(|app| app.set_ride_volumes(volumes));
     }
 
     /// Whether the app fills the screen (#218).
@@ -2042,6 +2223,10 @@ impl OrqwaApp {
     #[signal]
     fn group_started(on_course: bool, workout: bool);
 
+    /// The shared activity ended; show the connected lobby again.
+    #[signal]
+    fn group_returned();
+
     /// Current group phase, private codes, selected content, readiness and peer gaps.
     #[func]
     fn group_status(&self) -> VarDictionary {
@@ -2063,38 +2248,78 @@ impl OrqwaApp {
     #[func]
     #[allow(clippy::needless_pass_by_value)] // Godot binding parameters are passed by value
     fn group_open(&mut self, invite: GString, lan: bool, stun: bool) -> bool {
-        let mut options = orqwa_app::group::ConnectOptions::default();
-        options.gather.policy.lan = lan;
-        if !stun {
-            options.gather.stun_servers.clear();
-        }
+        use orqwa_app::group::connection::{ConnectionMode, Setup};
+        let mode = if lan {
+            ConnectionMode::Mixed
+        } else {
+            ConnectionMode::Internet
+        };
+        let options = orqwa_app::group::ConnectOptions::new(Setup::new(mode, stun), &[]);
         let text = invite.to_string();
         self.command(|app| app.group_open((!text.is_empty()).then_some(text), options))
     }
-    /// Inspects a lobby invitation offline, before showing connection choices.
+    /// Inspects a lobby invitation offline, before showing connection choices. One it cannot
+    /// read from another ORQWA version gives only `version`, "newer" or "older" (#536).
     #[func]
     #[allow(clippy::needless_pass_by_value)] // Godot binding parameters are passed by value
     fn group_invitation(&mut self, invite: GString) -> VarDictionary {
         match orqwa_app::group::connection::invitation(&invite.to_string()) {
             Ok(preview) => {
-                vdict! {"organizer"=>preview.organizer.as_str(),"requires_home"=>preview.requires_home}
+                vdict! {"organizer"=>preview.organizer.as_str(),"mode"=>preview.mode.key()}
             }
             Err(error) => {
                 self.report_failure(&Failure::from(error));
-                VarDictionary::new()
+                // From another version, the rider reads which side must update (#536).
+                match orqwa_app::group::connection::invitation_version(&invite.to_string()) {
+                    Some(std::cmp::Ordering::Greater) => vdict! {"version"=>"newer"},
+                    Some(std::cmp::Ordering::Less) => vdict! {"version"=>"older"},
+                    _ => VarDictionary::new(),
+                }
             }
         }
     }
-    /// Starts networking only after the rider confirms the guided popup.
+    /// Which group code `text` holds, `"invitation"`, `"reply"` or empty, read offline and
+    /// reporting nothing: to tell riders who pasted the other one (R195).
     #[func]
     #[allow(clippy::needless_pass_by_value)] // Godot binding parameters are passed by value
-    fn group_connect(&mut self, invite: GString, mode: GString, lookup: bool) -> bool {
-        let text = invite.to_string();
+    fn group_code_kind(text: GString) -> GString {
+        GString::from(orqwa_app::group::connection::code_kind(&text.to_string()).key())
+    }
+    /// The QR code of `text`, e.g. an invitation for a phone to pass on (R195), shaped like
+    /// [`Self::phone_remote_code`]; empty if it is too long for one.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // Godot binding parameters are passed by value
+    fn qr_code(text: GString) -> VarDictionary {
+        let Some(code) = orqwa_app::remote::qr_code(&text.to_string()) else {
+            return VarDictionary::new();
+        };
+        let modules: PackedByteArray = code
+            .dark
+            .iter()
+            .map(|&dark| if dark { 0 } else { 255 })
+            .collect();
+        vdict! {
+            "size" => i64::try_from(code.size).unwrap_or_default(),
+            "modules" => &modules,
+        }
+    }
+    /// Creates a ride once the organizer confirmed where everyone rides, `"internet"`,
+    /// `"home"` or `"mixed"`, and whether to look up their address (R197).
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // Godot binding parameters are passed by value
+    fn group_create(&mut self, mode: GString, lookup: bool) -> bool {
         let Some(mode) = orqwa_app::group::connection::ConnectionMode::from_key(&mode.to_string())
         else {
             return false;
         };
-        self.command(|app| app.group_connect((!text.is_empty()).then_some(text), mode, lookup))
+        self.command(|app| app.group_create(mode, lookup))
+    }
+    /// Joins the ride a pasted invitation is for, connecting as its organizer chose (R197).
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // Godot binding parameters are passed by value
+    fn group_join(&mut self, invite: GString) -> bool {
+        let text = invite.to_string();
+        self.command(|app| app.group_join(&text))
     }
     /// The address lookup servers named for this computer's group rides (R192), each as
     /// `host:port`; empty while ORQWA asks its own, [`Self::default_stun_servers`].
@@ -2143,7 +2368,7 @@ impl OrqwaApp {
     #[func]
     #[allow(clippy::needless_pass_by_value)] // Godot binding parameters are passed by value
     fn group_admit(&mut self, reply: GString) -> bool {
-        self.command(|app| app.group_admit(reply.to_string()))
+        self.command(|app| app.group_admit(&reply.to_string()))
     }
 
     /// Selects an optional course path and structured workout id from the local libraries.
@@ -2187,11 +2412,29 @@ impl OrqwaApp {
             .preview
             .map_or_else(VarDictionary::new, |shown| group::preview(app, &shown))
     }
+    /// The structured workout the group rides (#537), as `workouts()` lists one, its steps for
+    /// the active rider's FTP; empty without one. A friend rides the organizer's workout,
+    /// which need not be in their own library.
+    #[func]
+    fn group_workout(&self) -> VarDictionary {
+        let Some(app) = self.app.as_ref() else {
+            return VarDictionary::new();
+        };
+        app.group()
+            .plan
+            .map_or_else(VarDictionary::new, |plan| group::workout(app, &plan))
+    }
     /// Marks the local prepared rider ready or not ready.
     #[func]
     fn group_ready(&mut self, ready: bool) -> bool {
         self.command(|app| app.group_ready(ready))
     }
+    /// Ends the activity for everyone while preserving this lobby and its voice session.
+    #[func]
+    fn group_end_activity(&mut self) -> bool {
+        self.command(App::group_end_activity)
+    }
+
     /// Sets the organizer's independent group assistance choices before the countdown.
     #[func]
     fn group_assistance(&mut self, drafting: bool, keep_together: bool) -> bool {
@@ -2223,6 +2466,12 @@ impl OrqwaApp {
     #[func]
     fn group_reconnect(&mut self) -> bool {
         self.command(|app| app.group_reconnect())
+    }
+    /// Joins the group again with the same invitation once the connection has ended, with a
+    /// fresh reply for the organizer; a ride going on keeps going (#536).
+    #[func]
+    fn group_rejoin(&mut self) -> bool {
+        self.command(App::group_rejoin)
     }
     /// Removes an unavailable participant on the host.
     #[func]
@@ -2290,7 +2539,7 @@ impl OrqwaApp {
     fn group_voice_echo_prevention(&mut self, enabled: bool) -> bool {
         self.command(|app| app.group_voice_echo_prevention(enabled))
     }
-    /// Selects native devices, reconnecting active voice with the microphone muted.
+    /// Selects native devices, reconnecting active voice with the microphone as it was.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // Godot binding parameters are passed by value
     fn group_voice_choose(&mut self, input: GString, output: GString) -> bool {
@@ -2509,6 +2758,28 @@ impl OrqwaApp {
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
     fn start_ride(&mut self, difficulty: f64, flat_descents: bool, ghost: VarDictionary) -> bool {
+        self.start_course_ride(difficulty, flat_descents, &ghost, false)
+    }
+
+    /// Continues the loaded course with today's metrics starting at zero, including video.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // Godot dictionaries arrive by value
+    fn continue_ride(
+        &mut self,
+        difficulty: f64,
+        flat_descents: bool,
+        ghost: VarDictionary,
+    ) -> bool {
+        self.start_course_ride(difficulty, flat_descents, &ghost, true)
+    }
+
+    fn start_course_ride(
+        &mut self,
+        difficulty: f64,
+        flat_descents: bool,
+        ghost: &VarDictionary,
+        continuing: bool,
+    ) -> bool {
         let descent = if flat_descents {
             DescentMode::Flat
         } else {
@@ -2538,7 +2809,13 @@ impl OrqwaApp {
             )),
             _ => GhostChoice::None,
         };
-        self.command(|app| app.start_ride(Percent(difficulty), descent, &choice))
+        self.command(|app| {
+            if continuing {
+                app.continue_ride(Percent(difficulty), descent, &choice)
+            } else {
+                app.start_ride(Percent(difficulty), descent, &choice)
+            }
+        })
     }
 
     /// Starts a workout (R56, R21) as the active rider: `{kind, power_w, zone, bpm, min_w,
@@ -2888,6 +3165,20 @@ impl OrqwaApp {
         self.app.as_ref().is_some_and(App::is_paused)
     }
 
+    /// Whether ending the current ride without saving would lose recorded samples.
+    #[func]
+    fn has_unsaved_recording(&self) -> bool {
+        self.app
+            .as_ref()
+            .is_some_and(|app| !app.ride_samples().is_empty())
+    }
+
+    /// Whether a failed world prevents resuming the current ride.
+    #[func]
+    fn world_blocks_resume(&self) -> bool {
+        self.app.as_ref().is_some_and(App::world_blocks_resume)
+    }
+
     /// Changes difficulty and descent mode of the current ride.
     #[func]
     fn adjust_ride(&mut self, difficulty: f64, flat_descents: bool) {
@@ -2960,6 +3251,7 @@ impl OrqwaApp {
     /// The active rider: `{id, name, rider_mass_kg, bike_mass_kg, ftp_w, max_heart_rate_bpm,
     /// units, language, avatar}` with `units` either `"metric"` or `"imperial"`, `language` a
     /// locale code, empty for the system language, and `avatar` either `"female"` or `"male"`.
+    /// Optional calorie inputs are described by [`profile_dict`].
     #[func]
     fn profile(&self) -> VarDictionary {
         self.app
@@ -2968,6 +3260,12 @@ impl OrqwaApp {
             .map_or_else(VarDictionary::new, |stored| {
                 profile_dict(&stored.id, &stored.profile)
             })
+    }
+
+    /// Current local calendar year, also used to date an age entered in a settings form.
+    #[func]
+    fn calendar_year() -> i64 {
+        i64::from(current_calendar_year())
     }
 
     /// How far a rider at `speed_kmh` leans into a bend of `curvature` (1 / radius, positive to
@@ -3028,6 +3326,7 @@ impl OrqwaApp {
             bike_mass: Kilograms(number("bike_mass_kg", defaults.bike_mass.0)),
             ftp: Watts(number("ftp_w", defaults.ftp.0)),
             max_heart_rate: BeatsPerMinute(number("max_heart_rate_bpm", defaults.max_heart_rate.0)),
+            calories: calorie_profile(&data),
             power_zones: Profile::sane_power_zones(&shares(&data, "power_zones_pct")),
             heart_rate_zones: Profile::sane_heart_rate_zones(&shares(
                 &data,
@@ -3069,6 +3368,7 @@ impl OrqwaApp {
                 MapStyle::Coloured
             },
             voice: voice_of(&data),
+            gradient_colours: flag(&data, "gradient_colours", defaults.gradient_colours),
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
             rides_per_week: Some(number("rides_per_week", 0.0).round().clamp(0.0, 14.0) as u8)
                 .filter(|n| *n > 0),
@@ -3100,6 +3400,7 @@ impl OrqwaApp {
         let Some(app) = self.app.as_mut() else {
             return GString::new();
         };
+        app.set_calendar_year(current_calendar_year());
         match app.save_profile(id.as_deref(), profile) {
             Ok(id) => {
                 self.signals().profile_changed().emit();
@@ -3123,11 +3424,63 @@ impl OrqwaApp {
         }
     }
 
+    /// Whether an unfinished solo course can offer an opt-in continuation point.
+    #[func]
+    fn can_save_continuation(&self) -> bool {
+        self.app.as_ref().is_some_and(App::can_save_continuation)
+    }
+
+    /// Accepts this activity's progress; later history deletion cannot restore old progress.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // Godot strings arrive by value
+    fn accept_continuation(&self, path: GString) {
+        if let Some(app) = &self.app {
+            app.accept_continuation(Path::new(&path.to_string()));
+        }
+    }
+
+    /// Ends and saves the current activity, remembering its course point by explicit choice.
+    #[func]
+    fn finish_ride_remembering(&mut self) {
+        let Some(app) = self.app.as_mut() else {
+            return;
+        };
+        for event in app.finish_ride_remembering(true) {
+            self.emit(event);
+        }
+    }
+
+    /// The loaded course's valid continuation: distance, remaining distance and length in metres.
+    #[func]
+    fn continuation_point(&self) -> VarDictionary {
+        let Some(point) = self.app.as_ref().and_then(App::continuation_point) else {
+            return VarDictionary::new();
+        };
+        vdict! {
+            "distance_m" => point.distance_m,
+            "remaining_m" => point.length_m - point.distance_m,
+            "length_m" => point.length_m,
+        }
+    }
+
+    /// Resets only the current rider's continuation point; activities remain intact.
+    #[func]
+    fn reset_continuation(&mut self) -> bool {
+        let saved = self.command(|app| app.reset_continuation());
+        if saved {
+            self.signals().courses_changed().emit();
+        }
+        saved
+    }
+
     /// The ride state: `{elapsed_s, distance_m, speed_kmh, power, cadence, heart_rate,
     /// watts_per_kg, power_zone, heart_rate_zone, metrics, metric_zones, workout}`, and on a
     /// route also
-    /// `{remaining_m, grade, elevation_m, x, y, rider_x, rider_y, heading, curvature, ghost, climb}`; sensor
-    /// values and what derives from them are `null` when unknown. Empty when not riding.
+    /// `{remaining_m, grade, elevation_m, x, y, rider_x, rider_y, heading, curvature, ghost, climb,
+    /// segment}`; sensor values and what derives from them are `null` when unknown. Empty when
+    /// not riding. `segment` is the rider's own segment they are on or coming up to (R304):
+    /// `{name, length_m, ahead_m, ridden_m, elapsed_s, best_s, avg_power, best_power}`, `ahead_m`
+    /// `null` once on it, `avg_power` (so far) `null` before it.
     /// `workout` is `{target_power_w, target_heart_rate, intensity_pct, paused, progress}` in a
     /// workout, else `null`: the power `null` in a free step, the heart rate `null` but in a
     /// heart-rate hold, the intensity the share of the planned powers asked for, and
@@ -3137,8 +3490,12 @@ impl OrqwaApp {
     /// test), else `null`. `x`/`y` are metres east/north of the route start, as in `track()`;
     /// `heading` is the direction of travel in radians clockwise from north, `curvature` how
     /// sharply the road bends there (1 / radius, positive to the right).
+    /// `metric_details` holds localized per-metric tooltips, including the calorie sources.
     /// `rider_x`/`rider_y` place the avatar in the local traffic lane; `x`/`y` stay on the
-    /// route centre line for the map. The ghost has both pairs too.
+    /// route centre line for the map. The ghost has both pairs too. `position_m` is the
+    /// presented route distance: in a group it follows the same buffered clock as peers,
+    /// while `distance_m`, HUD measurements and recording remain live. `assistance` contains
+    /// normalized applied `drafting` (0..1) and `together` (-1 braking..1 support) strengths.
     #[func]
     fn ride_state(&self) -> VarDictionary {
         let Some(app) = self.app.as_ref() else {
@@ -3153,11 +3510,16 @@ impl OrqwaApp {
         let zone =
             |value: Option<u8>| value.map_or_else(Variant::nil, |z| i64::from(z).to_variant());
         let values = app.hud_values();
+        let group_view = app.group_view();
+        let feedback = app.group_feedback();
+        let distance = group_view.distance.unwrap_or(state.distance);
         let mut dict = vdict! {
             "elapsed_s" => state.elapsed.as_secs_f64(),
             "paused" => app.is_paused(),
-            "peers" => &group::riders(app),
+            "peers" => &group::riders(app, &group_view),
+            "assistance" => &vdict! {"drafting" => feedback.drafting, "together" => feedback.together},
             "distance_m" => state.distance.0,
+            "position_m" => distance.0,
             "speed_kmh" => state.speed.as_kilometers_per_hour(),
             "power" => &optional(t.power.map(|p| p.0)),
             "cadence" => &optional(t.cadence.map(|c| c.0)),
@@ -3166,6 +3528,9 @@ impl OrqwaApp {
             "power_zone" => &zone(t.power.map(|p| rider.power_zone(p))),
             "heart_rate_zone" => &zone(t.heart_rate.map(|h| rider.heart_rate_zone(h))),
             "metrics" => &hud_values(&values),
+            "metric_details" => &vdict! {
+                "calories" => calorie_details(app.hud_calories()).as_str(),
+            },
             "metric_zones" => &hud_zones(&orqwa_app::hud::zones(&values, rider)),
             "gear" => &state.gear.map_or_else(Variant::nil, |g| {
                 vdict! {
@@ -3179,11 +3544,12 @@ impl OrqwaApp {
         };
         // A ride without a route (a workout on its own) has no place: the loaded route, if
         // any, is not the one ridden.
-        let (Some(position), Some(route)) = (state.position, app.route()) else {
+        let (Some(_), Some(route)) = (state.position, app.route()) else {
             return dict;
         };
+        let position = route.position(distance);
         let (x, y) = LocalProjection::for_route(route).project(position.lat, position.lon);
-        let (rider_x, rider_y) = app.rider_position(state.distance, false).unwrap_or((x, y));
+        let (rider_x, rider_y) = app.rider_position(distance, false).unwrap_or((x, y));
         dict.extend_dictionary(
             &vdict! {
                 "remaining_m" => state.remaining.map_or(0.0, |r| r.0),
@@ -3214,30 +3580,23 @@ impl OrqwaApp {
                     }
                     .to_variant()
                 }),
-                "climb" => &app.current_climb().map_or_else(Variant::nil, |c| {
-                    let count = i64::try_from(route.climbs().len()).unwrap_or(0);
-                    vdict! {
-                        "index" => i64::try_from(c.index).unwrap_or(0),
-                        "count" => count,
-                        "category" => c.climb.category.label(),
-                        "length_m" => c.climb.length().0,
-                        "ridden_m" => c.ridden.0,
-                        "grade" => c.climb.average_grade.0,
-                        "elapsed_s" => c.elapsed.as_secs_f64(),
-                        "best_s" => &optional(c.best.map(|b| b.as_secs_f64())),
-                    }
-                    .to_variant()
-                }),
+                "climb" => &app
+                    .current_climb()
+                    .map_or_else(Variant::nil, |c| climb_state(&c, route.climbs().len())),
+                "segment" => &app
+                    .current_segment()
+                    .map_or_else(Variant::nil, |s| segment_state(&s)),
             },
             true,
         );
         dict
     }
 
-    /// Every metric the HUD can show: `[{id, caption, unit, decimals, kind, sample, zones,
+    /// Every metric the HUD can show: `[{id, caption, description, unit, decimals, kind, sample, zones,
     /// sample_zone}]`, with `kind` one of `number`, `speed`, `distance`, `elevation`,
-    /// `duration`, `grade`, `zone`. Values come in `ride_state()["metrics"]` in km/h, km, m and
-    /// s, and their zones (#432) in `ride_state()["metric_zones"]`: `zones` names the scale,
+    /// `ascent_rate`, `duration`, `grade`, `zone`. Values come in `ride_state()["metrics"]` in
+    /// km/h, km, m, m/h and s, and their zones (#432) in `ride_state()["metric_zones"]`:
+    /// `zones` names the scale,
     /// `power`, `heart_rate` or empty, and `sample_zone` is the sample's, or `null`.
     #[func]
     fn hud_metrics() -> VarArray {
@@ -3249,6 +3608,7 @@ impl OrqwaApp {
                 MetricKind::Speed => "speed",
                 MetricKind::Distance => "distance",
                 MetricKind::Elevation => "elevation",
+                MetricKind::AscentRate => "ascent_rate",
                 MetricKind::Duration => "duration",
                 MetricKind::Grade => "grade",
                 MetricKind::Zone => "zone",
@@ -3257,6 +3617,7 @@ impl OrqwaApp {
                 &vdict! {
                     "id" => metric.id,
                     "caption" => metric.caption,
+                    "description" => metric.description,
                     "unit" => metric.unit,
                     "decimals" => i64::from(metric.decimals),
                     "kind" => kind,
@@ -3289,12 +3650,12 @@ impl OrqwaApp {
         i64::try_from(orqwa_app::hud::MAX_METRICS).unwrap_or(i64::MAX)
     }
 
-    /// The active rider's HUD metric ids, in order; the first is shown large.
+    /// The active rider's ride or workout HUD metric ids, in order (R207).
     #[func]
-    fn hud_layout(&self) -> PackedStringArray {
+    fn hud_layout(&self, workout: bool) -> PackedStringArray {
         self.app
             .as_ref()
-            .map(App::hud_layout)
+            .map(|app| app.hud_layout(workout))
             .unwrap_or_default()
             .iter()
             .map(|id| GString::from(id.as_str()))
@@ -3304,10 +3665,10 @@ impl OrqwaApp {
     /// A rider's HUD metric ids, in order, whether they are the active rider or not.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
-    fn hud_layout_of(&self, id: GString) -> PackedStringArray {
+    fn hud_layout_of(&self, id: GString, workout: bool) -> PackedStringArray {
         self.app
             .as_ref()
-            .map(|app| app.hud_layout_of(&id.to_string()))
+            .map(|app| app.hud_layout_of(&id.to_string(), workout))
             .unwrap_or_default()
             .iter()
             .map(|id| GString::from(id.as_str()))
@@ -3317,16 +3678,102 @@ impl OrqwaApp {
     /// Saves the active rider's HUD metrics and returns them as saved (unknown ids dropped).
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
-    fn set_hud_layout(&mut self, layout: PackedStringArray) -> PackedStringArray {
+    fn set_hud_layout(&mut self, layout: PackedStringArray, workout: bool) -> PackedStringArray {
         let ids: Vec<String> = layout.as_slice().iter().map(ToString::to_string).collect();
         let Some(app) = self.app.as_mut() else {
             return PackedStringArray::new();
         };
-        match app.set_hud_layout(&ids) {
+        match app.set_hud_layout(&ids, workout) {
             Ok(saved) => saved.iter().map(|id| GString::from(id.as_str())).collect(),
             Err(error) => {
                 self.report_failure(&Failure::from(error));
                 PackedStringArray::new()
+            }
+        }
+    }
+
+    /// The active rider's segments of the loaded course (R304), as added: `[{id, name, start_m,
+    /// end_m, length_m, best_s, confirmed, track}]`; `best_s` is `null` before a ride on it,
+    /// `confirmed` false once the course comes out differently, until the rider checks its ends
+    /// with `save_segment`, and `track` is its stretch of road on the grid of `track()`, for
+    /// the maps.
+    #[func]
+    fn segments(&self) -> VarArray {
+        let mut array = VarArray::new();
+        let Some(app) = &self.app else {
+            return array;
+        };
+        let Some(route) = app.route() else {
+            return array;
+        };
+        for entry in app.segments() {
+            let s = &entry.segment;
+            let track: PackedVector2Array =
+                view::track_between(route, Meters(s.start_m), Meters(s.end_m), MAP_POINTS)
+                    .into_iter()
+                    .map(|(east, north)| vector2(east, north))
+                    .collect();
+            array.push(
+                &vdict! {
+                    "id" => s.id.as_str(),
+                    "name" => s.name.as_str(),
+                    "start_m" => s.start_m,
+                    "end_m" => s.end_m,
+                    "length_m" => s.end_m - s.start_m,
+                    "best_s" => &entry
+                        .best
+                        .map_or_else(Variant::nil, |b| b.as_secs_f64().to_variant()),
+                    "confirmed" => entry.confirmed,
+                    "track" => &track,
+                }
+                .to_variant(),
+            );
+        }
+        array
+    }
+
+    /// Adds a segment of the loaded course named `name` from `start_m` to `end_m`, or with an
+    /// `id`, changes that one instead (which also confirms its ends); false with the failure
+    /// reported.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn save_segment(&mut self, id: GString, name: GString, start_m: f64, end_m: f64) -> bool {
+        let (id, name) = (id.to_string(), name.to_string());
+        let (start, end) = (Meters(start_m), Meters(end_m));
+        self.command(|app| {
+            if id.is_empty() {
+                app.add_segment(&name, start, end).map(|_| ())
+            } else {
+                app.change_segment(&id, &name, start, end)
+            }
+        })
+    }
+
+    /// Removes the segment `id` of the loaded course; its times stay with the rides.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn remove_segment(&mut self, id: GString) -> bool {
+        let id = id.to_string();
+        self.command(|app| app.remove_segment(&id))
+    }
+
+    /// Where the GPX track at `path` lies on the loaded course: `{name, start_m, end_m}`, a
+    /// segment to add; empty with the failure reported if it does not follow the course.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn segment_from_gpx(&mut self, path: GString) -> VarDictionary {
+        let Some(app) = self.app.as_ref() else {
+            return VarDictionary::new();
+        };
+        match app.segment_from_gpx(&PathBuf::from(path.to_string())) {
+            Ok((name, start, end)) => vdict! {
+                "name" => name.as_str(),
+                "start_m" => start.0,
+                "end_m" => end.0,
+            },
+            Err(error) => {
+                self.report_failure(&Failure::from(error));
+                VarDictionary::new()
             }
         }
     }
@@ -3389,8 +3836,63 @@ impl OrqwaApp {
     fn world_chunk_count(&self) -> i64 {
         self.app
             .as_ref()
-            .and_then(App::world)
-            .map_or(0, |world| i64::try_from(world.chunks.len()).unwrap_or(0))
+            .and_then(App::world_chunks)
+            .map_or(0, |chunks| i64::try_from(chunks.len()).unwrap_or(0))
+    }
+
+    /// Whether world chunk `index` is finished, so it can be uploaded: the world is ridden
+    /// while the rest of it is built (ADR 0040).
+    #[func]
+    fn world_chunk_finished(&self, index: i64) -> bool {
+        self.app
+            .as_ref()
+            .and_then(App::world_chunks)
+            .zip(usize::try_from(index).ok())
+            .is_some_and(|(chunks, index)| chunks.finished(index))
+    }
+
+    /// Whether every chunk of the loaded world is finished.
+    #[func]
+    fn world_complete(&self) -> bool {
+        self.app
+            .as_ref()
+            .and_then(App::world_chunks)
+            .is_some_and(orqwa_app::WorldChunks::complete)
+    }
+
+    /// The rider's start (east/north metres), including a validated continuation point.
+    #[func]
+    fn world_start_position(&self, continuing: bool) -> Vector2 {
+        self.app
+            .as_ref()
+            .and_then(|app| app.ride_start_position(continuing))
+            .map_or(Vector2::ZERO, |(east, north)| vector2(east, north))
+    }
+
+    /// Spatial upload order around a rider (east/north metres), with the visible-area prefix,
+    /// the prefix the scene keeps, and how far the rider may move before the plan is made again.
+    #[func]
+    fn world_chunk_plan(&self, east: f64, north: f64, radius: f64) -> VarDictionary {
+        let Some(chunks) = self.app.as_ref().and_then(App::world_chunks) else {
+            return VarDictionary::new();
+        };
+        let plan = orqwa_world::chunk_plan(
+            chunks.centres(),
+            Meters(east),
+            Meters(north),
+            Meters(radius),
+        );
+        let indices: PackedInt32Array = plan
+            .indices
+            .into_iter()
+            .filter_map(|index| i32::try_from(index).ok())
+            .collect();
+        vdict! {
+            "indices" => &indices,
+            "nearby" => i64::try_from(plan.nearby).unwrap_or(i64::MAX),
+            "kept" => i64::try_from(plan.kept).unwrap_or(i64::MAX),
+            "replan" => orqwa_world::REPLAN_DISTANCE.0,
+        }
     }
 
     /// Disposable, spatially bounded snow banks outside the retained ridden road.
@@ -3414,13 +3916,19 @@ impl OrqwaApp {
             .collect()
     }
 
-    /// Conservative road/paving clearance for the raised winter ground blanket.
+    /// Conservative road/paving clearance for the raised winter ground blanket:
+    /// `{image, origin, size}`, or `{pending: true}` while it is made in the background (the
+    /// first call for a world starts that, reading all its chunks); empty without a world.
     #[func]
     fn winter_ground_mask(&self) -> VarDictionary {
-        let Some(world) = self.app.as_ref().and_then(App::world) else {
+        let Some(app) = self.app.as_ref() else {
             return VarDictionary::new();
         };
-        let mask = orqwa_world::snow_ground_mask(world);
+        let mask = match app.snow_ground_mask() {
+            WinterMask::Made(mask) => mask,
+            WinterMask::Pending => return vdict! { "pending" => true },
+            WinterMask::None => return VarDictionary::new(),
+        };
         let (Ok(width), Ok(height)) = (i32::try_from(mask.columns), i32::try_from(mask.rows))
         else {
             return VarDictionary::new();
@@ -3428,7 +3936,7 @@ impl OrqwaApp {
         if width == 0 || height == 0 {
             return VarDictionary::new();
         }
-        let pixels = PackedByteArray::from(mask.pixels);
+        let pixels = PackedByteArray::from(mask.pixels.as_slice());
         let Some(image) = Image::create_from_data(width, height, false, ImageFormat::R8, &pixels)
         else {
             return VarDictionary::new();
@@ -3507,24 +4015,137 @@ impl OrqwaApp {
         }
     }
 
-    /// The land beyond the corridor: `{ground, water}` as mesh arrays in route coordinates,
-    /// `ground` with land-cover colours like the chunks' terrain, `water` its lakes.
+    /// The world file the loaded route runs through (R282, ADR 0042), as `authored::description`
+    /// gives it; empty for a course ORQWA builds the world of.
     #[func]
-    fn horizon_meshes(&self) -> VarDictionary {
+    fn authored_world(&self) -> VarDictionary {
         self.app
             .as_ref()
-            .and_then(App::world)
+            .and_then(App::authored)
             .map_or_else(VarDictionary::new, |world| {
-                vdict! {
-                    "ground" => &mesh_arrays(&world.horizon.ground),
-                    "water" => &mesh_arrays(&world.horizon.water),
-                }
+                authored::description(world.file.description())
             })
     }
 
-    /// World chunk `index`: `{center, terrain, buildings, modelled, streets, tracks, urban, water,
-    /// plants, props, labels, wires, grass, flowers}`. `terrain`, `buildings`, `streets`, `tracks` and `water`
-    /// (lakes, rivers and streams) are mesh arrays (`{vertices, normals, uvs, colors, indices}`);
+    /// Whether the loaded route is a world file's (R282): its light is the author's, so time of
+    /// day, weather and season are not offered (R284).
+    #[func]
+    fn is_authored_world(&self) -> bool {
+        self.app
+            .as_ref()
+            .is_some_and(|app| app.authored().is_some())
+    }
+
+    /// The credits the loaded world file requires (R282), shown during its rides instead of
+    /// the map's and terrain's; empty for a course.
+    #[func]
+    fn authored_attribution(&self) -> PackedStringArray {
+        self.app
+            .as_ref()
+            .and_then(App::authored)
+            .map(|world| {
+                world
+                    .file
+                    .description()
+                    .attribution
+                    .iter()
+                    .map(GString::from)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Reads part `name` of the loaded world file in the background, for `take_world_part`.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn request_world_part(&self, name: GString) {
+        if let Some(app) = self.app.as_ref() {
+            app.request_world_part(&name.to_string());
+        }
+    }
+
+    /// Part `name` of the loaded world file once read, as `authored::part` gives it; `null`
+    /// until then. Handed over once.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn take_world_part(&self, name: GString) -> Variant {
+        self.app
+            .as_ref()
+            .and_then(|app| app.take_world_part(&name.to_string()))
+            .map_or_else(Variant::nil, authored::part)
+    }
+
+    /// The land beyond the corridor: `{ground, water}` as mesh arrays in route coordinates,
+    /// `ground` with land-cover colours like the chunks' terrain, `water` its lakes. Call it
+    /// once a world is ready: it also prepares the land under the chunks for `horizon_fill` and
+    /// `horizon_under` (#560).
+    #[func]
+    fn horizon_meshes(&mut self) -> VarDictionary {
+        let Some((world, route)) = self
+            .app
+            .as_ref()
+            .and_then(|app| Some((app.world()?, app.route()?)))
+        else {
+            self.horizon_parts = orqwa_world::HorizonParts::default();
+            return VarDictionary::new();
+        };
+        self.horizon_parts = orqwa_world::HorizonParts::new(route, &world.horizon);
+        horizon_arrays(
+            &self.horizon_parts.outside,
+            self.horizon_parts.outside_skirt(),
+        )
+    }
+
+    /// The land under every chunk of the detailed ground but those in `drawn` (chunk indices),
+    /// as `horizon_meshes` gives it: it fills in for the chunks not in the scene.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn horizon_fill(&self, drawn: PackedInt32Array) -> VarDictionary {
+        let centres = self
+            .app
+            .as_ref()
+            .and_then(App::world_chunks)
+            .map_or(&[][..], |chunks| chunks.centres());
+        let drawn = drawn
+            .as_slice()
+            .iter()
+            .filter_map(|&index| centres.get(usize::try_from(index).ok()?))
+            .map(|&center| orqwa_world::chunk_key(center))
+            .collect();
+        horizon_arrays(
+            &self.horizon_parts.fill(&drawn),
+            &self.horizon_parts.fill_skirts(&drawn),
+        )
+    }
+
+    /// The land under world chunk `index`, as `horizon_meshes` gives it, in route coordinates:
+    /// it stands in for the chunk where the chunk is too far away to be drawn. Empty for a
+    /// world kept from before the land covered the corridor.
+    #[func]
+    fn horizon_under(&self, index: i64) -> VarDictionary {
+        let center = self
+            .app
+            .as_ref()
+            .and_then(App::world_chunks)
+            .and_then(|chunks| chunks.centres().get(usize::try_from(index).ok()?).copied());
+        let Some(key) = center.map(orqwa_world::chunk_key) else {
+            return VarDictionary::new();
+        };
+        match (
+            self.horizon_parts.corridor.get(&key),
+            self.horizon_parts.skirt_under(key),
+        ) {
+            (Some(land), Some(skirt)) => horizon_arrays(land, skirt),
+            (Some(land), None) => horizon_arrays(land, &orqwa_world::MeshData::default()),
+            (None, _) => VarDictionary::new(),
+        }
+    }
+
+    /// World chunk `index`: `{center, terrain, skirt, buildings, modelled, streets, tracks, urban,
+    /// water, plants, props, labels, wires, grass, flowers}`. `terrain`, `skirt` (hanging from
+    /// the terrain's edges below the distant land beside them, #560), `buildings`, `streets`,
+    /// `tracks` and `water` (lakes, rivers and streams) are mesh arrays (`{vertices, normals, uvs,
+    /// colors, indices}`); `skirt` is empty until `horizon_meshes` was called;
     /// `urban` is another mesh array, with paving/concrete/asphalt/curb codes in its colours.
     /// `plants` maps vegetation model names (trees, bushes, ferns, rocks) to `MultiMesh` buffers
     /// (transform and colour), `props` maps roadside model names (guard rails, posts, poles) to
@@ -3546,13 +4167,15 @@ impl OrqwaApp {
         let chunk = self
             .app
             .as_ref()
-            .and_then(App::world)
+            .and_then(App::world_chunks)
             .zip(usize::try_from(index).ok())
-            .and_then(|(world, index)| world.chunks.get(index));
+            .and_then(|(chunks, index)| chunks.get(index));
         let Some(chunk) = chunk else {
             return VarDictionary::new();
         };
-        graphics::chunk_arrays(chunk, tree_density)
+        let mut arrays = graphics::chunk_arrays(&chunk, tree_density);
+        arrays.set("skirt", &mesh_arrays(&self.horizon_parts.skirt(&chunk)));
+        arrays
     }
 
     /// Like `world_chunk_with_tree_density`, with the selected season's grass/flower balance.
@@ -3567,14 +4190,86 @@ impl OrqwaApp {
         let chunk = self
             .app
             .as_ref()
-            .and_then(App::world)
+            .and_then(App::world_chunks)
             .zip(usize::try_from(index).ok())
-            .and_then(|(world, index)| world.chunks.get(index));
+            .and_then(|(chunks, index)| chunks.get(index));
         let Some(chunk) = chunk else {
             return VarDictionary::new();
         };
         let season = orqwa_domain::season::Season::from_name(&name.to_string()).unwrap_or_default();
-        graphics::chunk_arrays_for_season(chunk, tree_density, season)
+        let mut arrays = graphics::chunk_arrays_for_season(&chunk, tree_density, season);
+        arrays.set("skirt", &mesh_arrays(&self.horizon_parts.skirt(&chunk)));
+        arrays
+    }
+
+    /// The close façade cells of chunk `index` around world `(x, z)` for Ultra (R256), given the
+    /// cells already `loaded` (cell `x, z` pairs): `added`, the cells newly within `radius`
+    /// metres by cell (`Vector2i`), and `dropped`, the loaded cells to let go of. The chunk's
+    /// façades are read once, until [`let_go_of_building_details`](Self::let_go_of_building_details).
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot.
+    fn world_building_details(
+        &self,
+        index: i64,
+        x: f64,
+        z: f64,
+        radius: f64,
+        loaded: PackedInt32Array,
+    ) -> VarDictionary {
+        let mut result = VarDictionary::new();
+        let Some((chunks, index)) = self
+            .app
+            .as_ref()
+            .and_then(App::world_chunks)
+            .zip(usize::try_from(index).ok())
+        else {
+            return result;
+        };
+        let Some(&[cx, _, cz]) = chunks.centres().get(index) else {
+            return result;
+        };
+        let loaded: BTreeSet<DetailCell> = loaded
+            .as_slice()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[x, z]| (i64::from(x), i64::from(z)))
+            .collect();
+        let center = [x - f64::from(cx), z - f64::from(cz)];
+        let radius = radius.clamp(0.0, 512.0);
+        let key = |(cell_x, cell_z): DetailCell| {
+            Some(Vector2i::new(
+                i32::try_from(cell_x).ok()?,
+                i32::try_from(cell_z).ok()?,
+            ))
+        };
+        let mut added = VarDictionary::new();
+        for (cell, mesh) in chunks.building_details(index, center, radius, &loaded) {
+            if let Some(key) = key(cell) {
+                added.set(key, &mesh_arrays(&mesh));
+            }
+        }
+        let dropped: VarArray = orqwa_world::out_of_reach(&loaded, center, radius)
+            .into_iter()
+            .filter_map(key)
+            .map(|key| key.to_variant())
+            .collect();
+        result.set("added", &added);
+        result.set("dropped", &dropped);
+        result
+    }
+
+    /// Lets go of chunk `index`'s façades once the camera is out of their reach.
+    #[func]
+    fn let_go_of_building_details(&self, index: i64) {
+        if let Some((chunks, index)) = self
+            .app
+            .as_ref()
+            .and_then(App::world_chunks)
+            .zip(usize::try_from(index).ok())
+        {
+            chunks.let_go_of_facades(index);
+        }
     }
 
     /// Converts small-plant transform buffers with the same seasonal rule used by courses.
@@ -3605,6 +4300,19 @@ impl OrqwaApp {
             .as_ref()
             .and_then(App::world)
             .map_or_else(VarDictionary::new, |world| mesh_arrays(&world.structures))
+    }
+
+    /// The bridges built since last taken while the world being ridden is built, as mesh
+    /// arrays like `structures_mesh()`'s, to add to the scene on `world_grew`: drawing every
+    /// structure again would stall the frame.
+    #[func]
+    fn take_added_structures(&mut self) -> Array<VarDictionary> {
+        self.app.as_mut().map_or_else(Array::new, |app| {
+            app.take_added_structures()
+                .iter()
+                .map(mesh_arrays)
+                .collect()
+        })
     }
 
     /// The minimap (R70) in the rider's map style: `{background, land, lines, corridor}`, all
@@ -3677,6 +4385,32 @@ impl OrqwaApp {
     #[func]
     fn track(&self, max_points: i64) -> PackedVector2Array {
         self.points(max_points, view::track)
+    }
+
+    /// A loaded course position for its map marker: `{position, frame}` in metres east/north
+    /// of the start. The frame is empty without map data. Empty for an invalid distance.
+    #[func]
+    #[allow(clippy::cast_possible_truncation)] // drawing precision
+    fn course_position(&self, distance_m: f64) -> VarDictionary {
+        let Some(app) = &self.app else {
+            return VarDictionary::new();
+        };
+        let Some(route) = app.route().filter(|route| {
+            distance_m.is_finite() && (0.0..=route.length().0).contains(&distance_m)
+        }) else {
+            return VarDictionary::new();
+        };
+        let at = route.position(Meters(distance_m));
+        let (x, y) = LocalProjection::for_route(route).project(at.lat, at.lon);
+        let frame = app
+            .loaded_course()
+            .and_then(|path| app.course_map(path))
+            .map(|map| map_frame_rect(map.frame))
+            .unwrap_or_default();
+        vdict! {
+            "position" => Vector2::new(x as f32, y as f32),
+            "frame" => frame,
+        }
     }
 }
 
@@ -3888,6 +4622,30 @@ impl OrqwaApp {
             AppEvent::GroupRideStarted { on_course, workout } => {
                 self.signals().group_started().emit(on_course, workout);
             }
+            AppEvent::GroupReturnedToLobby => self.signals().group_returned().emit(),
+            AppEvent::GroupConnection(notice) => {
+                use orqwa_app::group::{ConnectionNotice, Ending};
+                let ending = match &notice {
+                    ConnectionNotice::Ended(Ending::Removed) => "removed",
+                    ConnectionNotice::Ended(Ending::Ended) => "ended",
+                    ConnectionNotice::Ended(Ending::Lost) => "lost",
+                    _ => "",
+                };
+                let away = match &notice {
+                    ConnectionNotice::Back(_, away) => away.as_secs_f64(),
+                    _ => 0.0,
+                };
+                let everyone = matches!(notice, ConnectionNotice::Away { everyone: true, .. });
+                let names: PackedStringArray = notice
+                    .names()
+                    .iter()
+                    .map(|name| GString::from(name.as_str()))
+                    .collect();
+                self.signals().group_connection().emit(&vdict! {
+                    "kind"=>notice.key(),"names"=>&names,"everyone"=>everyone,"ending"=>ending,
+                    "away_s"=>away
+                });
+            }
             AppEvent::DevicesFound(devices) => {
                 self.signals().devices_found().emit(&device_array(devices));
             }
@@ -3909,6 +4667,16 @@ impl OrqwaApp {
                     "fallback_samples" => i64::try_from(fallback_samples).unwrap_or(0),
                 };
                 self.signals().world_ready().emit(&info);
+            }
+            AppEvent::WorldGrew {
+                structures,
+                complete,
+            } => {
+                let info = vdict! {
+                    "structures" => structures,
+                    "complete" => complete,
+                };
+                self.signals().world_grew().emit(&info);
             }
             AppEvent::Connected(name) => {
                 self.signals()
@@ -3983,18 +4751,9 @@ impl OrqwaApp {
 /// How the front end calls `control`: the music's as `control_music` does.
 fn control_name(control: Control) -> &'static str {
     match control {
-        Control::NextCamera => "next_camera",
-        Control::Overlay => "overlay",
-        Control::PlayPause => "play_pause",
         Control::NextTrack => "next",
         Control::PreviousTrack => "previous",
-        Control::Pause => "pause",
-        Control::DifficultyUp => "difficulty_up",
-        Control::DifficultyDown => "difficulty_down",
-        Control::IntensityUp => "intensity_up",
-        Control::IntensityDown => "intensity_down",
-        Control::SkipStep => "skip_step",
-        Control::FinishRide => "finish_ride",
+        _ => ButtonAction::Control(control).name(),
     }
 }
 
@@ -4231,6 +4990,7 @@ fn route_dict(route: &orqwa_app::RouteSummary) -> VarDictionary {
     let source = match route.elevation_source {
         ElevationSource::Terrain => "terrain",
         ElevationSource::File => "file",
+        ElevationSource::World => "world",
     };
     vdict! {
         "name" => route.name.as_str(),
@@ -4255,6 +5015,14 @@ fn country_name_or_godots(code: &str) -> String {
     } else {
         name.to_string()
     }
+}
+
+#[allow(clippy::cast_possible_truncation)] // drawing precision
+fn map_frame_rect(frame: orqwa_world::course_map::Frame) -> Rect2 {
+    Rect2::new(
+        Vector2::new(frame.west as f32, frame.south as f32),
+        Vector2::new(frame.width() as f32, frame.height() as f32),
+    )
 }
 
 /// A course for the front end, as `OrqwaApp.courses()` lists it, its countries named in
@@ -4295,7 +5063,43 @@ fn course_dict(course: &orqwa_app::CourseEntry, locale: &str) -> VarDictionary {
         // Tacx RLV courses are known only by distance and slope: no 3D world.
         "located" => course.manifest.video.as_ref().is_none_or(|v| v.located),
         "countries" => &countries,
+        // A world's route (R282): its world, licence and every route deleted with it.
+        "world" => &course.world.as_ref().map_or_else(VarDictionary::new, authored::info),
     }
+}
+
+fn library_card_dict(card: &library::LibraryCard, locale: &str) -> VarDictionary {
+    let mut dict = library_course_dict(&card.summary, locale);
+    if !card.routes.is_empty() {
+        let prefix = format!("{} – ", card.summary.entry.manifest.name);
+        let routes: VarArray = card
+            .routes
+            .iter()
+            .map(|route| {
+                let mut dict = library_course_dict(route, locale);
+                let name = &route.entry.manifest.name;
+                dict.set("route_name", name.strip_prefix(&prefix).unwrap_or(name));
+                dict.to_variant()
+            })
+            .collect();
+        dict.set("routes", &routes);
+    }
+    dict
+}
+
+fn library_course_dict(course: &library::LibraryCourse, locale: &str) -> VarDictionary {
+    let mut dict = course_dict(&course.entry, locale);
+    let estimated = course
+        .estimated
+        .map_or_else(Variant::nil, |t| t.as_secs_f64().to_variant());
+    let ridden = course
+        .last_ridden
+        .map_or_else(Variant::nil, |t| unix_seconds(t).to_variant());
+    dict.set("in_progress", course.in_progress);
+    dict.set("estimated_s", &estimated);
+    dict.set("last_ridden_unix_s", &ridden);
+    dict.set("terrain", course.terrain().name());
+    dict
 }
 
 fn points(points: &[[f32; 2]]) -> PackedVector2Array {
@@ -4373,6 +5177,62 @@ fn climb_times(entry: &orqwa_app::HistoryEntry) -> VarArray {
     array
 }
 
+/// The climb the rider is on, of `count` on the route, as `ride_state()["climb"]` gives it.
+fn climb_state(c: &orqwa_app::ClimbProgress, count: usize) -> Variant {
+    let optional = |value: Option<f64>| value.map_or_else(Variant::nil, |v| v.to_variant());
+    vdict! {
+        "index" => i64::try_from(c.index).unwrap_or(0),
+        "count" => i64::try_from(count).unwrap_or(0),
+        "category" => c.climb.category.label(),
+        "length_m" => c.climb.length().0,
+        "ridden_m" => c.ridden.0,
+        "remaining_ascent_m" => c.remaining_ascent.0,
+        "grade" => c.climb.average_grade.0,
+        "elapsed_s" => c.elapsed.as_secs_f64(),
+        "best_s" => &optional(c.best.map(|b| b.as_secs_f64())),
+    }
+    .to_variant()
+}
+
+/// The segment the rider is on or coming up to, as `ride_state()["segment"]` gives it.
+fn segment_state(s: &orqwa_app::segments::SegmentProgress) -> Variant {
+    let optional = |value: Option<f64>| value.map_or_else(Variant::nil, |v| v.to_variant());
+    vdict! {
+        "name" => s.segment.name.as_str(),
+        "length_m" => s.segment.end_m - s.segment.start_m,
+        "ahead_m" => &optional(s.ahead.map(|a| a.0)),
+        "ridden_m" => s.ridden.0,
+        "elapsed_s" => s.elapsed.as_secs_f64(),
+        "best_s" => &optional(s.best.map(|b| b.as_secs_f64())),
+        "avg_power" => &optional(s.avg_power.map(|p| p.0)),
+        "best_power" => &optional(s.best_power.map(|p| p.0)),
+    }
+    .to_variant()
+}
+
+/// A history entry's times on the rider's segments (R304): `[{name, start_m, length_m, time_s,
+/// avg_power, record}]`.
+fn segment_times(entry: &orqwa_app::HistoryEntry) -> VarArray {
+    let mut array = VarArray::new();
+    for (segment, record) in entry.record.segments.iter().zip(&entry.segment_records) {
+        let power = segment
+            .avg_power
+            .map_or_else(Variant::nil, |p| p.0.to_variant());
+        array.push(
+            &vdict! {
+                "name" => segment.name.as_str(),
+                "start_m" => segment.start.0,
+                "length_m" => segment.end.0 - segment.start.0,
+                "time_s" => segment.elapsed.as_secs_f64(),
+                "avg_power" => &power,
+                "record" => *record,
+            }
+            .to_variant(),
+        );
+    }
+    array
+}
+
 /// The page of a ride's activity, by platform id.
 fn uploads_dict(entry: &orqwa_app::HistoryEntry) -> VarDictionary {
     let mut dict = VarDictionary::new();
@@ -4380,6 +5240,16 @@ fn uploads_dict(entry: &orqwa_app::HistoryEntry) -> VarDictionary {
         dict.set(platform.as_str(), upload.url.as_str());
     }
     dict
+}
+
+/// Distant land as `{ground, water}` mesh arrays, its `skirt` drawn with its ground.
+fn horizon_arrays(land: &orqwa_world::Horizon, skirt: &orqwa_world::MeshData) -> VarDictionary {
+    let mut ground = land.ground.clone();
+    ground.append(skirt.clone());
+    vdict! {
+        "ground" => &mesh_arrays(&ground),
+        "water" => &mesh_arrays(&land.water),
+    }
 }
 
 /// Converts mesh data to the arrays Godot's `ArrayMesh` takes; `colors` is empty when the
@@ -4502,10 +5372,15 @@ fn map_color(feature: MapFeature, style: MapStyle) -> Color {
 
 /// A rider as `profile()` describes them: `{id, name, rider_mass_kg, bike_mass_kg, ftp_w,
 /// max_heart_rate_bpm, units, language, avatar, drivetrain, chainring, cog, power_zones_pct,
-/// heart_rate_zones_pct, default_difficulty_pct, map_style, voice, rides_per_week}` with `map_style`
-/// either `"coloured"` or `"dark"`, `voice` (R124) `"casual"`, `"plain"` or `"off"` and
-/// `rides_per_week` 0 for none.
+/// heart_rate_zones_pct, default_difficulty_pct, map_style, voice, gradient_colours,
+/// rides_per_week}` with `map_style` either `"coloured"` or `"dark"`, `voice` (R124) `"casual"`,
+/// `"plain"` or `"off"`, `gradient_colours` (R242) whether the elevation profile is coloured by
+/// gradient and `rides_per_week` 0 for none.
+/// `calorie_age` is an optional adult age (0 unset), `calorie_sex` is `female`, `male` or empty,
+/// and `calorie_effort` is `easy`, `moderate`, `hard` or empty (no assumed effort).
+/// `calorie_age_year` dates the displayed age so an open form can preserve it across New Year.
 fn profile_dict(id: &str, p: &Profile) -> VarDictionary {
+    let year = current_calendar_year();
     vdict! {
         "id" => id,
         "name" => p.name.as_str(),
@@ -4513,6 +5388,19 @@ fn profile_dict(id: &str, p: &Profile) -> VarDictionary {
         "bike_mass_kg" => p.bike_mass.0,
         "ftp_w" => p.ftp.0,
         "max_heart_rate_bpm" => p.max_heart_rate.0,
+        "calorie_age" => i64::from(p.calories.age(year).unwrap_or(0)),
+        "calorie_age_year" => i64::from(year),
+        "calorie_sex" => match p.calories.sex {
+            Some(CalorieSex::Female) => "female",
+            Some(CalorieSex::Male) => "male",
+            None => "",
+        },
+        "calorie_effort" => match p.calories.effort {
+            Some(CalorieEffort::Easy) => "easy",
+            Some(CalorieEffort::Moderate) => "moderate",
+            Some(CalorieEffort::Hard) => "hard",
+            None => "",
+        },
         "units" => match p.units {
             UnitSystem::Metric => "metric",
             UnitSystem::Imperial => "imperial",
@@ -4542,12 +5430,93 @@ fn profile_dict(id: &str, p: &Profile) -> VarDictionary {
             MapStyle::Dark => "dark",
         },
         "rides_per_week" => i64::from(p.rides_per_week.unwrap_or(0)),
+        "gradient_colours" => p.gradient_colours,
         "voice" => match p.voice {
             Voice::Casual => "casual",
             Voice::Plain => "plain",
             Voice::Off => "off",
         },
     }
+}
+
+/// A dictionary's boolean `key`, or `default` when it is missing or not a boolean.
+fn flag(data: &VarDictionary, key: &str, default: bool) -> bool {
+    data.get(key)
+        .and_then(|v| v.try_to::<bool>().ok())
+        .unwrap_or(default)
+}
+
+fn calorie_profile(data: &VarDictionary) -> CalorieProfile {
+    let text = |key: &str| {
+        data.get(key)
+            .and_then(|value| value.try_to::<GString>().ok())
+            .map(|value| value.to_string())
+            .unwrap_or_default()
+    };
+    let mut profile = CalorieProfile {
+        birth_year: None,
+        sex: match text("calorie_sex").as_str() {
+            "female" => Some(CalorieSex::Female),
+            "male" => Some(CalorieSex::Male),
+            _ => None,
+        },
+        effort: match text("calorie_effort").as_str() {
+            "easy" => Some(CalorieEffort::Easy),
+            "moderate" => Some(CalorieEffort::Moderate),
+            "hard" => Some(CalorieEffort::Hard),
+            _ => None,
+        },
+    };
+    let age = data
+        .get("calorie_age")
+        .and_then(|value| value.try_to::<i64>().ok())
+        .and_then(|value| u8::try_from(value).ok());
+    let year = data
+        .get("calorie_age_year")
+        .and_then(|value| value.try_to::<i64>().ok())
+        .and_then(|value| u16::try_from(value).ok())
+        .filter(|year| (1..=9999).contains(year))
+        .unwrap_or_else(current_calendar_year);
+    profile.set_age(age, year);
+    profile
+}
+
+fn current_calendar_year() -> u16 {
+    godot::classes::Time::singleton()
+        .get_date_dict_from_system()
+        .get("year")
+        .and_then(|value| value.try_to::<i64>().ok())
+        .and_then(|year| u16::try_from(year).ok())
+        .unwrap_or(0)
+}
+
+fn calorie_details(estimate: orqwa_session::calories::Estimate) -> String {
+    use orqwa_session::calories::Basis;
+    let tr = |message: &str| {
+        TranslationServer::singleton()
+            .translate(message)
+            .to_string()
+    };
+    // i18n-begin
+    let mut details = tr(match estimate.basis {
+        Some(Basis::Power) => "Estimated calories based on power (24% efficiency).",
+        Some(Basis::HeartRate) => "Estimated calories based on heart rate, age, sex and weight.",
+        Some(Basis::AssumedEffort) => {
+            "Rough calorie estimate based on your assumed effort and weight."
+        }
+        Some(Basis::Mixed) => "Estimated calories based on different sources during this ride.",
+        None => {
+            "No calorie estimate. Connect power, or add your age and sex for heart rate, or choose an assumed effort in Rider settings."
+        }
+    });
+    if estimate.incomplete && estimate.energy.is_some() {
+        details.push('\n');
+        details.push_str(&tr(
+            "Only recorded seconds with enough information are included.",
+        ));
+    }
+    // i18n-end
+    details
 }
 
 /// The voice a dictionary shaped like `profile()` names (R124), the casual one by default.
@@ -4567,7 +5536,9 @@ fn voice_of(data: &VarDictionary) -> Voice {
 /// A moment of a ride (R124) as `{kind, …}`: `climb_topped {index, elapsed_s, grade_pct}`,
 /// `climb_record {index, elapsed_s, gain_s}`, `halfway {distance_m}`, `one_to_go`,
 /// `distance {distance_m}`, `power_peak {duration_s, power_w}`, `step_held {index, power_w}`,
-/// `first_ride {course}`, `streak {rides}` or `week_plan {rides, planned}`; `index` counts climbs from 0, as `climbs()` does.
+/// `first_ride {course}`, `streak {rides}`, `week_plan {rides, planned}`, `segment_done {name,
+/// elapsed_s}`, `segment_record {name, elapsed_s, gain_s}` or `segment_ahead {name,
+/// distance_m}`; `index` counts climbs from 0, as `climbs()` does.
 fn moment_dict(moment: &Moment) -> VarDictionary {
     let index = |i: usize| i64::try_from(i).unwrap_or(0);
     match *moment {
@@ -4604,6 +5575,26 @@ fn moment_dict(moment: &Moment) -> VarDictionary {
             "index" => index(i),
             "elapsed_s" => elapsed.as_secs_f64(),
             "gain_s" => gain.as_secs_f64(),
+        },
+        Moment::SegmentDone { ref name, elapsed } => vdict! {
+            "kind" => "segment_done",
+            "name" => name.as_str(),
+            "elapsed_s" => elapsed.as_secs_f64(),
+        },
+        Moment::SegmentRecord {
+            ref name,
+            elapsed,
+            gain,
+        } => vdict! {
+            "kind" => "segment_record",
+            "name" => name.as_str(),
+            "elapsed_s" => elapsed.as_secs_f64(),
+            "gain_s" => gain.as_secs_f64(),
+        },
+        Moment::SegmentAhead { ref name, distance } => vdict! {
+            "kind" => "segment_ahead",
+            "name" => name.as_str(),
+            "distance_m" => distance.0,
         },
         Moment::Halfway { distance } => vdict! {
             "kind" => "halfway",
@@ -4734,7 +5725,7 @@ mod sample_course_tests {
             unreachable!()
         };
         assert_eq!(summary.elevation_source, ElevationSource::Terrain);
-        app.build_world();
+        app.build_world(false, orqwa_app::WHOLE_WORLD);
         let ready = |e: &AppEvent| matches!(e, AppEvent::WorldReady { .. });
         let AppEvent::WorldReady {
             fallback_samples, ..
@@ -4773,6 +5764,55 @@ fn data_dir() -> PathBuf {
         return paths::android_shared_data_dir(shared);
     }
     paths::data_dir()
+}
+
+/// Free storage on Android, for the check before a world is built (ADR 0040).
+#[cfg(target_os = "android")]
+mod android_storage {
+    use std::path::Path;
+
+    use orqwa_devices::android::jni::objects::JValue;
+    use orqwa_devices::android::jni::{self, JavaVM, jni_sig, jni_str};
+
+    /// The storage this app may still use on the filesystem holding `dir`, as Java's
+    /// `File.getUsableSpace` tells it, Rust's standard library having no way to ask. Asked of
+    /// the nearest directory there is: Java answers 0 for one that is missing.
+    pub(super) fn free(dir: &Path) -> Option<u64> {
+        // Unchecked, the world's store may not fit: the low-memory kill again.
+        let skipped = |why: &dyn std::fmt::Display| {
+            tracing::warn!(%why, "cannot tell the free storage; not checked");
+        };
+        let Some(dir) = dir.ancestors().find(|dir| dir.is_dir()) else {
+            skipped(&"no directory of the cache is there");
+            return None;
+        };
+        let Some(dir) = dir.to_str() else {
+            skipped(&"the cache path is not UTF-8");
+            return None;
+        };
+        // Set when Android loaded the library (`JNI_OnLoad`).
+        let vm = JavaVM::singleton()
+            .inspect_err(|error| skipped(error))
+            .ok()?;
+        let free = vm.attach_current_thread(|env| -> jni::errors::Result<i64> {
+            let path = env.new_string(dir)?;
+            let file = env.new_object(
+                jni_str!(jni = orqwa_devices::android::jni, "java/io/File"),
+                jni_sig!(jni = orqwa_devices::android::jni, "(Ljava/lang/String;)V"),
+                &[JValue::Object(&path)],
+            )?;
+            env.call_method(
+                &file,
+                jni_str!(jni = orqwa_devices::android::jni, "getUsableSpace"),
+                jni_sig!(jni = orqwa_devices::android::jni, "()J"),
+                &[],
+            )?
+            .j()
+        });
+        free.inspect_err(|error| skipped(error))
+            .ok()
+            .and_then(|free| u64::try_from(free).ok())
+    }
 }
 
 /// ORQWA's own folder in Android's shared storage, from the APK's plugin.

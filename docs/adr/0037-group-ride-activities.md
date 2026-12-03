@@ -26,7 +26,7 @@ countdown clears every readiness acknowledgment. Membership generations prevent 
 rider's preparation from readying a replacement in the same roster slot. Countdown freezes
 the selection only when every admitted participant, including the host, is ready.
 
-Course transfers carry `.tqc` inputs, not built worlds or video. Structured workout transfer
+Course transfers carry `.oqc` inputs, not built worlds or video. Structured workout transfer
 uses a bounded binary wire representation preserving FTP shares and absolute watt targets,
 ramps, free steps, cadence and cues. It is independent of the rider's FTP; no watts-to-FTP
 conversion is performed. The `.oqw` basename identifies the normalized wire artifact; app
@@ -126,6 +126,10 @@ permission rather than silently widening the rider's separate-home choice.
 The popup uses the existing touch-scroll helper and native release actions for whole-card
 selection, so finger swipes scroll without changing connection permissions. Gesture tests
 exercise the popup's actual cards as well as tap selection.
+
+Amended 2026-11-03 (R197, ADR 0035 "The organizer's connection choice"): only the organizer
+sees the popup. The invitation carries the choice and joiners follow it without a popup;
+the joining page names it instead.
 
 The first step implements activity/readiness types, normalized workout wire encoding,
 streaming content helpers and a course archive validator. Tests exercise the existing real
@@ -229,8 +233,9 @@ opening audio settings cannot consume or suppress the rider's voice activation r
 
 The app now renders up to seven remote riders beside the local rider and ghosts, with
 matching map/profile markers and HUD distance gaps. Eight fixed histories are bound to
-local membership generations. Positions interpolate 100 ms behind packet arrival,
-extrapolate for at most 300 ms, hold briefly, then disappear after two seconds. Reordered,
+local membership generations. Initially, positions interpolated 100 ms behind packet arrival
+(superseded by Shared rider playback below), extrapolated for at most 300 ms, held briefly,
+then disappeared after two seconds. Reordered,
 invalid and departed state cannot extend a previous membership's motion. Heart rate is
 absent from remote motion and never leaves the local activity.
 
@@ -255,6 +260,119 @@ tests cover rule replication, readiness reset, local/remote power separation and
 session tests cover simulation/ERG behavior, and saved FIT tests cover recording isolation.
 Seven-rider review images use presentation fixtures, separately from transport tests. Native
 trainer feel, audio permissions, cross-home connectivity and GPU frame rate remain manual.
+
+### Group-based Keep together — 2026-11-04 (#504, R211)
+
+This supersedes the organizer-based reference above. Every client computes a reference
+from live local motion and current validated peer motion, excluding its own accepted echo.
+Organizer identity is never an input. A rider moving at more than 0.5 m/s participates,
+including while coasting; stationary, paused and finished riders do not anchor the group.
+Disconnected/away memberships and reconnecting clients supply no peer reference. Arrival
+and source age retain the two-second cutoff; weight is one through 800 ms (R215), then
+falls linearly to zero at two seconds. Local motion has weight one.
+
+For distance and speed separately, find the centre `c` where
+`sum(w * (x - c) / hypot(x - c, s)) = 0`, using scales `s` of 12.5 m and 0.5 m/s.
+Each rider's influence is bounded by its freshness weight and varies continuously with
+position, speed and weight. Two fresh moving riders share their midpoint. A distant sprinter
+cannot pull two fresh coincident riders' reference more than `s / sqrt(3)` away from them,
+retaining the existing modest outlier-assistance bound. The strictly decreasing balance has
+one root between the minimum and maximum values; at most 64 bisections bound per-frame work.
+At least one eligible peer is required. Multiply the resulting band by the freshest eligible
+peer's weight. This prevents an isolated stale peer from retaining full assistance through
+normalized weights. Stopped local riders may receive help when they resume pedaling, but
+supply no stationary anchor.
+
+This continuous calculation replaces the initial median-centred clamp (R214). At a 75 m
+two-rider gap, reducing one weight just below one switched that median from the midpoint to
+the local rider. The requested band jumped as source age crossed 500 ms, even without a new
+packet or movement. The applied rate limit softened each jump but left repeated fluctuations.
+The replacement preserves the equal-weight midpoint without that weight-boundary jump and
+keeps stale/outlier influence bounded.
+
+The existing 5 m position dead zone, relative-speed damping and ±2 percentage-point limit
+remain. The applied band changes by at most one gradient percentage point per second,
+including after outlier, membership and authority changes. With no eligible peers it returns
+to zero within two seconds; a stale peer's target is already zero at its cutoff. Stopping
+pedaling, pausing, finishing, disabling Keep together or leaving clears the band immediately.
+Drafting retains its authority-transition blend while a source supplies shelter. R215 below
+refines the drafting curve and filters applied effects. The band uses its own rate limit
+across authority changes rather than changing reference with the organizer.
+Feedback reads the final applied effect. Measurements, ERG targets and assisted-record
+eligibility retain the rules above. No wire-format or protocol-version change is needed.
+
+Tests cover role/slot permutations, a two-rider midpoint, an unaffected pack centre,
+bounded sprint influence, stopped/coasting/stale riders, transitions and closed-loop motion.
+Continuity regressions sweep sample age through 500 ms and the stale cutoff at steady
+two-rider gaps/speeds, vary a four-rider split pack's weight and replay 5 Hz updates delayed
+by 400 ms while buffered playback retains an exact 75 m gap.
+Native trainer feel remains a manual acceptance check.
+
+### Live assistance timing and drafting — 2026-11-04 (R215)
+
+The 300 ms missing-data prediction was shared by buffered playback and live assistance.
+That is shorter than ordinary publication, host fan-out and receiver coalescing together.
+The live peer therefore stopped moving between healthy packets and jumped forward on the
+next one. Fading from 500 ms also treated ordinary delivery as a disappearing rider. A ride
+trace on the initial R214 implementation still varied applied support from 51% to 65% at
+a steady 75 m gap, and drafting from zero to 93% at a steady 3 m gap.
+
+Live prediction now covers the existing 800 ms delivery budget; older positions hold while
+their influence fades to zero at two seconds. The same budget supplies the freshness grace.
+The app calculates assistance before its next physics step, so it queries peers at the last
+published live local sample's time when that sample still matches local position/speed.
+Freshness uses the current clock independently, preventing an earlier query from reviving
+old data. New/jumped positions fall back until their new sample is published. The local
+accepted echo is still excluded. None of this changes buffered playback: its 800 ms delay,
+300 ms missing-data prediction, interpolation, source histories and shared gap displays stay
+as before.
+
+Drafting formerly reached maximum shelter at exactly zero gap and disappeared immediately
+when the peer moved infinitesimally behind. It now supplies no shelter through a 1 m forward
+clearance. From 1 to 3 m it uses `smoothstep((gap - 1) / 2)`; from 3 to 15 m it uses
+`((15 - gap) / 12)^2`. Both meet at full shelter, capped at 30% aerodynamic reduction; other
+gaps supply none. The strongest eligible peer wins, without stacking.
+
+The actual applied drag and nonzero band targets follow a first-order response with a 0.5 s
+time constant, using `1 - exp(-dt / 0.5)` independently of frame rate. Keep together also
+retains its one-percentage-point-per-second slew limit; a zero target follows that limit
+directly so loss fades fully within two seconds. Drafting clears immediately without an
+eligible source, including while abreast, behind, expired, or during handover. Local safety
+and disabled rules clear immediately. Feedback reads these same applied effects; this is
+not display-only smoothing. Telemetry, recording and ERG targets remain live and unmodified.
+
+Regressions include wire-rounded ride traces at steady 0, 3 and 75 m gaps through 5 Hz
+publication, 90–510 ms delivery jitter, reordered packets and isolated loss. They check zero
+abreast drafting, effective shelter/support and less than two percentage points of applied
+variation after settling. Slow-frame sample-time alignment and stale expiry are separate
+checks. Existing two-screen motion/overtake tests continue to protect playback.
+
+### Position-constrained assistance and real-time motion — 2026-11-08 (R233)
+
+The original critically damped band could reverse its position effect: a fast rider still
+behind the middle received braking, and the rider ahead support. R209 documented that
+behavior and a regression explicitly expected it. R233 supersedes it: the group middle
+determines the allowed direction, while relative speed may only reduce the restoring force
+to zero. The robust reference, freshness weights, five-metre middle dead zone and ±2
+gradient-percentage-point bound remain. The organizer has no special role.
+
+Each request retains the reference's position constraint. Before filtering, cancel any old
+band that now points away from the middle, including when a corrected position crosses it.
+New effects still ramp under the existing response and slew limit. With no eligible peer,
+retain the existing bounded fade. Direction cancellation is an explicit exception to the
+ordinary slew limit; retaining wrong-direction assistance to meet that limit is forbidden.
+The session invalidates its cached trainer command when a band clears or reverses, or
+drafting clears, so its one-second throttle and 0.1-point gradient threshold cannot leave
+an obsolete effect on the trainer. ERG targets remain unchanged.
+
+Investigation also reproduced sustained front support and back braking while the back lost
+ground with a slow-rendering client. Godot 4.7.2 caps process delta during slow frames, but
+group state is timestamped with real monotonic elapsed time. Advancing physics with the
+capped delta made reported virtual speed exceed actual progress per real second. The
+extension now supplies real monotonic frame duration to the Rust app, matching the group
+clock; explicit accelerated simulation remains separate. A five-fps Godot regression checks
+that riding time follows real elapsed time, alongside the direction and command regressions.
+No wire-format change is needed, and buffered presentation remains unchanged.
 
 ### Android publication and diagnostics repair — 2026-10-29
 
@@ -396,10 +514,10 @@ tests open voice on silent audio, so these restarts are tested without audio har
 
 ### Courses riders already have — 2026-11-01
 
-A joiner found an existing course only under its hash-derived name (#435). A `.tqc` sent
+A joiner found an existing course only under its hash-derived name (#435). A `.oqc` sent
 beforehand and imported under the rider's own name was downloaded again, and so was any copy
 the app had changed since: renaming, importing, a new map picture, countries or map detail
-rewrite the archive. Worse, a received `<hash>.tqc` changed since then made publication fail,
+rewrite the archive. Worse, a received `<hash>.oqc` changed since then made publication fail,
 so the rider could not prepare that course again.
 
 Each course selection now also carries a **course key**: SHA-256 of key material the storage
@@ -408,7 +526,7 @@ layer reads from the archive without unpacking it. The material is the manifest 
 the map picture (`map.png`, legacy `preview.png`) by path, stored CRC-32 and uncompressed
 size, sorted by path and length-prefixed. Renaming, importing under another name, a new
 picture or countries keep the key; other route, data or manifest changes, map detail among
-them, change it. Before downloading, a joiner keys every `.tqc` in its library, which costs a
+them, change it. Before downloading, a joiner keys every `.oqc` in its library, which costs a
 zip directory and manifest per course, so no index or cache is kept, and rides the first
 match without downloading. Courses open in shared mode in a group, so the match is not
 changed while riding.
@@ -448,8 +566,10 @@ optional workout in the shared encoding without its cues, 1 MiB in all. It is ne
 disk, published or ridden, and carries no route, map data or path. A course with a larger
 picture is previewed without it. The organizer's app builds it on a blocking worker from the
 course's manifest and map picture, halving pictures wider than 640 pixels with a box filter
-through the workspace's existing `png` crate: the link's flow-control windows make every
-kilobyte take time, and half the size arrives about three times sooner.
+through the workspace's existing `png` crate: the link's flow-control windows then made every
+kilobyte take time, and half the size arrived about three times sooner. Since #535 widened
+those windows (ADR 0035, Transfer windows) the halving mainly keeps previews small on slow
+uplinks.
 
 The organizer's lobby holds the latest preview in memory and names it in a `Preview` control
 of its content identity, a new `ContentKind::Preview`, at most every 500 ms however fast the
@@ -466,3 +586,130 @@ and selections cannot name it. A malformed or unfetchable preview is only not sh
 
 Previews add a fuzz target with round-trip properties and seeds. Protocol/invitation
 version 13 and ALPN `orqwa-group/13` require matching builds and fresh codes.
+
+### Shared rider playback — 2026-11-02
+
+The arrival-time smoother treated each packet's journey as riding time. Two retained
+samples and a 100 ms delay could not cover even the 200 ms publication interval, much less
+host fan-out and receiver coalescing. A delayed packet changed interpolation speed or
+replaced an extrapolated position with an older one. Each computer also compared these
+delayed friends against its live local rider, so two friends could both see themselves ahead.
+
+App lobbies now return every host-accepted state to every rider, including its sender.
+The organizer consumes the same validated, wire-rounded state as its friends. State events
+include the local echo only for app lobbies; legacy CLI behavior stays unchanged. The same
+eight slots, 5 Hz limits and bounded mailboxes apply, with at most eight forwarded streams
+per connection as the existing receive budget already permits. Self-echoed state remains
+authenticated by the organizer's link; peers still cannot assert another sender. Voice
+continues to refuse self packets. Protocol/invitation version 14 and ALPN `orqwa-group/14`
+prevent older clients interpreting the new echo as a protocol violation.
+
+Each membership keeps sixteen samples indexed by their shared-clock source timestamps.
+All avatars, including the local rider, play 800 ms behind the shared clock: three 200 ms
+publication/coalescing periods plus 200 ms for ordinary network jitter. Arrival times only
+measure freshness. A monotone cubic uses endpoint speeds without overshooting a stopped
+rider; power and cadence interpolate between the same samples. Missing samples can predict
+at most 300 ms before holding. The greater of source and arrival age retires state after two
+seconds, so a freshly delivered old packet cannot revive a stale rider. Reentry, backward
+course jumps, authority changes and reused memberships discard incompatible history.
+
+The app supplies one view with the local presentation distance and all peers. The road,
+map/profile markers and both gaps panels use it; the binding's `position_m` is distinct from
+live `distance_m`. Before a local accepted echo, or while reconnecting, peers are omitted
+rather than compared against a different timeline. Physics, HUD values, trainer controls,
+workouts and recording retain live local state. Assistance predicts on the current clock
+and excludes the local echo. Outgoing state is stamped after each frame's physics step.
+
+Deterministic frame traces cover differing local clock epochs, jitter up to 510 ms, reordered
+delivery, bursts, isolated loss, close overtakes, acceleration, stopping and stale reentry.
+Loopback transport tests check identical host-accepted samples on both computers including
+self echoes; app tests check presentation/recording isolation and own-echo assistance
+exclusion. No service, endpoint, dependency or rider control changes. The shared start still
+uses the existing half-RTT estimate; arbitrary network outages cannot provide exact current
+positions. Cross-home and native trainer acceptance remain manual.
+
+### Reusable lobby — 2026-11-08
+
+R237 separates ending an activity from closing group networking. The authenticated organizer
+can end the selected revision during countdown or riding; the app does the same when its
+local ride finishes. Each app releases its trainer, saves its own samples and returns to
+Group Rides. A participant finishing locally does not end the shared activity. Structured
+workouts on courses retain their existing continuation to the course finish.
+
+Protocol/invitation version 16 and ALPN `orqwa-group/16` add a reliable organizer-only
+`Lobby(ended_revision)` control. The activity actor retains its revision high-water mark
+and membership generations while clearing selection, readiness, selected-content serving,
+entry permissions, start/workout clocks and motion. The app cancels preparation and fallback
+standby work, clears launch state and retains the original lobby and voice owners, consent,
+microphone gates, local mutes and assistance choices. Reusing content still requires a new
+selection revision and fresh readiness. Initial admission/reconnection controls include the
+last ended revision before any current selection/running state, so missing an end during a
+dropout cannot leave a rider locked into the previous course.
+
+App state datagrams append the selection revision to the existing fixed state encoding.
+Previous-revision packets are discarded under the existing bounded ingress budgets, including
+across successive rides with new elapsed clocks. Motion histories clear without renewing
+connection ingress allowances or voice generations. Revision-bound end requests cannot stop
+a later activity. CLI single-course lobbies keep their existing state encoding and lifecycle.
+No endpoint, service or dependency changes.
+
+### Organizer setup before starting — 2026-11-08
+
+R238 keeps one organizer-local preferred fallback while the group is in the lobby. Choosing
+it immediately sends a private consent-only request over the authenticated group connection,
+independent of activity selection and readiness. The bounded request has its own epoch and
+deadline; only its authenticated selected member can answer it. Replacing the choice, departure
+and timeout withdraw it. Consent and preference persist across activities for that membership.
+After the shared start, the existing coordinator prefers that member when every rider is ready,
+then uses the unchanged reachability, activity/epoch binding and standby preparation. No standby
+links open before riding. An accepted request answers subsequent standby offers automatically;
+a decline permits the normal automatic alternative without asking that member again.
+Leaving or replacing a membership clears its preference; queued choices bind its generation.
+Activity changes and returning to the lobby retain a preference for a member still present.
+
+The countdown's Cancel action occupies the reserved Start slot. The separate End course for
+everyone action appears only in the in-ride group panel. Both use the existing revision-bound
+activity end. Protocol/invitation version 17 and ALPN `orqwa-group/17` distinguish the two new
+consent controls from older clients. No endpoint, service or dependency changes.
+
+### Automatic fallback in the lobby — 2026-11-09
+
+R239 moves the coordinator's initial automatic candidate selection into the lobby. The first
+eligible connected friend is asked using the existing consent-only controls, independent of
+activity selection and readiness. A manual choice takes precedence. Pending requests and
+accepted members are left alone; declined or timed-out members are skipped until explicitly
+chosen again or replaced by a new membership. Departure permits the next eligible candidate.
+No standby links are prepared until the shared ride has started and everyone is ready.
+
+Once the original organizer is lost and the fallback becomes organizer during a ride, the
+existing in-ride automatic selection and consent still arrange a replacement fallback. The
+initial lobby decision and consent remain valid across subsequent activities. No protocol,
+endpoint, service or dependency changes.
+
+Cancelling a standby discards departures observed only on its disposable links. They become
+group departures only when a takeover commits; the original authority's roster remains valid
+while it stays connected. This keeps old standby teardown from removing the organizer before
+the next activity's fallback can be prepared.
+
+### Assistance before a selection — 2026-11-11
+
+Riders learned the organizer's drafting and keep-together choices only from a selection, so
+until one was shared, or when the organizer changed them while it was being prepared, their
+lobby kept showing both as on (#557). A new organizer-only `Assistance` control carries the two
+choices whenever they change before the countdown; joiners apply it only before the start.
+Newcomers receive it with their initial controls unless the choices are the defaults, and every
+selection still repeats them. The organizer's change is acknowledged by its lobby actor rather
+than dropped on a full queue, as only the latest choice counts. Protocol/invitation version 18
+and ALPN `orqwa-group/18` keep older clients from silently missing it. No endpoint, service or
+dependency changes.
+
+### Withdrawing before the start — 2026-11-15
+
+R252 lets the organizer end the selected revision before the countdown, not only during it or
+while riding (#556). The activity actor's end no longer requires a started activity, only the
+current selection's revision, and sends the same `Lobby(ended_revision)` control. Friends
+already took that control before a start: it stops selected-content serving, so their
+downloads end, and their apps cancel world building as for any end. The organizer's app also
+drops a newer choice still being hashed, so nothing ended is shared afterwards. A delayed or
+repeated end still cannot touch a later revision. The control and its meaning are unchanged, so
+no protocol or invitation version change; no endpoint, service or dependency changes.

@@ -1,11 +1,22 @@
 #!/usr/bin/env sh
 # Builds the Android APK (ADR 0024) in the Android container: ORQWA's core for 64-bit ARM, the
 # project copied to a build folder with what only Android needs (its export preset, ORQWA's
-# Android plugin and Godot's Android build), exported to dist/ORQWA-android-arm64.apk.
+# Android plugin and Godot's Android build), exported unsigned to
+# dist/ORQWA-android-arm64-unsigned.apk and signed with the debug key to
+# dist/ORQWA-android-arm64.apk. ORQWA_ANDROID_UNSIGNED=1 stops before signing, as CI does: it
+# signs in a job of its own (scripts/sign-android.sh), so the release key is never present while
+# a build runs third-party code. ORQWA_ANDROID_EXPORT=release exports Godot's release build
+# rather than its debug build, for releases.
 # The project itself stays as it is: Android's texture formats alone would re-import every
 # texture into the committed .import files.
 # Usage: scripts/android.sh scripts/build-android.sh [debug|release]
 set -eu
+
+if [ -n "${ORQWA_RELEASE_KEYSTORE:-}${ORQWA_RELEASE_KEYSTORE_PASSWORD:-}" ]; then
+    echo 'The release key must not be present during a build: sign afterwards with' >&2
+    echo 'scripts/sign-android.sh.' >&2
+    exit 1
+fi
 
 profile="${1:-debug}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,6 +28,10 @@ case "$profile" in
     debug) cargo_flags="" ;;
     release) cargo_flags="--release" ;;
     *) echo "usage: $0 [debug|release]" >&2; exit 1 ;;
+esac
+case "${ORQWA_ANDROID_EXPORT:-debug}" in
+    debug | release) export_kind="${ORQWA_ANDROID_EXPORT:-debug}" ;;
+    *) echo "ORQWA_ANDROID_EXPORT must be debug or release" >&2; exit 1 ;;
 esac
 
 # ORQWA's core, with FFmpeg as the image builds it for Android and bindgen reading Android's
@@ -67,27 +82,13 @@ cp "$stage/plugin/build/outputs/aar/orqwa-android-release.aar" \
 
 godot --headless --path "$stage/app" --import >/dev/null 2>&1 || true
 mkdir -p "$root/dist"
+unsigned="$root/dist/ORQWA-android-arm64-unsigned.apk"
 apk="$root/dist/ORQWA-android-arm64.apk"
-rm -f "$apk"
-# With the release key (CI, for tagged releases: ADR 0024), the APK riders install. Without it the
-# debug key, as Android Studio keeps one per developer: in the Gradle volume, not the image, so a
-# rebuilt image still signs alike and an update installs over the APK already on a device.
-# The release key keeps the alias it was made with, before the rename from Torqa.
-if [ -n "${ORQWA_RELEASE_KEYSTORE:-}" ]; then
-    : "${ORQWA_RELEASE_KEYSTORE_PASSWORD:?Set it with ORQWA_RELEASE_KEYSTORE}"
-    GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$ORQWA_RELEASE_KEYSTORE" \
-        GODOT_ANDROID_KEYSTORE_RELEASE_USER=torqa \
-        GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$ORQWA_RELEASE_KEYSTORE_PASSWORD" \
-        godot --headless --path "$stage/app" --export-release "Android" "$apk"
-else
-    keystore=/root/.gradle/orqwa-debug.keystore
-    test -s "$keystore" || keytool -genkeypair -keystore "$keystore" -storepass android \
-        -alias androiddebugkey -keypass android -keyalg RSA -validity 10000 \
-        -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
-    GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$keystore" \
-        GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey \
-        GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android \
-        godot --headless --path "$stage/app" --export-debug "Android" "$apk"
+rm -f "$unsigned" "$apk"
+# The export preset leaves the APK unsigned (package/signed=false).
+godot --headless --path "$stage/app" "--export-$export_kind" "Android" "$unsigned"
+test -s "$unsigned" || { echo "no APK exported" >&2; exit 1; }
+echo "Built $unsigned"
+if [ -z "${ORQWA_ANDROID_UNSIGNED:-}" ]; then
+    "$root/scripts/sign-android.sh" "$unsigned" "$apk"
 fi
-test -s "$apk" || { echo "no APK exported" >&2; exit 1; }
-echo "Built $apk"

@@ -7,7 +7,7 @@ use orqwa_domain::workout::Plan;
 use orqwa_net::activity::{Assistance, ContentId, ContentKind, CourseKey, Selection};
 use orqwa_net::code::{Invite, Reply};
 use orqwa_net::content::{self, Source};
-use orqwa_net::link::{ConnectOptions, Host, Joiner};
+use orqwa_net::link::{ConnectOptions, Credential, Ending, Host, Joiner};
 use orqwa_net::lobby::{
     HostLobby, JoinerLobby, LobbyEvent, RideProgress, Rider, SharedActivity, Stage,
 };
@@ -20,7 +20,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use super::preview::Choice;
-use super::{Phase, Previewed, Snapshot, VoiceControls};
+use super::{Phase, Previewed, Refusal, Snapshot, VoiceControls};
 use crate::Kind;
 use std::sync::{Arc, atomic::Ordering};
 
@@ -33,12 +33,13 @@ pub(super) enum Command {
     Preparing(u8),
     Ready(bool),
     Start,
+    End(u64),
     Enter,
     WorkoutPause(bool),
     WorkoutSkip(Duration),
     Handover(RiderId),
-    /// Ask this rider to stand in as fallback organizer (#426).
-    Fallback(RiderId),
+    /// Selects this membership as fallback, with an offer only after the shared start.
+    Fallback(RiderId, u64),
     HandoverAnswer(bool),
     HandoverCancel,
     Remove(RiderId),
@@ -48,6 +49,12 @@ pub(super) enum Command {
     /// Lose the connection to the organizer as a failing network would.
     #[cfg(test)]
     LoseConnection,
+    /// End the connection to the organizer for good, neither removed nor the group ended.
+    #[cfg(test)]
+    EndConnection,
+    /// Change the network under this rider's sockets, as moving to another one would.
+    #[cfg(test)]
+    MoveNetwork,
     Failure(String),
     Voice(u64, bool, bool, bool, f32),
     Volume(f32),
@@ -267,6 +274,22 @@ struct Audio {
 }
 
 /// Opens voice on `port` with the chosen devices; app tests may ask for silent audio instead.
+/// Why the organizer's reply added nobody, in words for the rider beside their field (R195);
+/// `None` for failures that are no fault of the paste.
+fn refusal(error: &orqwa_net::lobby::LobbyError) -> Option<Refusal> {
+    use orqwa_net::code::CodeError;
+    use orqwa_net::link::LinkError;
+    use orqwa_net::lobby::LobbyError;
+    match error {
+        LobbyError::Link(LinkError::Code(CodeError::WrongRide)) => Some(Refusal::OtherRide),
+        LobbyError::Link(LinkError::Code(_)) => Some(Refusal::Invalid),
+        LobbyError::Link(LinkError::Replay) => Some(Refusal::Again),
+        LobbyError::Link(LinkError::Full) => Some(Refusal::Full),
+        LobbyError::Started => Some(Refusal::Started),
+        _ => None,
+    }
+}
+
 async fn open_voice(
     backend: AudioBackend,
     port: orqwa_net::voice::VoicePort,
@@ -341,7 +364,9 @@ mod audio_tests;
 pub(super) struct Request {
     pub(super) audio: AudioBackend,
     pub(super) voice_controls: Arc<VoiceControls>,
-    pub(super) invite: Option<String>,
+    /// The invitation to answer, with the certificate to answer it with: kept to join the
+    /// same group again in the same seat (#536).
+    pub(super) invite: Option<(String, Credential)>,
     pub(super) rider: Rider,
     pub(super) options: ConnectOptions,
     pub(super) data: PathBuf,
@@ -371,7 +396,11 @@ pub(super) async fn run(
     if let Err(error) = run_inner(request, &mut commands, &updates, &mut snapshot, &mut local).await
     {
         snapshot.phase = Phase::Failed;
-        snapshot.report(Kind::GroupRide, error);
+        if snapshot.reply_expired {
+            snapshot.error = error;
+        } else {
+            snapshot.report(Kind::GroupRide, error);
+        }
         snapshot.invite.clear();
         snapshot.reply.clear();
     }
@@ -391,17 +420,38 @@ async fn run_inner(
     tokio::fs::create_dir_all(&temp.0)
         .await
         .map_err(|e| e.to_string())?;
-    let mut session = if let Some(invite) = request.invite {
+    // A fallback's links answer the new organizer with the same certificate, so a friend
+    // joining it again later gets their seat back too (#536).
+    let credential = request
+        .invite
+        .as_ref()
+        .map(|(_, credential)| credential.clone());
+    let mut session = if let Some((invite, credential)) = request.invite {
         let invite = Invite::from_code(&invite, policy).map_err(|e| e.to_string())?;
-        let joiner = Joiner::lobby(invite, &request.options)
+        let mode = invite.setup.mode();
+        // Taken before the joiner starts its own, so never later than the reply's real end.
+        let until = std::time::Instant::now() + request.options.reply;
+        let joiner = Joiner::lobby_as(&request.rider.name, invite, &request.options, &credential)
             .await
             .map_err(|e| e.to_string())?;
         snapshot.reply = joiner.reply().to_code(policy).map_err(|e| e.to_string())?;
-        snapshot.reachability = Some(joiner.reply().reachability());
+        snapshot.reachability = Some(joiner.reply().reachability(mode));
+        snapshot.reply_until = Some(until);
         updates.send_replace(snapshot.clone());
         let lobby = JoinerLobby::join(joiner, request.rider.clone())
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| {
+                // Not added in time, or blocked: the rider makes a new reply and reads why
+                // beside it rather than as a failure (#574). The organizer stops waiting for
+                // an added reply's connection after one window, so the reply ends there too.
+                snapshot.reply_expired = std::time::Instant::now() >= until
+                    || matches!(
+                        e,
+                        orqwa_net::lobby::LobbyError::Link(orqwa_net::link::LinkError::Replay)
+                    );
+                e.to_string()
+            })?;
+        snapshot.reply_until = None;
         snapshot.me = lobby.me().value();
         Session::Join(lobby)
     } else {
@@ -415,6 +465,7 @@ async fn run_inner(
     };
     let mut handover =
         super::handover::Coordinator::new(request.options.clone(), request.rider.clone());
+    handover.credential = credential;
     let (root, epoch, organizer) = match &session {
         Session::Host(l) => (l.root(), l.epoch(), l.organizer()),
         Session::Join(l) => (l.root(), l.epoch(), l.organizer()),
@@ -441,6 +492,9 @@ async fn run_inner(
     let mut audio = JoinSet::new();
     let mut scans = JoinSet::new();
     let mut microphone_test: Option<AudioTest> = None;
+    // The output the rider last said how they listen on; `None` takes the next one voice
+    // opens, as after joining or choosing devices right after being asked (R194).
+    let mut listening_for: Option<String> = None;
     let mut mic_starts = JoinSet::new();
     // Voice to restart once a link allows, and whether with the microphone on.
     let mut resume_voice: Option<bool> = None;
@@ -482,13 +536,30 @@ async fn run_inner(
                 }
                 let result = match command {
                     Command::Handover(id) => handover.propose(&session,snapshot,id),
-                    Command::Fallback(id) => handover.choose_fallback(&session,snapshot,id),
+                    Command::Fallback(id,generation) => {
+                        if snapshot.generations[usize::from(id.value())] == generation {
+                            handover.choose_fallback(&session,snapshot,id)
+                        } else {Err("The selected friend has left the group.".into())}
+                    },
                     Command::HandoverAnswer(accepted) => handover.answer(&session,snapshot,accepted),
                     Command::HandoverCancel => {
                         if snapshot.host || snapshot.successor == Some(snapshot.me) {handover.cancel(&session,snapshot)}
                         else {Err("Only the organizer or selected successor can cancel this request.".into())}
                     }
-                    Command::Admit(text) => match &session {Session::Host(l)=>match Reply::from_code(&text,policy) {Ok(reply)=>l.admit(&reply).await.map_err(|e|e.to_string()),Err(e)=>Err(e.to_string())},Session::Join(_)=>Err("Only the host can admit riders.".into())},
+                    Command::Admit(text) => match &session {
+                        Session::Host(l) => {
+                            // Shown beside the organizer's field, not as a failure (R195).
+                            snapshot.refusal = Refusal::None;
+                            if let Ok(reply) = Reply::from_code(&text,policy) {
+                                match l.admit(&reply).await {
+                                    // A friend whose seat is still held comes back by reconnecting, not as a newcomer (#536).
+                                    Ok(_) => {snapshot.admitting = l.connecting(); Ok(())}
+                                    Err(error) => refusal(&error).map_or_else(|| Err(error.to_string()), |refused| {snapshot.refuse(refused); Ok(())}),
+                                }
+                            } else {snapshot.refuse(Refusal::Invalid); Ok(())}
+                        }
+                        Session::Join(_) => Err("Only the host can admit riders.".into()),
+                    },
                     Command::Select(course,plan) => {
                         if snapshot.start.is_some() || !snapshot.host {continue;}
                         // What is shared now needs no preview (#418).
@@ -509,6 +580,15 @@ async fn run_inner(
                         session.ready(snapshot.selection.as_ref().ok_or("Select an activity first.")?.revision,ready).await
                     }
                     Command::Start => start(&session,snapshot).await,
+                    Command::End(revision) => async {
+                        if snapshot.host && snapshot.selection.as_ref().is_some_and(|s| s.revision == revision) {
+                            handover.cancel(&session,snapshot)?;
+                            // A newer choice still being hashed would otherwise be shared after the end.
+                            jobs.abort_all(); while jobs.join_next().await.is_some() {}
+                            if let Session::Host(lobby) = &session {lobby.end_activity(revision).await.map_err(|error|error.to_string())?;}
+                        }
+                        Ok(())
+                    }.await,
                     Command::WorkoutPause(paused) => match &session {Session::Host(lobby) => lobby.workout_pause(paused).await.map_err(|error| error.to_string()), Session::Join(_) => Err("Only the organizer can control the shared workout.".into())},
                     Command::WorkoutSkip(next) => match &session {Session::Host(lobby) => lobby.workout_skip(next).await.map_err(|error| error.to_string()), Session::Join(_) => Err("Only the organizer can control the shared workout.".into())},
                     Command::Enter => {
@@ -525,6 +605,10 @@ async fn run_inner(
                     Command::Reconnect => {if let Session::Join(lobby) = &session {lobby.reconnect();} Ok(())}
                     #[cfg(test)]
                     Command::LoseConnection => {if let Session::Join(lobby) = &session {lobby.lose_connection();} Ok(())}
+                    #[cfg(test)]
+                    Command::EndConnection => {if let Session::Join(lobby) = &session {lobby.end_connection();} Ok(())}
+                    #[cfg(test)]
+                    Command::MoveNetwork => {if let Session::Join(lobby) = &session {lobby.move_network();} Ok(())}
                     Command::Failure(error) => {snapshot.activity_error(error); Ok(())}
                     Command::Devices => {
                         if scans.is_empty() {scans.spawn(async {tokio::task::spawn_blocking(||orqwa_voice::device::devices().map(|devices|devices.into_iter().take(32).map(|d|(d.id,d.name,d.input,d.output)).collect::<Vec<_>>()).map_err(|e|e.to_string())).await.map_err(|e|e.to_string())?});} Ok(())
@@ -532,6 +616,7 @@ async fn run_inner(
                     Command::ChooseDevices(generation,input,output,mic) => {
                         if generation!=request.voice_controls.generation.load(Ordering::Acquire){continue;}
                         request.voice_controls.audio_test.store(0,Ordering::Release);
+                        listening_for=None;
                         let restart = snapshot.voice || snapshot.voice_pending || resume_voice.is_some();
                         resume_voice=None;
                         mic_starts.abort_all();while mic_starts.join_next().await.is_some() {}
@@ -560,14 +645,21 @@ async fn run_inner(
                         if let Some(test)=&microphone_test {let _=test.volume(volume);}
                         Ok(())
                     }
-                    Command::EchoPrevention(enabled)=>{snapshot.echo_prevention=enabled;if let Some(chat)=&voice {chat.echo_prevention(enabled);}Ok(())}
+                    Command::EchoPrevention(enabled)=>{
+                        snapshot.echo_prevention=enabled;
+                        if let Some(chat)=&voice {chat.echo_prevention(enabled);}
+                        listening_for=(!snapshot.output_name.is_empty()).then(||snapshot.output_name.clone());
+                        snapshot.ask_listening=false;
+                        Ok(())
+                    }
                     Command::AudioTest(generation,kind)=>{
                         if generation!=request.voice_controls.generation.load(Ordering::Acquire){continue;}
                         request.voice_controls.audio_test.store(kind.map_or(0,|kind|kind as u8),Ordering::Release);
                         audio.abort_all();while audio.join_next().await.is_some() {}
                         mic_starts.abort_all();while mic_starts.join_next().await.is_some() {}
                         let previous=voice.take();let previous_test=microphone_test.take();
-                        resume_voice=resume_voice.or((snapshot.voice || snapshot.voice_pending).then_some(false));
+                        // Voice comes back after the check with the microphone as it was (R188).
+                        resume_voice=resume_voice.or((snapshot.voice || snapshot.voice_pending).then_some(snapshot.microphone));
                         snapshot.voice=false;snapshot.voice_pending=false;snapshot.microphone=false;
                         if snapshot.microphone_test && let Some(test)=&previous_test {snapshot.microphone_voice_heard |= test.voice_heard();}
                         snapshot.microphone_test=kind==Some(TestKind::Microphone);snapshot.speaker_test=kind==Some(TestKind::Speakers);snapshot.microphone_level=0.0;snapshot.microphone_voice_detected=false;
@@ -581,26 +673,36 @@ async fn run_inner(
                             });
                         } else if resume_voice.is_some() && let Some(port)=&port {
                             snapshot.voice_pending=true;
-                            // A test leaves voice listening with the microphone off.
                             let backend=request.audio.clone();let port=port.clone();let options=device_options.clone();let deaf=snapshot.deafened;let controls=request.voice_controls.clone();
+                            let mic=resume_voice.unwrap_or(false);
                             audio.spawn(async move {
                                 if let Some(chat)=previous {chat.close().await;}
                                 if let Some(test)=previous_test {test.close().await;}
-                                open_voice(backend,port,options,controls).await.map(|chat|Audio {generation,chat,deaf,mic:false})
+                                open_voice(backend,port,options,controls).await.map(|chat|Audio {generation,chat,deaf,mic})
                             });
                             resume_voice=None;
                         } Ok(())
                     }
                     Command::Voice(generation,on,mic,deaf,volume) => {
-                        if snapshot.microphone_test || snapshot.speaker_test {continue;}
+                        if generation!=request.voice_controls.generation.load(Ordering::Acquire){continue;}
+                        let previous_test=if snapshot.microphone_test || snapshot.speaker_test {
+                            mic_starts.abort_all();while mic_starts.join_next().await.is_some() {}
+                            audio.abort_all();while audio.join_next().await.is_some() {}
+                            let test=microphone_test.take();
+                            if snapshot.microphone_test && let Some(test)=&test {snapshot.microphone_voice_heard |= test.voice_heard();}
+                            snapshot.microphone_test=false;snapshot.speaker_test=false;snapshot.microphone_level=0.0;snapshot.microphone_voice_detected=false;
+                            resume_voice=None;
+                            test
+                        } else {None};
                         // Serialize generation checking and transmission changes with the UI's
                         // immediate mute gate; an older queued unmute cannot reopen it later.
                         let _gate=request.voice_controls.port.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                         if generation!=request.voice_controls.generation.load(Ordering::Acquire){continue;}
+                        request.voice_controls.audio_test.store(0,Ordering::Release);
                         snapshot.voice_volume=volume;
                         // A later choice can close a microphone kept for a restart, never open it.
                         resume_voice=resume_voice.filter(|_| on).map(|was| was && mic && !deaf);
-                        if !on {audio.abort_all(); voice = None; snapshot.voice = false; snapshot.voice_pending=false; snapshot.microphone = false; snapshot.deafened = false;}
+                        if !on {listening_for=None; snapshot.ask_listening=false; audio.abort_all(); voice = None; snapshot.voice = false; snapshot.voice_pending=false; snapshot.microphone = false; snapshot.deafened = false;}
                         else if let Some(chat) = &voice {
                             let configured = (|| {chat.deafen(deaf); chat.volume(volume).map_err(|e|e.to_string())?;
                             chat.microphone(mic && !deaf).map_err(|e|e.to_string())?; Ok::<(),String>(())})();
@@ -609,13 +711,39 @@ async fn run_inner(
                         } else if audio.is_empty() && let Some(port) = &port {
                             snapshot.voice_pending=true;
                             let backend=request.audio.clone();let port = port.clone();let options=device_options.clone();let controls=request.voice_controls.clone();
-                            audio.spawn(async move {open_voice(backend,port,options,controls).await.map(|chat|Audio {generation,chat,deaf,mic:false})});
+                            // Joining with the microphone on is the rider's explicit choice (R194).
+                            audio.spawn(async move {
+                                if let Some(test)=previous_test {test.close().await;}
+                                open_voice(backend,port,options,controls).await.map(|chat|Audio {generation,chat,deaf,mic})
+                            });
                         } Ok(())
                     }
                 };
                 if let Err(error) = result {snapshot.report(Kind::GroupRide,error);}
             },
             event = session.next(), if !handover.old_lost => match event {
+                Some(LobbyEvent::Lobby {revision}) => {
+                    if revision <= snapshot.ended_revision {continue;}
+                    handover.reset(snapshot);
+                    jobs.abort_all(); while jobs.join_next().await.is_some() {}
+                    building.abort_all(); while building.join_next().await.is_some() {}
+                    drop(choices.borrow_and_update()); shared_choice = None;
+                    previews.named(snapshot, None);
+                    next_revision = next_revision.max(revision);
+                    snapshot.ended_revision = revision;
+                    snapshot.phase = Phase::Waiting; snapshot.start = None;
+                    snapshot.selection = None; snapshot.prepared = false;
+                    snapshot.ready.fill(false); snapshot.preparation.fill(None);
+                    snapshot.states.fill(None); snapshot.workout_clock = None;
+                    snapshot.course = None; snapshot.workout = None; snapshot.plan = None;
+                    snapshot.workout_id.clear(); snapshot.late = false;
+                    snapshot.entering = false; snapshot.entry = None;
+                    snapshot.received = 0; snapshot.total = 0; snapshot.activity_failed = false;
+                    progress.send_replace(content::Progress {received:0,total:0}); drop(latest_progress.borrow_and_update());
+                    drop(local.borrow_and_update()); session.state(None);
+                    snapshot.refusal = Refusal::None; snapshot.error.clear();
+                    snapshot.fallback = None; snapshot.standby_offer = !snapshot.host && snapshot.fallback_consent.is_some();
+                }
                 Some(LobbyEvent::Handover {sender,message}) => {
                     if let Err(error) = handover.message(&session,snapshot,sender,message).await {
                         snapshot.report(Kind::GroupRide,error);
@@ -623,31 +751,36 @@ async fn run_inner(
                     }
                 }
                 Some(LobbyEvent::Joined {id,rider}) => {
+                    handover.forget_member(snapshot,id);
                     if snapshot.handover==super::Handover::Committing {continue;}
                     if handover.busy() && handover.fail(&session,snapshot) {end(snapshot);return Ok(());}
                     let index=usize::from(id.value());
+                    if let Session::Host(lobby) = &session {snapshot.admitting = lobby.connecting();}
                     snapshot.generations[index]=snapshot.generations[index].checked_add(1).ok_or("Rider membership exhausted.")?;
-                    snapshot.roster[index] = Some(rider); snapshot.ready[index] = false;snapshot.states[index]=None;
+                    snapshot.roster[index] = Some(rider); snapshot.ready[index] = false;snapshot.states[index]=None; snapshot.latencies[index]=None;
                     handover.membership(&session,snapshot);
                 }
-                Some(LobbyEvent::Left {id}) => {if handover.departure(snapshot,id) {continue;}
+                Some(LobbyEvent::Left {id}) => {handover.forget_member(snapshot,id); if handover.departure(snapshot,id) {continue;}
                     if handover.busy() && handover.fail(&session,snapshot) {end(snapshot);return Ok(());}
-                    let index = usize::from(id.value()); snapshot.roster[index] = None; snapshot.ready[index] = false; snapshot.states[index] = None; snapshot.away[index] = false;
+                    let index = usize::from(id.value()); snapshot.roster[index] = None; snapshot.ready[index] = false; snapshot.states[index] = None; snapshot.latencies[index] = None; snapshot.away[index] = false;
                     handover.membership(&session,snapshot);}
                 // A rider whose connection was lost keeps their seat while reconnecting (#434).
-                Some(LobbyEvent::Away {id}) => {let index = usize::from(id.value()); snapshot.away[index] = true; snapshot.states[index] = None;}
-                Some(LobbyEvent::Back {id}) => snapshot.away[usize::from(id.value())] = false,
+                Some(LobbyEvent::Away {id}) => {let index = usize::from(id.value()); snapshot.away[index] = true; snapshot.states[index] = None; snapshot.latencies[index] = None;}
+                Some(LobbyEvent::Back {id}) => {let index = usize::from(id.value()); snapshot.away[index] = false; snapshot.latencies[index] = None;},
                 Some(LobbyEvent::Reconnecting {until}) => {
                     if handover.reconnecting(&session,snapshot) {end(snapshot);updates.send_replace(snapshot.clone());return Ok(());}
                     if !handover.old_lost {
                         // Others' positions and the group's workout clock come back with the
                         // connection; the microphone stays as it was.
                         snapshot.reconnecting = Some(until.into_std());
+                        snapshot.latencies.fill(None);
                         snapshot.states.fill(None); snapshot.workout_clock = None;
                     }
                 }
+                // Reconnecting cannot work until it is back; a new reply can (#536).
+                Some(LobbyEvent::Moved) => snapshot.moved = true,
                 Some(LobbyEvent::Reconnected) => {
-                    snapshot.reconnecting = None; handover.reconnected(); previews.failed = None;
+                    snapshot.reconnecting = None; snapshot.moved = false; handover.reconnected(); previews.failed = None;
                     // A download the lost connection cut off starts again on the new one.
                     if snapshot.phase == Phase::Downloading || snapshot.can_retry() {download_again(&session,snapshot,&mut jobs,&progress,&request.data).await?;}
                 }
@@ -671,6 +804,7 @@ async fn run_inner(
                     }
                 }
                 Some(LobbyEvent::Preview(id)) => previews.named(snapshot, id),
+                Some(LobbyEvent::Assistance(rules)) => if snapshot.start.is_none() {snapshot.assistance = rules;},
                 Some(LobbyEvent::Start {at}) => {snapshot.start = Some(at.into_std()); snapshot.phase = Phase::Countdown; previews.named(snapshot, None);}
                 Some(LobbyEvent::Running {at}) => {snapshot.start = Some(at.into_std()); snapshot.late = true; previews.named(snapshot, None);}
                 Some(LobbyEvent::Entry {revision,progress}) => {
@@ -684,9 +818,12 @@ async fn run_inner(
                 }
                 Some(LobbyEvent::Workout(clock)) => {snapshot.workout_clock = Some(clock);}
                 Some(LobbyEvent::State {id,state}) => {snapshot.states[usize::from(id.value())] = Some((state,std::time::Instant::now()));}
-                Some(LobbyEvent::Expired) => snapshot.report(Kind::GroupRide,"An admission reply expired. Exchange fresh codes."),
+                Some(LobbyEvent::Expired(name)) => {if let Session::Host(lobby) = &session {snapshot.admitting = lobby.connecting();} snapshot.refuse(Refusal::Unreached); snapshot.refused = name;}
                 Some(LobbyEvent::Failed {peer,error,operation}) => snapshot.report(Kind::GroupRide,format!("{operation} (rider {peer:?}): {error}")),
-                Some(LobbyEvent::HostLeft)|None => {if !handover.lost() {end(snapshot);updates.send_replace(snapshot.clone());return Ok(());}}
+                // Recorded before a takeover is tried, which may fail and end the group too (#536).
+                // A removed rider has no group left to take over or wait for (#697, #700).
+                Some(LobbyEvent::HostLeft)|None => {if let Session::Join(l) = &session {snapshot.ending = l.ending();}
+                    if snapshot.ending == Ending::Removed || !handover.lost() {end(snapshot);updates.send_replace(snapshot.clone());return Ok(());}}
             },
             event = handover.next() => {
                 match handover.event(&session,snapshot,event) {
@@ -778,6 +915,16 @@ async fn run_inner(
                 _=>{},
             },
             _ = ticker.tick() => {
+                // Read from the link, as a friend's connection can fail with no event (#699).
+                snapshot.admitting = match &session {Session::Host(lobby) => lobby.connecting(), Session::Join(_) => 0};
+                snapshot.latencies = if snapshot.reconnecting.is_some() || handover.old_lost {
+                    [None; orqwa_net::state::MAX_RIDERS]
+                } else {
+                    match &session { Session::Host(lobby) => lobby.latencies(), Session::Join(lobby) => lobby.latencies() }
+                };
+                for (id, value) in snapshot.latencies.iter_mut().enumerate() {
+                    if snapshot.roster[id].is_none() || snapshot.away[id] { *value = None; }
+                }
                 // A standby is background work: when it fails, it is prepared again later.
                 if let Err(error) = handover.tick(&session,snapshot) {
                     tracing::debug!(%error, "fallback organizer standby failed");
@@ -799,6 +946,18 @@ async fn run_inner(
                     && (!snapshot.late || snapshot.entry.is_some()) {snapshot.phase = Phase::Riding;}
                 if let Some(chat) = &voice {snapshot.microphone = microphone(chat, port.as_ref(), snapshot.microphone);}
                 snapshot.speaking = voice.as_ref().map_or([false; orqwa_net::state::MAX_RIDERS], VoiceChat::speaking);
+                snapshot.output_name = voice.as_ref().map_or_else(String::new, VoiceChat::output_name);
+                if snapshot.voice && !snapshot.output_name.is_empty() {
+                    let known = listening_for.get_or_insert_with(|| snapshot.output_name.clone());
+                    // Another device took over, e.g. headphones plugged in: ask again.
+                    snapshot.ask_listening = *known != snapshot.output_name;
+                }
+                // Without a check, the meter follows the open microphone in voice itself.
+                if microphone_test.is_none() {
+                    let sending = voice.as_ref().filter(|_| snapshot.microphone);
+                    snapshot.microphone_level = sending.map_or(0.0, VoiceChat::microphone_level);
+                    snapshot.microphone_voice_detected = sending.is_some() && snapshot.speaking[usize::from(snapshot.me)];
+                }
             }
         }
     }
@@ -831,12 +990,15 @@ async fn download_again(
 }
 
 fn end(snapshot: &mut Snapshot) {
+    snapshot.fallback_consent = None;
+    snapshot.standby_offer = false;
     snapshot.preview = None;
     snapshot.microphone_test = false;
     snapshot.microphone_level = 0.0;
     snapshot.speaker_test = false;
     snapshot.microphone_voice_detected = false;
     snapshot.reconnecting = None;
+    snapshot.moved = false;
     snapshot.away = [false; orqwa_net::state::MAX_RIDERS];
     snapshot.speaking = [false; orqwa_net::state::MAX_RIDERS];
     snapshot.voice = false;
@@ -845,6 +1007,7 @@ fn end(snapshot: &mut Snapshot) {
     snapshot.start = None;
     snapshot.phase = Phase::Ended;
     snapshot.states.fill(None);
+    snapshot.latencies.fill(None);
     for (index, rider) in snapshot.roster.iter_mut().enumerate() {
         if index != usize::from(snapshot.me) {
             *rider = None;
@@ -908,6 +1071,11 @@ async fn change_rules(
         snapshot.selection = Some(selection);
         snapshot.ready.fill(false);
     }
+    // Riders hear of the choices without a selection too, or while one is still being
+    // prepared, rather than keep seeing the defaults (#557).
+    if let Session::Host(lobby) = session {
+        lobby.assist(rules).await.map_err(|e| e.to_string())?;
+    }
     snapshot.assistance = rules;
     Ok(())
 }
@@ -946,6 +1114,10 @@ async fn chosen(
 ) -> Result<SharedActivity, String> {
     let mut name = String::new();
     let (course_id, course_key) = if let Some(path) = &course {
+        // Worlds are not shared from ORQWA (R285).
+        if crate::authored::WorldRoute::parse(path).is_some() {
+            return Err(crate::failure::Kind::WorldGroup.message().to_owned());
+        }
         let file = path.clone();
         let (manifest, key) = tokio::task::spawn_blocking(move || {
             let manifest = orqwa_storage::course::shared::validate(&file)?;

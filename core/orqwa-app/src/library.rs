@@ -1,15 +1,16 @@
 //! The course library as the Courses tab shows it (R67): searched by name, filtered by type,
-//! terrain and length, sorted and grouped.
+//! terrain, length and saved progress, sorted and grouped.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use orqwa_domain::profile::UnitSystem;
 use orqwa_domain::units::Meters;
 pub use orqwa_storage::course::CourseCountry;
 
-use crate::CourseEntry;
+use crate::{CourseEntry, authored::WorldRoute};
 
 /// Metres in a mile.
 const MILE: f64 = 1_609.344;
@@ -42,18 +43,21 @@ macro_rules! named {
     };
 }
 
-/// Whether a course is ridden in the 3D world or along a video (R17).
+/// Whether a course uses a generated world, a video or an authored world.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CourseKind {
     /// Ridden in the 3D world.
     ThreeD,
     /// Ridden along a video, with or without a place (Tacx RLV).
     Video,
+    /// Ridden in a world authored outside ORQWA (R282).
+    World,
 }
 
 named!(CourseKind {
     ThreeD => "3d",
     Video => "video",
+    World => "world",
 });
 
 /// How hilly a course is, by how much it climbs per kilometre.
@@ -181,7 +185,7 @@ pub enum GroupKey {
     /// One gallery, no groups.
     #[default]
     None,
-    /// 3D and video courses.
+    /// Generated 3D, video and authored world courses.
     Kind,
     /// Flat to mountainous.
     Terrain,
@@ -227,6 +231,8 @@ pub struct CourseQuery {
     /// The countries shown, by code, [`NO_COUNTRY`] for courses whose countries are not
     /// known; a course passing any of them is shown.
     pub countries: Vec<String>,
+    /// Show only courses with a continuation point belonging to the active rider.
+    pub in_progress: bool,
     /// The language to name countries in, e.g. `de` or `de_CH`; their names are searched
     /// and sorted in it.
     pub locale: String,
@@ -242,13 +248,17 @@ pub struct LibraryCourse {
     pub estimated: Option<Duration>,
     /// When the rider last started a ride on it; `None` if never.
     pub last_ridden: Option<SystemTime>,
+    /// Whether the active rider has a continuation point for this course.
+    pub in_progress: bool,
 }
 
 impl LibraryCourse {
-    /// Whether it is ridden in the 3D world or along a video.
+    /// Whether it uses a generated world, a video or an authored world.
     #[must_use]
     pub fn kind(&self) -> CourseKind {
-        if self.entry.manifest.video.is_some() {
+        if self.entry.world.is_some() {
+            CourseKind::World
+        } else if self.entry.manifest.video.is_some() {
             CourseKind::Video
         } else {
             CourseKind::ThreeD
@@ -335,16 +345,80 @@ pub struct CourseGroup {
     pub group: Group,
     /// The country's name in the query's language, for a country's group; else empty.
     pub label: String,
-    /// Its courses, sorted as asked.
-    pub courses: Vec<LibraryCourse>,
+    /// Its cards, sorted as asked. A card can appear in several country groups.
+    pub cards: Vec<Arc<LibraryCard>>,
+}
+
+/// A gallery card for a standalone course or all the routes in one world file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LibraryCard {
+    /// The figures on the card, with the name and totals of the world for a world card.
+    /// The path on a world summary identifies a route from which to read its cover.
+    pub summary: LibraryCourse,
+    /// The world's rideable routes, empty for a standalone course.
+    pub routes: Vec<LibraryCourse>,
+}
+
+impl LibraryCard {
+    fn world(name: String, routes: Vec<LibraryCourse>) -> Self {
+        let mut summary = routes[0].clone();
+        let manifest = &mut summary.entry.manifest;
+        manifest.name = name;
+        manifest.length_m = routes
+            .iter()
+            .map(|route| route.entry.manifest.length_m)
+            .sum();
+        manifest.elevation_gain_m = routes
+            .iter()
+            .map(|route| route.entry.manifest.elevation_gain_m)
+            .sum();
+        manifest.profile.clear();
+        manifest.track.clear();
+        let mut countries = BTreeMap::new();
+        for country in routes.iter().flat_map(LibraryCourse::countries) {
+            countries.entry(&country.code).or_insert(country);
+        }
+        manifest.countries = Some(countries.into_values().cloned().collect());
+        summary.estimated = routes.iter().map(|route| route.estimated).sum();
+        summary.last_ridden = routes.iter().filter_map(|route| route.last_ridden).max();
+        summary.in_progress = routes.iter().any(|route| route.in_progress);
+        Self { summary, routes }
+    }
+}
+
+fn cards(courses: Vec<LibraryCourse>) -> Vec<LibraryCard> {
+    let mut cards = Vec::new();
+    let mut worlds: BTreeMap<_, (String, Vec<LibraryCourse>)> = BTreeMap::new();
+    for course in courses {
+        if let Some(info) = &course.entry.world
+            && let Some(route) = WorldRoute::parse(&course.entry.path)
+        {
+            worlds
+                .entry(route.file)
+                .or_insert_with(|| (info.world.clone(), Vec::new()))
+                .1
+                .push(course);
+        } else {
+            cards.push(LibraryCard {
+                summary: course,
+                routes: Vec::new(),
+            });
+        }
+    }
+    cards.extend(
+        worlds
+            .into_values()
+            .map(|(name, routes)| LibraryCard::world(name, routes)),
+    );
+    cards
 }
 
 /// The gallery as asked for.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Gallery {
-    /// How many courses the library holds, shown or not.
+    /// How many cards the library holds, shown or not.
     pub total: usize,
-    /// The groups with courses shown, in their own order (3D before video, flat to
+    /// The groups with courses shown, in their own order (3D, video, world; flat to
     /// mountainous, short to long, countries by name and those not known last).
     pub groups: Vec<CourseGroup>,
     /// The countries the library's courses pass, shown or not, by name, then
@@ -355,41 +429,49 @@ pub struct Gallery {
 /// The gallery of `courses` that `query` asks for, length bands in `units`.
 #[must_use]
 pub fn gallery(courses: Vec<LibraryCourse>, query: &CourseQuery, units: UnitSystem) -> Gallery {
-    let total = courses.len();
-    let countries = country_choices(&courses, &query.locale);
+    let cards = cards(courses);
+    let total = cards.len();
+    let countries = country_choices(cards.iter().map(|card| &card.summary), &query.locale);
     let search = query.search.trim().to_lowercase();
-    let mut groups: BTreeMap<Group, Vec<LibraryCourse>> = BTreeMap::new();
-    for course in courses {
-        let shown = found(&course, &search, &query.locale)
+    let mut groups: BTreeMap<Group, Vec<Arc<LibraryCard>>> = BTreeMap::new();
+    for card in cards {
+        let course = &card.summary;
+        let shown = (found(course, &search, &query.locale)
+            || card
+                .routes
+                .iter()
+                .any(|route| found(route, &search, &query.locale)))
+            && (!query.in_progress || course.in_progress)
             && allows(&query.kinds, &course.kind())
             && allows(&query.terrains, &course.terrain())
             && allows(&query.lengths, &course.length_band(units))
-            && passes(&course, &query.countries);
+            && passes(course, &query.countries);
         if !shown {
             continue;
         }
-        let group = match query.view.group {
-            GroupKey::None => Group::All,
-            GroupKey::Kind => Group::Kind(course.kind()),
-            GroupKey::Terrain => Group::Terrain(course.terrain()),
-            GroupKey::Length => Group::Length(course.length_band(units)),
-            GroupKey::Country => {
-                for country in course.countries() {
-                    let group = Group::Country(Some(country.code.clone()));
-                    groups.entry(group).or_default().push(course.clone());
-                }
-                if !course.countries().is_empty() {
-                    continue;
-                }
-                Group::Country(None)
-            }
+        let mut card_groups = match query.view.group {
+            GroupKey::None => vec![Group::All],
+            GroupKey::Kind => vec![Group::Kind(course.kind())],
+            GroupKey::Terrain => vec![Group::Terrain(course.terrain())],
+            GroupKey::Length => vec![Group::Length(course.length_band(units))],
+            GroupKey::Country => course
+                .countries()
+                .iter()
+                .map(|country| Group::Country(Some(country.code.clone())))
+                .collect(),
         };
-        groups.entry(group).or_default().push(course);
+        if card_groups.is_empty() {
+            card_groups.push(Group::Country(None));
+        }
+        let card = Arc::new(card);
+        for group in card_groups {
+            groups.entry(group).or_default().push(Arc::clone(&card));
+        }
     }
     let mut groups: Vec<CourseGroup> = groups
         .into_iter()
-        .map(|(group, mut courses)| {
-            courses.sort_by(|a, b| order(a, b, query.view));
+        .map(|(group, mut cards)| {
+            cards.sort_by(|a, b| order(&a.summary, &b.summary, query.view));
             let label = match &group {
                 Group::Country(Some(code)) => countries
                     .iter()
@@ -401,7 +483,7 @@ pub fn gallery(courses: Vec<LibraryCourse>, query: &CourseQuery, units: UnitSyst
             CourseGroup {
                 group,
                 label,
-                courses,
+                cards,
             }
         })
         .collect();
@@ -443,18 +525,25 @@ fn passes(course: &LibraryCourse, chosen: &[String]) -> bool {
 
 /// The countries `courses` pass, by name in `locale`, then [`NO_COUNTRY`] if some courses'
 /// countries are not known.
-fn country_choices(courses: &[LibraryCourse], locale: &str) -> Vec<CountryChoice> {
+fn country_choices<'a>(
+    courses: impl Iterator<Item = &'a LibraryCourse>,
+    locale: &str,
+) -> Vec<CountryChoice> {
     let mut choices: Vec<CountryChoice> = Vec::new();
-    for country in courses.iter().flat_map(LibraryCourse::countries) {
-        if !choices.iter().any(|c| c.code == country.code) {
-            choices.push(CountryChoice {
-                code: country.code.clone(),
-                name: country_name(country, locale).to_owned(),
-            });
+    let mut unknown = false;
+    for course in courses {
+        unknown |= course.countries().is_empty();
+        for country in course.countries() {
+            if !choices.iter().any(|c| c.code == country.code) {
+                choices.push(CountryChoice {
+                    code: country.code.clone(),
+                    name: country_name(country, locale).to_owned(),
+                });
+            }
         }
     }
     choices.sort_by_cached_key(|c| c.name.to_lowercase());
-    if courses.iter().any(|c| c.countries().is_empty()) {
+    if unknown {
         choices.push(CountryChoice {
             code: NO_COUNTRY.to_owned(),
             name: String::new(),
@@ -527,7 +616,7 @@ mod tests {
     fn course(name: &str, km: f64, gain_m: f64) -> LibraryCourse {
         LibraryCourse {
             entry: CourseEntry {
-                path: PathBuf::from(format!("/courses/{name}.tqc")),
+                path: PathBuf::from(format!("/courses/{name}.oqc")),
                 manifest: Manifest {
                     format: 1,
                     generator: "ORQWA test".to_owned(),
@@ -544,9 +633,11 @@ mod tests {
                     countries: None,
                     map_detail: Vec::new(),
                 },
+                world: None,
             },
             estimated: None,
             last_ridden: None,
+            in_progress: false,
         }
     }
 
@@ -561,6 +652,104 @@ mod tests {
             located: true,
         });
         course
+    }
+
+    #[test]
+    fn worlds_have_their_own_type_filter_and_group() {
+        let mut authored = course("Authored", 20.0, 400.0);
+        authored.entry.path = "/worlds/lake.oqx#authored".into();
+        authored.entry.world = Some(crate::authored::WorldInfo {
+            world: "Lake".into(),
+            version: None,
+            publisher: None,
+            licence: "CC0-1.0".into(),
+            routes: vec!["Authored".into()],
+        });
+        let courses = vec![
+            course("Generated", 20.0, 400.0),
+            video(course("Recorded", 20.0, 400.0)),
+            authored,
+        ];
+        assert_eq!(CourseKind::from_name("world"), Some(CourseKind::World));
+        for (kind, expected) in [
+            (CourseKind::ThreeD, "Generated"),
+            (CourseKind::Video, "Recorded"),
+            (CourseKind::World, "Lake"),
+        ] {
+            let query = CourseQuery {
+                kinds: vec![kind],
+                ..CourseQuery::default()
+            };
+            let found = gallery(courses.clone(), &query, UnitSystem::Metric);
+            assert_eq!(names(&found), [[expected]]);
+        }
+        let combined = CourseQuery {
+            kinds: vec![CourseKind::Video, CourseKind::World],
+            ..CourseQuery::default()
+        };
+        assert_eq!(
+            names(&gallery(courses.clone(), &combined, UnitSystem::Metric)),
+            [["Lake", "Recorded"]]
+        );
+        let grouped = CourseQuery {
+            view: View {
+                group: GroupKey::Kind,
+                ..View::default()
+            },
+            ..CourseQuery::default()
+        };
+        let found = gallery(courses, &grouped, UnitSystem::Metric);
+        assert_eq!(names(&found), [["Generated"], ["Recorded"], ["Lake"]]);
+        assert_eq!(found.groups[2].group, Group::Kind(CourseKind::World));
+    }
+
+    #[test]
+    fn a_world_card_keeps_all_routes_and_combines_their_figures() {
+        let route = |file: &str, id: &str, mut course: LibraryCourse| {
+            course.entry.path = format!("/worlds/{file}.oqx#{id}").into();
+            course.entry.world = Some(crate::authored::WorldInfo {
+                world: "Lake".into(),
+                version: None,
+                publisher: None,
+                licence: "CC0-1.0".into(),
+                routes: vec!["Outbound".into(), "Return".into()],
+            });
+            course
+        };
+        let outbound = passing(
+            timed(course("Lake – Outbound", 16.0, 125.0), Some(30)),
+            Some(vec![switzerland()]),
+        );
+        let mut returning = passing(
+            timed(course("Lake – Return", 16.0, 100.0), Some(25)),
+            Some(vec![switzerland(), country("FR", &[("en", "France")])]),
+        );
+        returning.in_progress = true;
+        let courses = vec![
+            route("lake#1", "outbound", outbound),
+            route("lake#1", "return", returning),
+            route("other-lake", "other", course("Lake – Other", 5.0, 30.0)),
+        ];
+        let query = CourseQuery {
+            search: "Outbound".into(),
+            lengths: vec![LengthBand::Medium],
+            in_progress: true,
+            view: View {
+                group: GroupKey::Country,
+                ..View::default()
+            },
+            ..query_in("en")
+        };
+        let found = gallery(courses, &query, UnitSystem::Metric);
+        assert_eq!(found.total, 2, "two files with the same name stay separate");
+        assert_eq!(names(&found), [["Lake"], ["Lake"]]);
+        let card = &found.groups[0].cards[0];
+        assert!(Arc::ptr_eq(card, &found.groups[1].cards[0]));
+        assert_eq!(card.routes.len(), 2, "a name search keeps both routes");
+        assert_eq!(card.summary.entry.manifest.length_m, 32_000.0);
+        assert_eq!(card.summary.entry.manifest.elevation_gain_m, 225.0);
+        assert_eq!(card.summary.estimated, Some(Duration::from_mins(55)));
+        assert_eq!(card.summary.countries().len(), 2);
     }
 
     fn country(code: &str, names: &[(&str, &str)]) -> CourseCountry {
@@ -647,9 +836,9 @@ mod tests {
             .iter()
             .map(|group| {
                 group
-                    .courses
+                    .cards
                     .iter()
-                    .map(|c| c.entry.manifest.name.as_str())
+                    .map(|c| c.summary.entry.manifest.name.as_str())
                     .collect()
             })
             .collect()
@@ -665,9 +854,9 @@ mod tests {
             ..CourseQuery::default()
         };
         gallery(courses, &query, UnitSystem::Metric).groups[0]
-            .courses
+            .cards
             .iter()
-            .map(|c| c.entry.manifest.name.clone())
+            .map(|c| c.summary.entry.manifest.name.clone())
             .collect()
     }
 
@@ -712,6 +901,56 @@ mod tests {
     }
 
     #[test]
+    fn in_progress_requires_a_saved_point_and_combines_with_other_filters() {
+        let courses = || {
+            let mut world = passing(course("Jura world", 30.0, 400.0), Some(vec![switzerland()]));
+            world.in_progress = true;
+            let mut film = video(passing(
+                course("Jura video", 30.0, 400.0),
+                Some(vec![switzerland()]),
+            ));
+            film.in_progress = true;
+            vec![
+                world,
+                film,
+                ridden(course("Jura finished", 30.0, 400.0), Some(1)),
+            ]
+        };
+        let progress = CourseQuery {
+            in_progress: true,
+            ..CourseQuery::default()
+        };
+        let found = gallery(courses(), &progress, UnitSystem::Metric);
+        assert_eq!(found.total, 3);
+        assert_eq!(names(&found), [["Jura video", "Jura world"]]);
+        let combined = CourseQuery {
+            search: "jura".into(),
+            kinds: vec![CourseKind::Video],
+            terrains: vec![Terrain::Hilly],
+            lengths: vec![LengthBand::Medium],
+            countries: vec!["CH".into()],
+            ..progress
+        };
+        assert_eq!(
+            names(&gallery(courses(), &combined, UnitSystem::Metric)),
+            [["Jura video"]]
+        );
+        let no_match = CourseQuery {
+            search: "missing".into(),
+            ..combined
+        };
+        assert_eq!(gallery(courses(), &no_match, UnitSystem::Metric).groups, []);
+        assert_eq!(
+            names(&gallery(
+                courses(),
+                &CourseQuery::default(),
+                UnitSystem::Metric
+            )),
+            [["Jura finished", "Jura video", "Jura world"]]
+        );
+    }
+
+    #[test]
     fn chips_of_one_kind_add_up_and_kinds_narrow_down() {
         let both_kinds = CourseQuery {
             kinds: vec![CourseKind::ThreeD, CourseKind::Video],
@@ -719,7 +958,7 @@ mod tests {
         };
         assert_eq!(
             gallery(library(), &both_kinds, UnitSystem::Metric).groups[0]
-                .courses
+                .cards
                 .len(),
             4
         );

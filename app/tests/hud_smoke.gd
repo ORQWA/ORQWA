@@ -3,6 +3,8 @@ extends SceneTree
 ## figure, the zone bars beside the figures and the minimap.
 ## Run: godot --headless --path app -s res://tests/hud_smoke.gd
 
+const MAIN_SCENE: PackedScene = preload("res://scenes/main.tscn")
+
 var _failed: bool = false
 
 
@@ -14,6 +16,11 @@ func _run() -> void:
 	_hud_editor()
 	_power_detail()
 	_zone_bars()
+	_calories()
+	_vam()
+	_rider_layouts()
+	await _session_layouts()
+	await _rider_hud_scrolling()
 	await _minimap()
 	if not _failed:
 		print("HUD SMOKE TEST PASSED")
@@ -136,6 +143,39 @@ func _zone_bars() -> void:
 	editor.free()
 
 
+## Calories keeps its short caption and kcal, with unavailable values and method details.
+func _calories() -> void:
+	var hud: HudPanel = HudPanel.new()
+	root.add_child(hud)
+	for imperial: bool in [false, true]:
+		hud.imperial = imperial
+		hud.show_layout(PackedStringArray(["calories", "work"]))
+		var metric: Dictionary = hud.catalogue["calories"]
+		_check(
+			str(metric["caption"]) == "Calories" and str(metric["unit"]) == "kcal",
+			"short calorie title and unit"
+		)
+		hud.show_values({"calories": null}, null, null)
+		var values: Dictionary = hud.get("_values")
+		var figure: Label = values["calories"]
+		_check(figure.text == "--", "no estimate without enough information")
+		hud.show_values(
+			{"calories": 717.02, "work": 720.0}, null, null, {"calories": "Based on power"}
+		)
+		_check(figure.text == "717", "calories do not follow distance units")
+		var tile: Control = figure.get_parent().get_parent()
+		_check(tile.tooltip_text == "Based on power", "method in tooltip, not the title")
+		var work: Label = values["work"]
+		_check(work.text == "720", "mechanical work remains separate")
+	hud.free()
+	var editor: HudEditor = HudEditor.new()
+	root.add_child(editor)
+	editor.edit(PackedStringArray(["power"]), false)
+	editor.place("calories", 1)
+	_expect(editor.layout(), ["power", "calories"], "calories are selectable per rider")
+	editor.free()
+
+
 ## The colour of the bar beside the figure `id`, transparent for none or the large figure.
 func _zone_bar(hud: HudPanel, id: String) -> Color:
 	var cells: Dictionary = hud.get("_cells")
@@ -146,8 +186,240 @@ func _zone_bar(hud: HudPanel, id: String) -> Color:
 	return color
 
 
+## VAM is selectable and formats its elevation rate in full view and the overlay (R206).
+func _vam() -> void:
+	var editor: HudEditor = HudEditor.new()
+	root.add_child(editor)
+	editor.edit(PackedStringArray(["power"]), false)
+	editor.place("vam", 0)
+	_expect(editor.layout(), ["vam", "power"], "VAM can be the large figure")
+	editor.free()
+	for imperial: bool in [false, true]:
+		var overlay: OverlayHud = OverlayHud.new()
+		root.add_child(overlay)
+		overlay.begin(PackedStringArray(["vam", "elevation_gain"]), imperial, {})
+		var hud: HudPanel = overlay.get("_hud")
+		var metric: Dictionary = hud.catalogue["vam"]
+		_check(str(metric["caption"]) == "VAM", "VAM caption from core")
+		_check(str(hud.call("_unit", metric)) == ("ft/h" if imperial else "m/h"), "VAM units")
+		for value: Variant in [null, 0.0, 1200.0]:
+			(
+				overlay
+				. show_state(
+					{
+						"metrics": {"vam": value},
+						"metric_zones": {},
+						"watts_per_kg": null,
+						"power_zone": null,
+						"heart_rate": null,
+						"workout": null,
+					}
+				)
+			)
+			var figures: Dictionary = hud.get("_values")
+			var figure: Label = figures["vam"]
+			var expected: String = "--" if value == null else "0"
+			if value == 1200.0:
+				expected = "3937" if imperial else "1200"
+			_check(figure.text == expected, "VAM preserves unavailable and converts ascent rate")
+			var tiles: Dictionary = hud.get("_tiles")
+			var tile: Control = tiles["vam"]
+			_check(
+				tile.tooltip_text == TranslationServer.translate(str(metric["description"])),
+				"VAM explains averaging"
+			)
+		overlay.free()
+
+
 func _available_chips(editor: HudEditor) -> Array[Node]:
 	return editor.get_child(1).get_child(1).get_child(0).get_children()
+
+
+## Switching layouts keeps both drafts, and Save returns both for the same rider (R207).
+func _rider_layouts() -> void:
+	var dialog: ProfileDialog = ProfileDialog.new()
+	root.add_child(dialog)
+	var saved: Array[PackedStringArray] = []
+	dialog.profile_confirmed.connect(
+		func(
+			_id: String, _profile: Dictionary, ride: PackedStringArray, workout: PackedStringArray
+		) -> void:
+			saved.assign([ride, workout])
+	)
+	dialog.edit({}, PackedStringArray(["speed"]), PackedStringArray(["power"]))
+	dialog._hud.place("distance", 1)
+	dialog._hud_choice.select(1)
+	dialog._hud_choice.item_selected.emit(1)
+	_expect(dialog._hud.layout(), ["power"], "workout draft is independent")
+	dialog._hud.place("cadence", 1)
+	dialog._hud_choice.select(0)
+	dialog._hud_choice.item_selected.emit(0)
+	_expect(dialog._hud.layout(), ["speed", "distance"], "ride draft survives switching")
+	dialog.confirmed.emit()
+	_expect(saved[0], ["speed", "distance"], "Save includes ride HUD")
+	_expect(saved[1], ["power", "cadence"], "Save includes workout HUD")
+	dialog.hide()
+	dialog.edit({}, PackedStringArray(["elapsed"]), PackedStringArray(["heart_rate"]))
+	dialog._hud_choice.item_selected.emit(1)
+	_expect(dialog._hud.layout(), ["heart_rate"], "reopening replaces both drafts")
+	dialog.free()
+
+
+## Solo sessions and both group-start paths select, edit and overlay the appropriate HUD.
+func _session_layouts() -> void:
+	var main: Control = MAIN_SCENE.instantiate()
+	root.add_child(main)
+	var app: OrqwaApp = main.get_node("Orqwa")
+	var ride: RideScreen = main.get_node("RideScreen")
+	var previous: String = app.profile()["id"]
+	var rider: String = app.save_profile("", {"name": "Separate HUD check"})
+	app.set_hud_layout(PackedStringArray(["speed", "distance"]), false)
+	app.set_hud_layout(PackedStringArray(["power", "cadence"]), true)
+	var panel: HudPanel = ride.get("_hud")
+	for options: Dictionary in [
+		{},
+		{"workout": {"kind": "power", "power_w": 200.0}},
+		{"workout": {"kind": "zone", "zone": 2}, "on_course": true},
+		{"workout": {"kind": "ftp_test"}},
+		{"workout": {"kind": "plan", "id": "builtin:sweet-spot-3x10"}},
+	]:
+		ride.begin(options)
+		var workout: bool = options.has("workout")
+		_expect(panel._layout, Array(app.hud_layout(workout)), "solo session HUD")
+		var on_its_own: bool = workout and not options.get("on_course", false)
+		_check(_workout_on_right(ride) == on_its_own, "solo workout placed: %s" % options)
+	# Exercise the real group signal, including the transition back from a shared workout.
+	for workout: bool in [false, true, false]:
+		app.group_started.emit(true, workout)
+		await process_frame
+		await process_frame
+		_expect(panel._layout, Array(app.hud_layout(workout)), "group course HUD")
+		_check(not _workout_on_right(ride), "on a course, the workout follows the metrics")
+		await _edit_session_hud(ride, app, workout)
+	app.group_started.emit(false, true)
+	await process_frame
+	await process_frame
+	_expect(panel._layout, Array(app.hud_layout(true)), "group workout without a course")
+	_check(_workout_on_right(ride), "without a course, the workout leads the right column")
+	await _edit_session_hud(ride, app, true)
+	app.select_profile(previous)
+	app.delete_profile(rider)
+	main.free()
+	await process_frame
+
+
+## Whether the workout leads the right column (R236 refined); otherwise it must directly follow
+## the metrics.
+func _workout_on_right(ride: RideScreen) -> bool:
+	var workout: Control = ride.get("_workout_panel")
+	var metrics: Control = ride.get_node("HudColumn/MetricsPanel")
+	if workout.get_parent() == ride.get_node("%RightColumn"):
+		return workout.get_index() == 0
+	_check(
+		(
+			workout.get_parent() == metrics.get_parent()
+			and workout.get_index() == metrics.get_index() + 1
+		),
+		"the workout follows the metrics"
+	)
+	return false
+
+
+func _edit_session_hud(ride: RideScreen, app: OrqwaApp, workout: bool) -> void:
+	var other: PackedStringArray = app.hud_layout(not workout)
+	ride.call("_open_settings")
+	var dialog: RideSettingsDialog = ride.get("_settings_dialog")
+	_expect(dialog._hud.layout(), Array(app.hud_layout(workout)), "settings edit the active HUD")
+	dialog._hud.place("elapsed", 0)
+	_expect(app.hud_layout(workout), Array(dialog._hud.layout()), "edits are saved immediately")
+	_expect(app.hud_layout(not workout), Array(other), "edits leave the other HUD alone")
+	dialog.hide()
+	ride.set_overlay(true)
+	var overlay: OverlayHud = ride.get("_overlay_hud")
+	var panel: HudPanel = overlay.get("_hud")
+	_expect(panel._layout, Array(app.hud_layout(workout)), "overlay uses the active HUD")
+	ride.set_overlay(false)
+	await process_frame
+
+
+## The rider's available figures scroll with the pointer over a figure or its + button.
+func _rider_hud_scrolling() -> void:
+	root.size = Vector2i(1024, 640)
+	var main: Control = MAIN_SCENE.instantiate()
+	root.add_child(main)
+	var dialog: ProfileDialog = main.find_children("*", "ProfileDialog", true, false)[0]
+	dialog.edit({"id": "r", "name": "Rider"}, PackedStringArray(["power"]))
+	var tabs: TabContainer = dialog.find_children("*", "TabContainer", true, false)[0]
+	var editor: HudEditor = dialog.get("_hud")
+	tabs.current_tab = editor.get_parent().get_index()
+	for frame: int in range(6):
+		await process_frame
+	var scroll: ScrollContainer = editor.get_child(1).get_child(1)
+	var chip: Control = _available_chips(editor)[0]
+	for control: Control in [chip, chip.get_child(0).get_child(1)]:
+		scroll.scroll_vertical = 0
+		await process_frame
+		await process_frame
+		var point: Vector2 = control.get_global_rect().get_center()
+		_pointer_scroll(dialog, point, false)
+		_check(
+			scroll.scroll_vertical > 0,
+			"wheel over an available HUD %s scrolls" % control.get_class()
+		)
+		scroll.scroll_vertical = 0
+		_pointer_scroll(dialog, point, true)
+		_check(
+			scroll.scroll_vertical > 0,
+			"trackpad gesture over an available HUD %s scrolls" % control.get_class()
+		)
+	var fixed_point: Vector2 = scroll.get_global_rect().position + Vector2(80, 60)
+	for step: int in range(60):
+		_pointer_scroll(dialog, fixed_point, false)
+		await process_frame
+	var last: Control = _available_chips(editor).back()
+	_check(
+		scroll.get_global_rect().encloses(last.get_global_rect()),
+		"mouse wheel reaches the last available figure"
+	)
+	var add: Button = last.get_child(0).get_child(1)
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.position = Vector2(dialog.position) + add.get_global_rect().get_center()
+	Input.parse_input_event(motion)
+	Input.flush_buffered_events()
+	var click: InputEventMouseButton = InputEventMouseButton.new()
+	click.position = motion.position
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.button_mask = MOUSE_BUTTON_MASK_LEFT
+	Input.parse_input_event(click)
+	Input.flush_buffered_events()
+	click = click.duplicate()
+	click.pressed = false
+	click.button_mask = 0
+	Input.parse_input_event(click)
+	Input.flush_buffered_events()
+	_check(editor.layout().size() == 2, "a figure reached by scrolling can be added with +")
+	main.free()
+
+
+func _pointer_scroll(dialog: Window, point: Vector2, pan_gesture: bool) -> void:
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.position = point
+	dialog.push_input(motion)
+	if pan_gesture:
+		var pan: InputEventPanGesture = InputEventPanGesture.new()
+		pan.position = point
+		pan.delta = Vector2(0, 3)
+		dialog.push_input(pan)
+	else:
+		var wheel: InputEventMouseButton = InputEventMouseButton.new()
+		wheel.position = point
+		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		wheel.pressed = true
+		dialog.push_input(wheel)
+		wheel = wheel.duplicate()
+		wheel.pressed = false
+		dialog.push_input(wheel)
 
 
 func _expect(actual: PackedStringArray, expected: Array, what: String) -> void:

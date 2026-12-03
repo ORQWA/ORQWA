@@ -5,30 +5,42 @@
 pub mod about;
 pub mod ambient;
 pub mod analysis;
+pub mod authored;
+#[cfg(test)]
+mod authored_tests;
 pub mod failure;
 pub mod graphics;
 pub mod group;
 use failure::{Failure, Kind};
+#[cfg(test)]
+mod build_tests;
+mod continuation;
 mod detail;
 #[cfg(test)]
 mod detail_tests;
 pub mod hud;
 mod import;
 mod kept;
+mod leaving;
 pub mod library;
 pub mod media;
+pub mod memory;
 pub mod moments;
 pub mod paths;
 pub mod remote;
+mod resuming;
+pub mod segments;
 mod traffic;
 pub mod updates;
 pub mod uploads;
 pub mod video;
 pub mod view;
+mod world_chunks;
 
 pub use detail::{DetailRegion, DetailStep, RegionOffer};
 pub use import::{Imported, LoadStage, Progress, countries, course_map, import_gpx, import_route};
-pub use kept::KeptWorld;
+pub use kept::{FreeStorage, KeptWorld};
+pub use world_chunks::{WinterMask, WorldChunks};
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -59,8 +71,8 @@ pub use orqwa_storage::computer::{AUTO as GRAPHICS_AUTO, GRAPHICS_OPTIONS};
 use orqwa_storage::course::{self, CourseCountry, Manifest};
 use orqwa_storage::index::HistoryIndex;
 use orqwa_storage::profiles::{self, DeviceRole, StoredProfile};
-pub use orqwa_storage::profiles::{GraphicsQuality, OverlayWindow};
-use orqwa_storage::rides::{self, ClimbTime, RideRecord};
+pub use orqwa_storage::profiles::{GraphicsQuality, OverlayWindow, RideVolumes};
+use orqwa_storage::rides::{self, ClimbTime, RideRecord, SegmentTime};
 use orqwa_terrain::{Terrain, TileSource};
 pub use orqwa_video::Frame;
 use orqwa_video::Video;
@@ -221,10 +233,12 @@ pub struct RouteSummary {
 /// A course in the library.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CourseEntry {
-    /// The course file.
+    /// The course file, or the route of a world file ([`authored::WorldRoute`]).
     pub path: PathBuf,
-    /// What the course file says about itself.
+    /// What the course file says about itself; for a world's route, what a course's would.
     pub manifest: Manifest,
+    /// For a world's route, what the library tells of its world (R282).
+    pub world: Option<authored::WorldInfo>,
 }
 
 /// A course as its estimated time depends on it: its file, and when and how long it was
@@ -264,6 +278,8 @@ pub struct HistoryEntry {
     pub route_record: bool,
     /// Per entry of [`RideRecord::climbs`]: whether it is the rider's fastest time there.
     pub climb_records: Vec<bool>,
+    /// Per entry of [`RideRecord::segments`]: whether it is the rider's fastest time there.
+    pub segment_records: Vec<bool>,
     /// The durations of [`RECORD_DURATIONS`](orqwa_domain::recording::RECORD_DURATIONS) over
     /// which this ride holds the rider's best power (R62).
     pub power_records: Vec<Duration>,
@@ -276,6 +292,8 @@ pub struct RouteRecords {
     pub route: Option<Duration>,
     /// Fastest time per climb, in the order of [`Route::climbs`].
     pub climbs: Vec<Option<Duration>>,
+    /// The rider's own segments of the route with their fastest times (R304).
+    pub segments: Vec<segments::SegmentBest>,
     /// Whether the rider has ridden the route before, finished or not.
     pub ridden: bool,
 }
@@ -289,6 +307,8 @@ pub struct ClimbProgress {
     pub climb: Climb,
     /// Distance ridden on it so far.
     pub ridden: Meters,
+    /// Positive elevation gain still ahead before this climb ends.
+    pub remaining_ascent: Meters,
     /// Time on it so far.
     pub elapsed: Duration,
     /// The rider's best time on it.
@@ -313,6 +333,10 @@ pub const READING_AGE: Duration = Duration::from_secs(5);
 /// Something that happened since the last [`App::update`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppEvent {
+    /// A shared activity ended and the still-connected group may choose another one.
+    GroupReturnedToLobby,
+    /// Someone's connection to the group dropped, came back or ended (R249).
+    GroupConnection(group::ConnectionNotice),
     /// A prepared group ride reached its common start target.
     GroupRideStarted {
         /// The activity has a course.
@@ -333,12 +357,23 @@ pub enum AppEvent {
     },
     /// A route was imported; its 3D world is being generated.
     RouteLoaded(RouteSummary),
-    /// The 3D world for the loaded route is ready.
+    /// The 3D world for the loaded route can be ridden: the chunks around where the ride
+    /// enters it are finished, and the rest is built in the background (ADR 0040), reported
+    /// by [`AppEvent::WorldGrew`].
     WorldReady {
         /// Number of terrain chunks.
         chunks: usize,
-        /// Terrain samples without elevation data (terrain follows the road there).
+        /// Terrain samples without elevation data (terrain follows the road there), in the
+        /// chunks finished so far.
         fallback_samples: usize,
+    },
+    /// More of the 3D world being ridden was built.
+    WorldGrew {
+        /// Whether bridges were built, to be added to the scene from
+        /// [`App::take_added_structures`].
+        structures: bool,
+        /// Whether the world is complete now.
+        complete: bool,
     },
     /// A device connected (also after a reconnect).
     Connected(String),
@@ -477,14 +512,42 @@ pub enum TrainerChoice {
     Discovered(usize),
 }
 
+/// How the world being ridden grew since last reported.
+#[derive(Debug, Default, Clone, Copy)]
+struct Grown {
+    /// Every chunk is built.
+    complete: bool,
+}
+
+/// How often at most the scene is told of bridges built while the world is ridden.
+const BRIDGES_EVERY: Duration = Duration::from_secs(5);
+
+/// The radius for [`App::build_world`] that has every chunk finished before the world is
+/// ridden.
+pub const WHOLE_WORLD: Meters = Meters(f64::INFINITY);
+
+/// A world loaded for a ride.
+struct LoadedWorld {
+    /// Its parts built whole.
+    world: Arc<World>,
+    /// Its chunks, on disk (ADR 0040).
+    chunks: Arc<WorldChunks>,
+    /// The version of the generator that built it.
+    generator: u32,
+    /// The fingerprint of the library course it was just built for, to keep it as (R101).
+    keep_as: Option<String>,
+}
+
 enum JobResult {
     Scan(Result<(Bluetooth, Vec<DiscoveredDevice>), String>),
     // Loading results carry the load they belong to; those of an abandoned load are dropped.
     Route(u64, Result<Box<Imported>, Failure>),
     Video(u64, Result<Box<(Imported, video::VideoSource)>, Failure>),
-    /// A world, the version of the generator that built it, and the fingerprint to keep it
-    /// under once built for a library course (R101).
-    World(u64, Arc<World>, u32, Option<String>),
+    World(u64, Box<LoadedWorld>),
+    /// Bridges of the world being built, built since those last handed over.
+    Structures(u64, Box<orqwa_world::MeshData>),
+    /// The world being built is complete: what the world handed over at ready lacks.
+    Built(u64, Box<orqwa_world::Rest>),
     Progress(u64, LoadStage, usize, usize),
     CourseAdded(Result<PathBuf, Failure>),
     /// The loaded route was saved as this course.
@@ -507,14 +570,16 @@ enum JobResult {
 struct Reporter {
     tx: mpsc::Sender<JobResult>,
     load: u64,
-    last: Option<(LoadStage, usize)>,
+    /// The stage, percent and total last sent: a step that learns its total at 0 % still shows
+    /// it (#566).
+    last: Option<(LoadStage, usize, usize)>,
 }
 
 impl Reporter {
     fn report(&mut self, stage: LoadStage, done: usize, total: usize) {
         let percent = done * 100 / total.max(1);
-        if self.last != Some((stage, percent)) {
-            self.last = Some((stage, percent));
+        if self.last != Some((stage, percent, total)) {
+            self.last = Some((stage, percent, total));
             let _ = self
                 .tx
                 .send(JobResult::Progress(self.load, stage, done, total));
@@ -576,6 +641,16 @@ struct ActiveRide {
     records: RouteRecords,
     /// The next climb whose top has not been reached.
     next_climb: usize,
+    /// Per entry of `records.segments`: timed, or passed before it could be.
+    segments_done: Vec<bool>,
+    /// Per entry of `records.segments`: the rider was told it is coming.
+    segments_told: Vec<bool>,
+    /// The segments timed so far, as told: the ride saves these rather than measuring its
+    /// samples again, which would bridge a jump.
+    segment_times: Vec<SegmentTime>,
+    /// The first sample since the last jump: segments are timed from there, as the samples
+    /// before it lie on another stretch of the course.
+    segments_from: usize,
     milestones: moments::Milestones,
     peaks: moments::PowerPeaks,
     steps: moments::StepsHeld,
@@ -584,6 +659,8 @@ struct ActiveRide {
     /// Summary of the samples so far and how many it covers, refreshed once per new sample
     /// rather than every frame.
     summary: (usize, RideSummary),
+    /// Per-second calorie sources, cached independently of rendering.
+    calories: orqwa_session::calories::Calories,
     /// Estimated time to the finish (R66).
     time_to_go: estimate::TimeToGo,
     ghost: Option<Ghost>,
@@ -603,9 +680,29 @@ struct ActiveRide {
     simulated: bool,
     /// Group assistance was enabled; speed records are excluded while power metrics remain real.
     assisted: bool,
+    /// Continuation never changes a group's entry or a workout's timing.
+    solo_course: bool,
+    /// The group activity this ride is, so joining the group again rides on in it (#536).
+    group_activity: Option<group::Activity>,
 }
 
 impl ActiveRide {
+    /// Refreshes estimates together when recording advances, independently of frame rate.
+    fn refresh_estimates(&mut self, profile: &Profile, year: u16) -> bool {
+        let samples = self.ride.samples();
+        if samples.len() == self.summary.0 {
+            return false;
+        }
+        self.calories.update(samples, profile, year);
+        let summary = summarize(samples, profile.ftp);
+        self.time_to_go.update(summary.elapsed, || {
+            let power = estimate::expected_power(profile.ftp, summary.avg_power, summary.elapsed);
+            self.ride.time_to_finish(power)
+        });
+        self.summary = (samples.len(), summary);
+        true
+    }
+
     fn shift(&mut self, shift: Shift) {
         let before = self.ride.state().gear;
         self.ride.shift(shift);
@@ -664,6 +761,7 @@ const MAX_TIME_SCALE: f64 = 20.0;
 const NO_PICTURE_AFTER: Duration = Duration::from_secs(5);
 
 /// The application state.
+#[allow(clippy::struct_excessive_bools)] // independent switches, not one state spelled out
 pub struct App {
     runtime: tokio::runtime::Runtime,
     jobs_tx: mpsc::Sender<JobResult>,
@@ -734,10 +832,56 @@ pub struct App {
     /// were worked out for: a search refreshes the gallery on every key, too often to ride
     /// every course again.
     estimates: Estimates,
+    /// The loaded world's parts built whole, and its chunks.
     world: Option<Arc<World>>,
+    chunks: Option<Arc<WorldChunks>>,
+    /// How many of the chunks of the world being built were finished when last reported.
+    chunks_reported: usize,
+    /// How the world being ridden grew since last reported, if it did: reported once per
+    /// update, however many chunks and bridges came in.
+    grown: Option<Grown>,
+    /// Bridges built since the scene last took them, to add rather than draw every
+    /// structure again: Wada's are 33 MB.
+    added_structures: Vec<orqwa_world::MeshData>,
+    /// When the scene was last told of bridges built, so it is told at most every
+    /// [`BRIDGES_EVERY`]: each time adds a mesh to draw.
+    bridges_reported: Option<Instant>,
+    /// How much of the device the world being built may take while it is ridden (ADR 0040).
+    pace: Option<Arc<orqwa_world::Pace>>,
+    /// Lowers the calling thread's priority, where the platform glue can.
+    lower_priority: Option<fn()>,
+    /// The fingerprint of the library course whose world is being built, to keep it as once
+    /// complete (R101).
+    keep_as: Option<String>,
+    /// Whether the next world built is for a ride continuing the course (R220), and how far
+    /// around where the ride enters the scene draws: that much is built before it is ridden.
+    world_ahead: (bool, Meters),
+    /// The load whose world job's results are the loaded course's: the current load's, or
+    /// that of a build taken over from the background (ADR 0040, 2d).
+    world_load: u64,
+    /// A kept course's world still being built after another course was opened.
+    background: Option<leaving::Background>,
+    /// The stores of world builds, held on to when a build is stopped for the course's next
+    /// build to take up (ADR 0040, 2d step 4b).
+    builds: resuming::Builds,
+    /// Where the ride enters a world taken over from the background, until the chunks around
+    /// there are finished.
+    entering: Option<Meters>,
+    /// The world taken over, handed over already, while the ride waits for [`Self::entering`].
+    waiting_world: Option<Box<LoadedWorld>>,
+    /// How far around the rider the scene draws in group rides, which build their world
+    /// themselves: that much around the group's start is built before a rider is ready.
+    group_radius: Meters,
     road_widths: orqwa_world::RoadWidths,
     driving_left: Vec<Option<bool>>,
+    /// The world file of the loaded route, if it is a world's (R282).
+    authored: Option<Arc<authored::Authored>>,
+    /// The world files in the library, read once per version.
+    worlds: authored::Library,
     offline: bool,
+    /// Whether opening a course whose file lacks its map's tiles fetches them online. Unit
+    /// tests never do: no server's speed may decide what they see.
+    online_course_maps: bool,
     /// Name and GPX of the loaded route, for saving it as a course.
     loaded: Option<(String, String)>,
     /// Cached files the loaded route and its world were built from.
@@ -760,6 +904,8 @@ pub struct App {
     /// Click's + and −).
     buttons: Arc<orqwa_devices::shift::Assignments>,
     profile: StoredProfile,
+    /// Front ends supply their local calendar year; UTC is the fallback before binding.
+    calendar_year: u16,
     /// The training platforms rides can be uploaded to and the uploads under way (R29).
     uploads: uploads::UploadState,
     updates: updates::UpdateState,
@@ -767,6 +913,12 @@ pub struct App {
     detail: detail::DetailState,
     data_dir: PathBuf,
     cache_dir: PathBuf,
+    /// Tells the free storage where a world's store is checked for room (Android, ADR 0040).
+    free_storage: Option<kept::FreeStorage>,
+    /// Android's current shared system memory, sampled across generation and scene uploads.
+    memory: Option<memory::Guard>,
+    /// Worlds being let go of in the background, whose stores are being deleted.
+    letting_go: Vec<tokio::task::JoinHandle<()>>,
     /// This computer's own settings (R78), next to the cache: never synced with the data.
     computer: PathBuf,
     /// The version of the generator that built the loaded world: an older one when it was
@@ -775,6 +927,7 @@ pub struct App {
     /// The rides' metadata read once and kept (R79); `None` if the cache cannot hold it, when
     /// the history reads every ride's file as before.
     index: Mutex<Option<HistoryIndex>>,
+    continuation_undo: Mutex<Option<continuation::Undo>>,
 }
 
 impl App {
@@ -784,6 +937,7 @@ impl App {
     ///
     /// # Errors
     /// [`AppError::Runtime`] if the async runtime cannot start.
+    #[allow(clippy::too_many_lines)] // one line for each part of the app's state
     pub fn new(data_dir: PathBuf, cache_dir: PathBuf) -> Result<Self, AppError> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -840,9 +994,13 @@ impl App {
             filling_countries: None,
             estimates: Estimates::default(),
             world: None,
+            chunks: None,
             road_widths: orqwa_world::RoadWidths::default(),
             driving_left: Vec::new(),
+            authored: None,
+            worlds: authored::Library::default(),
             offline: false,
+            online_course_maps: !cfg!(test),
             loaded: None,
             used: UsedFiles::default(),
             ride: None,
@@ -857,14 +1015,33 @@ impl App {
                 profiles::button_map(&data_dir, &profile.id, model)
             })),
             profile,
+            calendar_year: orqwa_domain::calendar::utc_year(SystemTime::now()).unwrap_or(0),
             uploads: uploads::UploadState::new(uploads::platforms()),
             updates: updates::UpdateState::default(),
             detail: detail::DetailState::default(),
             data_dir,
             cache_dir,
+            free_storage: None,
+            memory: None,
+            letting_go: Vec::new(),
             computer,
             world_generator: orqwa_world::GENERATOR,
+            chunks_reported: 0,
+            grown: None,
+            added_structures: Vec::new(),
+            bridges_reported: None,
+            pace: None,
+            lower_priority: None,
+            keep_as: None,
+            world_ahead: (false, WHOLE_WORLD),
+            group_radius: WHOLE_WORLD,
+            world_load: 0,
+            background: None,
+            builds: resuming::Builds::default(),
+            entering: None,
+            waiting_world: None,
             index: Mutex::new(index),
+            continuation_undo: Mutex::new(None),
         })
     }
 
@@ -884,6 +1061,20 @@ impl App {
     #[must_use]
     pub fn profile(&self) -> &StoredProfile {
         &self.profile
+    }
+
+    /// Updates the local calendar year, including an open or paused ride's calorie estimate.
+    /// Front ends supply their system calendar; invalid years leave the current value alone.
+    pub fn set_calendar_year(&mut self, year: u16) {
+        if year == 0 || year == self.calendar_year {
+            return;
+        }
+        self.calendar_year = year;
+        if let Some(active) = &mut self.ride {
+            active
+                .calories
+                .update(active.ride.samples(), &self.profile.profile, year);
+        }
     }
 
     /// Switches to another rider, remembered for the next start. The devices in use that are
@@ -945,6 +1136,9 @@ impl App {
                 active
                     .ride
                     .change_rider(setup, virtual_gears(profile.drivetrain), profile.ftp);
+                active
+                    .calories
+                    .update(active.ride.samples(), profile, self.calendar_year);
             }
         }
         Ok(id)
@@ -1028,10 +1222,16 @@ impl App {
         if self.group.is_some() {
             return;
         }
-        self.open_course_mode(path, false);
+        match authored::WorldRoute::parse(&path) {
+            Some(which) => self.open_world_route(path, which),
+            None => self.open_course_mode(path, false),
+        }
     }
     pub(crate) fn open_shared_course(&mut self, path: PathBuf) {
-        self.open_course_mode(path, true);
+        // Worlds are not shared (R285): a group's course is always a course file.
+        if authored::WorldRoute::parse(&path).is_none() {
+            self.open_course_mode(path, true);
+        }
     }
     fn open_course_mode(&mut self, path: PathBuf, shared: bool) {
         let used = self.start_loading(true);
@@ -1050,6 +1250,7 @@ impl App {
             orqwa_osm::detail::installed(&cache.join("osm"))
         };
         let in_library = !shared && path.starts_with(self.courses_dir());
+        let online_map = !shared && self.online_course_maps;
         self.spawn_load(load, async move {
             let mut reporter = Reporter {
                 tx: tx.clone(),
@@ -1126,7 +1327,7 @@ impl App {
                 if !outdated_preview {
                     map = course_map(&imported.route, (&cache, true), &used, &mut report).await;
                 }
-                if map.is_none() && !shared {
+                if map.is_none() && online_map {
                     map = course_map(&imported.route, (&cache, false), &used, &mut report).await;
                 }
                 imported.course_map = map;
@@ -1138,6 +1339,42 @@ impl App {
                 (Ok(imported), None) => JobResult::Route(load, Ok(Box::new(imported))),
                 (Err(message), _) => JobResult::Route(load, Err(message)),
             });
+        });
+    }
+
+    /// Opens a world's route (R282): read as authored, with nothing to fetch, match or build.
+    /// Reports [`AppEvent::RouteLoaded`] like [`App::open_course`]; its world is "built" at
+    /// once by [`App::build_world`], as the scene reads it from the file itself.
+    fn open_world_route(&mut self, path: PathBuf, which: authored::WorldRoute) {
+        let _ = self.start_loading(true);
+        let load = self.load;
+        self.naming = None;
+        self.from_course = true;
+        self.world_plan = WorldPlan::OnRequest(None);
+        self.course = Some(path.clone());
+        let tx = self.jobs_tx.clone();
+        self.spawn_load(load, async move {
+            let opened = tokio::task::spawn_blocking(move || authored::open(&which))
+                .await
+                .map_err(|e| Failure::new(Kind::PreparationStopped, e))
+                .and_then(|r| r.map_err(|e| Failure::new(Kind::OpenFile, e).arg(path.display())));
+            let _ = tx.send(JobResult::Route(
+                load,
+                opened.map(|(route, driving_left, world, name)| {
+                    let minimap = orqwa_world::minimap(&route, &orqwa_osm::MapData::default());
+                    Box::new(Imported {
+                        route,
+                        map: orqwa_osm::MapData::default(),
+                        name,
+                        gpx: String::new(),
+                        course_map: None,
+                        minimap,
+                        countries: Some(Vec::new()),
+                        driving_left,
+                        authored: Some(Arc::new(world)),
+                    })
+                }),
+            ));
         });
     }
 
@@ -1488,7 +1725,8 @@ impl App {
         let (Some(route), Some((name, gpx))) = (&self.route, &self.loaded) else {
             return Err(AppError::CourseNotReady);
         };
-        if self.world.is_none() && self.video.is_none() {
+        if (self.world.is_none() && self.video.is_none()) || self.authored.is_some() {
+            // A world's route is in the library already, as its world (R282).
             return Err(AppError::CourseNotReady);
         }
         let naming = self.naming.take();
@@ -1543,8 +1781,9 @@ impl App {
         let keep = self
             .world
             .clone()
+            .zip(self.chunks.clone().filter(|chunks| chunks.complete()))
             .filter(|_| self.keeps_worlds())
-            .map(|world| (world, self.world_generator, self.keeper()));
+            .map(|(world, chunks)| (world, chunks, self.world_generator, self.keeper()));
         self.runtime.spawn_blocking(move || {
             let result = std::fs::create_dir_all(&library)
                 .map_err(course::CourseError::from)
@@ -1571,19 +1810,27 @@ impl App {
                 .map_err(|e| Failure::new(Kind::SaveCourse, e));
             let saved = result.as_ref().ok().cloned();
             let _ = tx.send(JobResult::CourseSaved(result));
-            if let (Some(course), Some((world, generator, keeper))) = (saved, keep) {
-                keeper.keep(&course, &world, generator, None);
+            if let (Some(course), Some((world, chunks, generator, keeper))) = (saved, keep) {
+                keeper.keep(&course, &world, &chunks, generator);
             }
         });
         Ok(())
     }
 
     /// Builds the 3D world of a course opened with [`App::open_course`], now or as soon as its
-    /// route is loaded; reports [`AppEvent::WorldReady`]. True if the world is ready already.
-    pub fn build_world(&mut self) -> bool {
+    /// route is loaded; reports [`AppEvent::WorldReady`] once the chunks within `radius` of
+    /// where the ride enters the course are finished, at its start or where it is continued
+    /// (R220), and [`AppEvent::WorldGrew`] as the rest is built in the background (ADR 0040).
+    /// [`WHOLE_WORLD`] waits for every chunk. True if the world is ready already.
+    pub fn build_world(&mut self, continuing: bool, radius: Meters) -> bool {
         if self.world.is_some() {
+            // Still being built from where it was entered before: what is around where this
+            // ride enters comes next, while a rider who gets there first waits for it.
+            self.world_ahead.0 = continuing;
+            self.turn_build(self.entry_distance());
             return true;
         }
+        self.world_ahead = (continuing, radius);
         // A video course's file holds the data of its route only, as no world was built when
         // it was saved: the world fetches the rest when online.
         if self.video.is_some() {
@@ -1609,6 +1856,12 @@ impl App {
     /// # Errors
     /// [`AppError::Reported`] if the name is blank or the file cannot be rewritten.
     pub fn rename_course(&mut self, path: &Path, name: &str) -> Result<(), AppError> {
+        if authored::WorldRoute::parse(path).is_some() {
+            return Err(AppError::Reported(Failure::new(
+                Kind::WorldName,
+                "a world's routes keep their author's names",
+            )));
+        }
         let name = name.trim();
         if name.is_empty() {
             return Err(AppError::Reported(Failure::new(
@@ -1630,6 +1883,30 @@ impl App {
     /// # Errors
     /// [`AppError::Reported`] if the file cannot be deleted.
     pub fn delete_course(&mut self, path: &Path) -> Result<(), AppError> {
+        // A world's route goes with its world, all its routes (R282): the course page names them.
+        if let Some(which) = authored::WorldRoute::parse(path) {
+            if self
+                .authored
+                .as_ref()
+                .is_some_and(|world| world.file.path() == which.file)
+            {
+                // Its file is let go of first: Windows deletes no open file.
+                self.leave_world();
+                self.authored = None;
+            }
+            std::fs::remove_file(&which.file).map_err(|e| {
+                AppError::Reported(Failure::new(Kind::DeleteFile, e).arg(which.file.display()))
+            })?;
+            if self
+                .course
+                .as_deref()
+                .and_then(authored::WorldRoute::parse)
+                .is_some_and(|loaded| loaded.file == which.file)
+            {
+                self.course = None;
+            }
+            return Ok(());
+        }
         // The course's own copy of its video, beside it, goes with it unless another course
         // rides along the same file (#165); a video elsewhere is the rider's and stays.
         let video = course::read_manifest(path)
@@ -1637,13 +1914,19 @@ impl App {
             .and_then(|manifest| manifest.video)
             .and_then(|reference| reference.locate(path))
             .filter(|video| video.parent() == path.parent());
+        let fingerprint = course::fingerprint(path).ok();
         std::fs::remove_file(path).map_err(|e| {
             AppError::Reported(Failure::new(Kind::DeleteFile, e).arg(path.display()))
         })?;
         if self.course.as_deref() == Some(path) {
             self.course = None;
         }
-        // Its kept world goes too (R101).
+        // Its kept world goes too (R101), one still being built for it, and what a build of it
+        // stopped wrote.
+        self.stop_background_unless_kept();
+        if let Some(fingerprint) = fingerprint {
+            self.forget_stopped(&fingerprint);
+        }
         self.tidy_kept_worlds();
         if let Some(video) = video {
             let shared = self.courses().into_iter().any(|c| {
@@ -1687,8 +1970,33 @@ impl App {
             .and_then(|n| self.course_named(&n.name))
     }
 
-    /// Copies a course file into the library; reports [`AppEvent::CourseAdded`].
+    /// Copies a course file into the library; reports [`AppEvent::CourseAdded`]. A world file
+    /// (R282) is checked whole first and goes into [`App::worlds_dir`]; the course added is its
+    /// first route.
     pub fn import_course(&mut self, path: PathBuf) {
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(orqwa_storage::world::EXTENSION))
+        {
+            self.naming = None;
+            let worlds = self.worlds_dir();
+            let tx = self.jobs_tx.clone();
+            self.runtime.spawn_blocking(move || {
+                let result = authored::import(&path, &worlds)
+                    .and_then(|file| {
+                        let description =
+                            orqwa_storage::world::read_description(&file, &authored::trust())
+                                .map_err(|e| e.to_string())?;
+                        let first = description.routes.first().map(|r| r.id.clone());
+                        Ok(first.map_or(file.clone(), |route| {
+                            authored::WorldRoute { file, route }.path()
+                        }))
+                    })
+                    .map_err(|e| Failure::new(Kind::ImportFile, e).arg(path.display()));
+                let _ = tx.send(JobResult::CourseAdded(result));
+            });
+            return;
+        }
         let library = self.courses_dir();
         let tx = self.jobs_tx.clone();
         let naming = self.naming.take();
@@ -1719,23 +2027,57 @@ impl App {
     /// The courses in the library, by name. Unreadable files are skipped.
     #[must_use]
     pub fn courses(&self) -> Vec<CourseEntry> {
-        let Ok(entries) = std::fs::read_dir(self.courses_dir()) else {
-            return Vec::new();
-        };
-        let mut courses: Vec<CourseEntry> = entries
+        let mut courses: Vec<CourseEntry> = std::fs::read_dir(self.courses_dir())
+            .into_iter()
+            .flatten()
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|path| path.extension().is_some_and(|e| e == course::EXTENSION))
             .filter_map(|path| match course::read_manifest(&path) {
-                Ok(manifest) => Some(CourseEntry { path, manifest }),
+                Ok(manifest) => Some(CourseEntry {
+                    path,
+                    manifest,
+                    world: None,
+                }),
                 Err(error) => {
                     warn!(path = %path.display(), %error, "skipping course");
                     None
                 }
             })
             .collect();
+        courses.extend(self.worlds.entries(&self.worlds_dir()));
         courses.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
         courses
+    }
+
+    /// The world file the loaded route runs through, if it is a world's route (R282).
+    #[must_use]
+    pub fn authored(&self) -> Option<&authored::Authored> {
+        self.authored.as_deref()
+    }
+
+    /// Reads the part `name` of the loaded world file in the background, for
+    /// [`App::take_world_part`]. Does nothing for a part being read already.
+    pub fn request_world_part(&self, name: &str) {
+        let Some(world) = self.authored.clone() else {
+            return;
+        };
+        if world.ask(name) {
+            let name = name.to_owned();
+            self.runtime.spawn_blocking(move || world.read(&name));
+        }
+    }
+
+    /// The part `name` of the loaded world file once read; `None` until then.
+    #[must_use]
+    pub fn take_world_part(&self, name: &str) -> Option<Result<authored::Part, String>> {
+        self.authored.as_ref()?.take(name)
+    }
+
+    /// The library's folder of world files (R282): beside the courses, apart from them.
+    #[must_use]
+    pub fn worlds_dir(&self) -> PathBuf {
+        self.data_dir.join("worlds")
     }
 
     /// The course library as the Courses tab shows it (R67): what `query` searches, chooses,
@@ -1786,10 +2128,12 @@ impl App {
                     .route_key
                     .as_ref()
                     .and_then(|key| ridden.get(key).copied());
+                let in_progress = self.course_continuation(&entry).is_some();
                 library::LibraryCourse {
                     entry,
                     estimated,
                     last_ridden,
+                    in_progress,
                 }
             })
             .collect();
@@ -1892,14 +2236,18 @@ impl App {
     /// was prepared; `None` without one.
     #[must_use]
     pub fn course_preview(path: &Path) -> Option<Vec<u8>> {
-        course::preview(path)
+        match authored::WorldRoute::parse(path) {
+            // A world's picture is its author's (R282).
+            Some(which) => authored::preview(&which.file),
+            None => course::preview(path),
+        }
     }
 
     /// Whether the course at `path` is to get a new map picture: it has none, or one of its
     /// route's corridor only, from before #203.
     #[must_use]
     pub fn course_preview_outdated(path: &Path) -> bool {
-        course::preview_outdated(path)
+        authored::WorldRoute::parse(path).is_none() && course::preview_outdated(path)
     }
 
     /// The map to draw the picture of the course at `path` from (#203), if it is the loaded
@@ -1948,7 +2296,10 @@ impl App {
             "xml" => read()
                 .and_then(|xml| orqwa_video::incyclist::parse(&xml).ok())
                 .map(|route| route.title),
-            "tqc" => course::read_manifest(path).ok().map(|m| m.name),
+            "oqc" => course::read_manifest(path).ok().map(|m| m.name),
+            "oqx" => orqwa_storage::world::read_description(path, &authored::trust())
+                .ok()
+                .map(|d| d.name),
             "rlv" => video::tacx_course_name(path),
             _ => None,
         };
@@ -1991,6 +2342,10 @@ impl App {
     /// and what it downloaded stays in the cache, so trying again is quick.
     pub fn cancel_loading(&mut self) {
         if self.loading.as_ref().is_some_and(|job| !job.is_finished()) {
+            // Stopped, not left to go on in the background.
+            if let Some(pace) = self.pace.take() {
+                pace.stop();
+            }
             let _ = self.start_loading(self.offline);
         }
     }
@@ -2029,10 +2384,20 @@ impl App {
 
     /// Forgets the current route, stops its job and starts recording the files a new one uses.
     fn start_loading(&mut self, offline: bool) -> UsedFiles {
+        self.leave_world();
+        if let Some(pace) = self.pace.take() {
+            pace.stop();
+        }
+        let building = self.builds.building.take();
         if let Some(job) = self.loading.take() {
-            job.abort();
+            self.stop_build(job, building);
         }
         self.load += 1;
+        self.world_load = self.load;
+        self.entering = None;
+        if let Some(waiting) = self.waiting_world.take() {
+            self.drop_world(waiting);
+        }
         self.offline = offline;
         self.world_plan = WorldPlan::Now;
         self.course = None;
@@ -2041,8 +2406,20 @@ impl App {
         self.video = None;
         self.view = View::World;
         self.world = None;
+        self.builds.failed = false;
+        self.keep_as = None;
+        self.world_ahead = (false, WHOLE_WORLD);
+        self.grown = None;
+        self.added_structures.clear();
+        self.bridges_reported = None;
+        self.pace = None;
+        if let Some(chunks) = self.chunks.take() {
+            // Deleting the store it was ridden from takes a while.
+            self.drop_world(chunks);
+        }
         self.road_widths = orqwa_world::RoadWidths::default();
         self.driving_left.clear();
+        self.authored = None;
         self.route = None;
         self.course_map = None;
         self.minimap = orqwa_world::FlatMap::default();
@@ -2053,8 +2430,219 @@ impl App {
         self.used.clone()
     }
 
+    /// Lets go of `world` in the background: deleting its store takes a while.
+    fn drop_world(&mut self, world: impl Send + 'static) {
+        self.letting_go.retain(|deleting| !deleting.is_finished());
+        let deleting = self.runtime.spawn_blocking(move || drop(world));
+        self.letting_go.push(deleting);
+    }
+
+    /// The world `loaded` can be ridden: the rider's surroundings are finished.
+    fn world_ready(&mut self, loaded: LoadedWorld, events: &mut Vec<AppEvent>) {
+        let LoadedWorld {
+            world,
+            chunks,
+            generator,
+            keep_as,
+        } = loaded;
+        events.push(AppEvent::WorldReady {
+            chunks: chunks.len(),
+            fallback_samples: world.fallback_samples,
+        });
+        self.world_generator = generator;
+        self.keep_as = keep_as;
+        self.road_widths = match (&self.authored, &self.route) {
+            (Some(authored), Some(route)) => authored::road_widths(route, &authored.widths),
+            _ => orqwa_world::RoadWidths::new(&world.road),
+        };
+        if self.authored.is_some() {
+            events.push(AppEvent::WorldGrew {
+                structures: false,
+                complete: true,
+            });
+        }
+        self.chunks_reported = chunks.finished_count();
+        // The scene draws the world's structures whole now.
+        self.added_structures.clear();
+        self.world = Some(world);
+        self.chunks = Some(chunks);
+    }
+
+    /// The world being ridden is complete, its parts built whole `rest`: it gets every
+    /// structure, its winter ground's mask can be made, and it is kept (R101) or, built for a
+    /// prepared GPX, goes into the course library with it (R39).
+    fn world_built(&mut self, rest: orqwa_world::Rest) {
+        self.pace = None;
+        let (Some(world), Some(chunks)) = (&mut self.world, &self.chunks) else {
+            return;
+        };
+        let parts = Arc::make_mut(world);
+        // The same triangles as those handed over so far, already in the scene.
+        parts.structures = rest.structures;
+        parts.fallback_samples = rest.fallback_samples;
+        if chunks.completed() {
+            let (world, chunks) = (Arc::clone(world), Arc::clone(chunks));
+            self.runtime
+                .spawn_blocking(move || chunks.make_snow_ground_mask(&world));
+        }
+        self.grown.get_or_insert_default().complete = true;
+        let (world, chunks) = (Arc::clone(world), Arc::clone(chunks));
+        if !self.from_course {
+            if let Err(error) = self.save_course() {
+                warn!(%error, "cannot add the course to the library");
+            }
+        } else if let Some(fingerprint) = self.keep_as.take() {
+            self.keep_built_world(fingerprint, world, chunks);
+        } else if let Some(course) = self.course.clone().filter(|_| self.keeps_worlds()) {
+            // Keeping was turned on while it was built.
+            self.keep_world(course, world, chunks);
+        }
+    }
+
+    /// Reports once how the world being ridden grew since last reported: chunks finished,
+    /// every chunk built, or bridges built, those at most every [`BRIDGES_EVERY`] unless the
+    /// build hurries or the world is complete.
+    fn report_growth(&mut self, events: &mut Vec<AppEvent>) {
+        if let Some(chunks) = self.chunks.as_ref().filter(|chunks| !chunks.complete()) {
+            let finished = chunks.finished_count();
+            if finished != self.chunks_reported {
+                self.chunks_reported = finished;
+                self.grown.get_or_insert_default();
+            }
+        }
+        // Bridges are built well ahead of the rider, so they can wait to come in together:
+        // each time adds a mesh to draw. Not while the build hurries: the rider is then close
+        // behind, and a bridge held back could appear in view.
+        let complete = self.grown.is_some_and(|grown| grown.complete);
+        let hurrying = self.pace.as_ref().is_some_and(|pace| pace.hurrying());
+        let bridges = !self.added_structures.is_empty()
+            && (complete
+                || hurrying
+                || self
+                    .bridges_reported
+                    .is_none_or(|reported| reported.elapsed() >= BRIDGES_EVERY));
+        if self.grown.take().is_none() && !bridges {
+            return;
+        }
+        if bridges {
+            self.bridges_reported = Some(Instant::now());
+        }
+        events.push(AppEvent::WorldGrew {
+            structures: bridges,
+            complete,
+        });
+    }
+
+    /// Tells the world being built where the rider is, so it gives way to the ride. In a
+    /// group ride too it is this rider alone: the scene draws the chunks around them, and
+    /// riders further ahead are drawn only once they are within that.
+    fn pace_build(&self) {
+        if let Some(pace) = &self.pace {
+            pace.ride_at(self.riding_at());
+        }
+    }
+
+    /// How far around the rider the scene draws chunks in group rides, as passed to
+    /// [`App::build_world`] for a ride alone: a group's world is ridden once that much
+    /// around its start is built. Until set, the whole world is built first.
+    pub fn set_group_upload_radius(&mut self, radius: Meters) {
+        self.group_radius = radius;
+    }
+
+    /// Turns the world being built to `distance` along the route, where a rider enters a
+    /// ride under way (ADR 0040, 2d): the chunks around it come next.
+    pub(crate) fn turn_build(&self, distance: Meters) {
+        if let (Some(pace), Some((east, north))) =
+            (&self.pace, self.rider_position(distance, false))
+        {
+            pace.turn_to(orqwa_world::Entry {
+                from: distance,
+                at: (Meters(east), Meters(north)),
+                radius: self.drawn_radius(),
+            });
+        }
+    }
+
+    /// How far around the rider the scene draws chunks of the world being built: the
+    /// build's radius, or the group's if it grew after the build started.
+    fn drawn_radius(&self) -> Meters {
+        Meters(self.world_ahead.1.0.max(self.group_radius.0))
+    }
+
+    /// Whether the chunks the scene draws around `distance` along the route are finished,
+    /// or no world is being built.
+    pub(crate) fn finished_around(&self, distance: Meters) -> bool {
+        self.chunks
+            .as_ref()
+            .is_none_or(|chunks| self.finished_around_in(chunks, distance))
+    }
+
+    /// Whether the chunks the scene draws around `distance` along the route are finished
+    /// among `chunks`.
+    pub(crate) fn finished_around_in(&self, chunks: &WorldChunks, distance: Meters) -> bool {
+        if chunks.complete() {
+            return true;
+        }
+        let Some((east, north)) = self.rider_position(distance, false) else {
+            return true;
+        };
+        let plan = orqwa_world::chunk_plan(
+            chunks.centres(),
+            Meters(east),
+            Meters(north),
+            self.drawn_radius(),
+        );
+        plan.indices[..plan.nearby]
+            .iter()
+            .all(|&index| chunks.finished(index))
+    }
+
+    /// Where the rider is along the route while the ride moves: not before it starts, after
+    /// it ends, or while it is paused, also when a rider who caught up waits for the world.
+    fn riding_at(&self) -> Option<Meters> {
+        self.ride
+            .as_ref()
+            .filter(|active| active.started.is_some() && !active.finished && !active.paused)
+            .map(|active| active.ride.state().distance)
+    }
+
+    /// The bridges built since last taken, while the world being ridden is built
+    /// ([`AppEvent::WorldGrew`]): [`App::world`]'s structures hold them too.
+    pub fn take_added_structures(&mut self) -> Vec<orqwa_world::MeshData> {
+        std::mem::take(&mut self.added_structures)
+    }
+
+    /// How the platform lowers a thread's priority, for building a world while it is ridden
+    /// (ADR 0040): the building threads call it as they start.
+    pub fn set_lower_priority(&mut self, lower: fn()) {
+        self.lower_priority = Some(lower);
+    }
+
     /// Generates the 3D world for `route` in the background; reports [`AppEvent::WorldReady`].
+    #[allow(clippy::too_many_lines)] // one load-scoped task: early hand-over, completion and errors
     fn generate_world(&mut self, route: Route, map: orqwa_osm::MapData) {
+        if self.authored.is_some() {
+            // A world file is its world (R282): nothing is built, the scene reads the file.
+            let loaded = LoadedWorld {
+                world: Arc::new(orqwa_world::World::default()),
+                chunks: Arc::new(WorldChunks::none()),
+                generator: orqwa_world::GENERATOR,
+                keep_as: None,
+            };
+            let _ = self
+                .jobs_tx
+                .send(JobResult::World(self.world_load, Box::new(loaded)));
+            return;
+        }
+        if self.take_over_background() {
+            return;
+        }
+        if let Err(failure) = self.room_for_world(&route) {
+            // Built on the next Ride, once the rider has made room.
+            self.world_plan = WorldPlan::OnRequest(Some(Box::new(map)));
+            let _ = self.jobs_tx.send(JobResult::Failed(failure));
+            return;
+        }
         let tx = self.jobs_tx.clone();
         let load = self.load;
         let terrain = |sources| {
@@ -2070,38 +2658,129 @@ impl App {
         // The land beyond the corridor needs only coarse tiles, a few for the whole view.
         let mut distant = terrain(TileSource::distant());
         // A library course's world may be kept, and is kept once built (R101).
-        let kept = self
-            .course
-            .clone()
-            .filter(|_| self.keeps_worlds())
-            .map(|course| (course, self.keeper()));
+        let kept = self.course.clone().filter(|_| self.keeps_worlds());
+        let radius = self.world_ahead.1;
+        let from = self.entry_distance();
+        let at = self.entry_position(from);
+        let keeper = self.keeper();
+        let pace = Arc::new(orqwa_world::Pace::new(radius, self.lower_priority));
+        self.pace = Some(Arc::clone(&pace));
+        let start = self.start_build();
+        let stopping = self.builds.stopping.clone();
+        let required = self.builds.required;
+        let memory = self.memory.clone();
         self.spawn_load(load, async move {
-            let mut reporter = Reporter {
-                tx: tx.clone(),
-                load,
-                last: None,
-            };
-            let mut keep_as = None;
-            if let Some((course, keeper)) = kept {
-                reporter.report(LoadStage::World, 0, 1);
-                let found = tokio::task::spawn_blocking(move || keeper.find(&course)).await;
-                match found {
-                    Ok(kept::Found::World(world, generator)) => {
-                        let _ = tx.send(JobResult::World(load, Arc::from(world), generator, None));
-                        return;
+            crate::resuming::ended(&stopping).await;
+            let result = async {
+                let estimate = if let Some(guard) = &memory {
+                    guard.check(memory::UPLOAD_HEADROOM, true)?;
+                    Some(memory::estimate(
+                        &route,
+                        &map,
+                        guard.radius(radius),
+                        std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get),
+                    ))
+                } else {
+                    None
+                };
+                let mut reporter = Reporter {
+                    tx: tx.clone(),
+                    load,
+                    last: None,
+                };
+                let mut keep_as = None;
+                if let Some(course) = kept {
+                    if let (Some(guard), Some(estimate)) = (&memory, &estimate) {
+                        guard.check(estimate.ride, true)?;
                     }
-                    Ok(kept::Found::Missing(fingerprint)) => keep_as = Some(fingerprint),
-                    Ok(kept::Found::Unknown) | Err(_) => {}
+                    reporter.report(LoadStage::KeptWorld, 0, 1);
+                    let finder = keeper.clone();
+                    let found = tokio::task::spawn_blocking(move || finder.find(&course)).await;
+                    match found {
+                        Ok(kept::Found::World(world, generator, chunks)) => {
+                            reporter.report(LoadStage::KeptWorld, 1, 1);
+                            let loaded = LoadedWorld {
+                                world: Arc::from(world),
+                                chunks: Arc::from(chunks),
+                                generator,
+                                keep_as: None,
+                            };
+                            let _ = tx.send(JobResult::World(load, Box::new(loaded)));
+                            return Ok(());
+                        }
+                        Ok(kept::Found::Missing(fingerprint)) => keep_as = Some(fingerprint),
+                        Ok(kept::Found::Unknown) | Err(_) => {}
+                    }
                 }
+                if let (Some(guard), Some(estimate)) = (&memory, &estimate) {
+                    guard.check(estimate.build, true)?;
+                }
+                // Every world is built into a store and ridden from it, so its chunks are never all
+                // held (ADR 0040). It is ridden once the rider's surroundings are finished, while
+                // the rest is built. A build of the course stopped before left one to take up.
+                let (chunks, written) = start
+                    .chunks(&keeper, keep_as.as_deref().unwrap_or("ride"), required)
+                    .await?;
+                let mut horizon = Some(orqwa_world::horizon(&route, &mut distant).await);
+                // Its tiles are not needed again, so they are not held while the chunks are built.
+                drop(distant);
+                if let Some(guard) = &memory {
+                    guard.check(memory::batch_headroom(), true)?;
+                }
+                let mut keep_as = Some(keep_as);
+                let sink = |index, chunk| chunks.take(index, chunk);
+                let (ready_tx, structures_tx) = (tx.clone(), tx.clone());
+                let check = || {
+                    if pace.stopped() {
+                        Err(Failure::new(
+                            Kind::PreparationStopped,
+                            "the world build was stopped",
+                        ))
+                    } else {
+                        memory
+                            .as_ref()
+                            .map_or(Ok(()), |guard| guard.check(memory::batch_headroom(), false))
+                    }
+                };
+                let rest = orqwa_world::try_generate_into(
+                    &route,
+                    &mut detailed,
+                    &map,
+                    &mut |done, total| reporter.report(LoadStage::World, done, total),
+                    &sink,
+                    orqwa_world::Ahead {
+                        from,
+                        at,
+                        radius,
+                        ready: &mut |world, centres| {
+                            chunks.locate(centres);
+                            let loaded = LoadedWorld {
+                                world: Arc::new(World {
+                                    horizon: horizon.take().unwrap_or_default(),
+                                    ..world
+                                }),
+                                chunks: Arc::clone(&chunks),
+                                generator: orqwa_world::GENERATOR,
+                                keep_as: keep_as.take().flatten(),
+                            };
+                            let _ = ready_tx.send(JobResult::World(load, Box::new(loaded)));
+                        },
+                        structures: &mut |mesh| {
+                            let _ = structures_tx.send(JobResult::Structures(load, Box::new(mesh)));
+                        },
+                        pace: Some(&pace),
+                        written: &written,
+                    },
+                    &check,
+                )
+                .await?;
+                let _ = tx.send(JobResult::Built(load, Box::new(rest)));
+                Ok(())
             }
-            let mut world =
-                orqwa_world::generate(&route, &mut detailed, &map, &mut |done, total| {
-                    reporter.report(LoadStage::World, done, total);
-                })
-                .await;
-            world.horizon = orqwa_world::horizon(&route, &mut distant).await;
-            let generator = orqwa_world::GENERATOR;
-            let _ = tx.send(JobResult::World(load, Arc::new(world), generator, keep_as));
+            .await;
+            if let Err(failure) = result {
+                let _ = tx.send(JobResult::Route(load, Err(failure)));
+            }
         });
     }
 
@@ -2209,6 +2888,21 @@ impl App {
             .map_err(|e| AppError::Reported(Failure::new(Kind::SaveSetting, e)))
     }
 
+    /// The wind and bicycle volumes every ride starts with (#619).
+    #[must_use]
+    pub fn ride_volumes(&self) -> profiles::RideVolumes {
+        profiles::ride_volumes(&self.data_dir)
+    }
+
+    /// Remembers the volumes every ride starts with.
+    ///
+    /// # Errors
+    /// [`AppError::Reported`] if they cannot be saved.
+    pub fn set_ride_volumes(&mut self, volumes: profiles::RideVolumes) -> Result<(), AppError> {
+        profiles::set_ride_volumes(&self.data_dir, volumes)
+            .map_err(|e| AppError::Reported(Failure::new(Kind::SaveSetting, e)))
+    }
+
     /// Whether the app fills the screen on this computer (#218, R78).
     #[must_use]
     pub fn fullscreen(&self) -> bool {
@@ -2257,6 +2951,7 @@ impl App {
         };
         active.ride.jump_to(distance);
         active.simulated = true;
+        active.segments_from = active.ride.samples().len();
         // Climbs passed by jumping are not timed; the next one counts from where it starts.
         let distance = active.ride.state().distance;
         active.milestones.skip_to(distance);
@@ -2265,6 +2960,14 @@ impl App {
             .iter()
             .position(|c| c.start.0 >= distance.0)
             .unwrap_or(climbs.len());
+        for (record, done) in active
+            .records
+            .segments
+            .iter()
+            .zip(&mut active.segments_done)
+        {
+            *done |= record.segment.start_m < distance.0;
+        }
         true
     }
 
@@ -2826,6 +3529,11 @@ impl App {
         if self.trainer.is_none() {
             return Err(AppError::NoTrainer);
         }
+        // Its preparation and chunks never share memory with a ride (R240); a 3D ride of the
+        // same course took it over already.
+        if !self.prepare_ride() || (self.builds.failed && self.view == View::World) {
+            return Err(AppError::CourseNotReady);
+        }
         let ghost = self.ghost_for(&route, descent, ghost)?;
         let along = self.video.as_ref().filter(|_| self.view == View::Video);
         let player = along
@@ -2862,6 +3570,9 @@ impl App {
         self.check_group_start()?;
         if self.trainer.is_none() {
             return Err(AppError::NoTrainer);
+        }
+        if !self.prepare_ride() || (on_course && self.builds.failed) {
+            return Err(AppError::CourseNotReady);
         }
         let config = self.ride_config(Percent(100.0), descent);
         if on_course {
@@ -3022,6 +3733,14 @@ impl App {
         ghost: Option<Ghost>,
         (player, sound): (Option<video::VideoPlayer>, Option<video::SoundPlayer>),
     ) {
+        *self
+            .continuation_undo
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        let solo_course = self.group.is_none()
+            && self.course.is_some()
+            && ride.route().is_some()
+            && ride.state().workout.is_none();
         let milestones =
             moments::Milestones::new(ride.route().map(Route::length), self.profile.profile.units);
         let peaks = moments::PowerPeaks::new(analysis::record_powers(
@@ -3034,6 +3753,7 @@ impl App {
             .map(|(course, _)| moments::Moment::FirstRide {
                 course: course.clone(),
             });
+        let segments_done = segments::passed(&records.segments, ride.entry_distance());
         self.ride = Some(ActiveRide {
             ride,
             name,
@@ -3043,11 +3763,16 @@ impl App {
             finished: false,
             records,
             next_climb: 0,
+            segments_told: vec![false; segments_done.len()],
+            segment_times: Vec::new(),
+            segments_from: 0,
+            segments_done,
             milestones,
             peaks,
             steps: moments::StepsHeld::new(self.profile.profile.ftp),
             greeting,
             summary: (0, RideSummary::default()),
+            calories: orqwa_session::calories::Calories::default(),
             time_to_go: estimate::TimeToGo::default(),
             ghost,
             player,
@@ -3067,6 +3792,8 @@ impl App {
             paused: false,
             simulated: false,
             assisted: false,
+            solo_course,
+            group_activity: None,
         });
     }
 
@@ -3074,6 +3801,10 @@ impl App {
     /// trainer is freed of its resistance; resumed, it gets its gradient or power back on the
     /// next tick. Returns whether the ride is paused afterwards.
     pub fn set_paused(&mut self, paused: bool) -> bool {
+        // A scene's automatic wait must not resume a ride whose world cannot be finished.
+        if !paused && self.world_blocks_resume() {
+            return self.is_paused();
+        }
         let Some(active) = &mut self.ride else {
             return false;
         };
@@ -3093,6 +3824,12 @@ impl App {
     #[must_use]
     pub fn is_paused(&self) -> bool {
         self.ride.as_ref().is_some_and(|active| active.paused)
+    }
+
+    /// Whether a failed world prevents resuming the current ride.
+    #[must_use]
+    pub fn world_blocks_resume(&self) -> bool {
+        self.builds.failed && self.view == View::World
     }
 
     /// Changes trainer difficulty and descent mode of the current ride (R48).
@@ -3132,7 +3869,25 @@ impl App {
 
     /// Ends the ride and saves it; reports [`AppEvent::RideSaved`] on the next update.
     pub fn finish_ride(&mut self) -> Vec<AppEvent> {
-        let Some(active) = self.ride.take() else {
+        self.finish_ride_remembering(false)
+    }
+
+    /// Saves the activity and, only when explicitly requested, its unfinished course point.
+    /// Saving a genuine solo course finish clears the point. Errors are returned as events.
+    pub fn finish_ride_remembering(&mut self, remember: bool) -> Vec<AppEvent> {
+        let mut events = Vec::new();
+        if self.ride.is_some() && self.group().can_end_activity() {
+            // An organizer finishing locally also unlocks the shared lobby.
+            if let Err(error) = self.group_end_activity() {
+                events.push(AppEvent::Error(Failure::from(error)));
+            }
+        }
+        events.extend(self.save_ride(remember));
+        events
+    }
+
+    fn save_ride(&mut self, remember: bool) -> Vec<AppEvent> {
+        let Some(mut active) = self.ride.take() else {
             return Vec::new();
         };
         let Some(start) = active.started else {
@@ -3141,9 +3896,26 @@ impl App {
         if active.ride.samples().is_empty() {
             return Vec::new();
         }
+        // A segment ending on the last sample, should the rider stop before the ride ticks again.
+        segments::timed(&mut active, false);
         let path = profiles::rides_dir(&self.data_dir, &self.profile.id)
             .join(paths::activity_file_name(start));
-        let samples = active.ride.samples();
+        let unplaced: Vec<orqwa_domain::recording::Sample>;
+        let samples = if self.authored.as_ref().is_some_and(|world| !world.located()) {
+            // A world not placed on Earth has no positions to give (R283): an indoor ride.
+            unplaced = active
+                .ride
+                .samples()
+                .iter()
+                .map(|sample| orqwa_domain::recording::Sample {
+                    location: None,
+                    ..*sample
+                })
+                .collect();
+            &unplaced
+        } else {
+            active.ride.samples()
+        };
         let saved = orqwa_storage::encode_fit(start, samples)
             .map_err(|e| Failure::new(Kind::SaveFile, e).arg(path.display()))
             .and_then(|fit| {
@@ -3151,12 +3923,16 @@ impl App {
                     .and_then(|()| std::fs::write(&path, fit))
                     .map_err(|e| Failure::new(Kind::SaveFile, e).arg(path.display()))
             });
+        let mut lost_times = None;
         if saved.is_ok() {
             let route = active.ride.route();
             let finished = active.ride.is_finished();
             // A simulated ride's times are not real: like a ride known only from its FIT file,
             // it counts towards no records; neither does a workout without a route.
             let real = !active.simulated;
+            // Assisted rides keep their power, but their times set no records either.
+            let counts = real && !active.assisted;
+            let entry = active.ride.entry_distance();
             let record = RideRecord {
                 route: active
                     .name
@@ -3175,28 +3951,8 @@ impl App {
                     })
                     .and_then(|route| effort(samples, Meters(0.0), route.length()))
                     .map(|e| e.elapsed),
-                climbs: route
-                    .map_or(&[][..], Route::climbs)
-                    .iter()
-                    .filter(|_| real && !active.assisted)
-                    .filter_map(|c| {
-                        (c.start.0 >= active.ride.entry_distance().0)
-                            .then(|| {
-                                effort(
-                                    samples,
-                                    Meters(c.start.0 - active.ride.entry_distance().0),
-                                    Meters(c.end.0 - active.ride.entry_distance().0),
-                                )
-                            })
-                            .flatten()
-                            .map(|e| ClimbTime {
-                                start: c.start,
-                                end: c.end,
-                                elapsed: e.elapsed,
-                                avg_power: e.avg_power,
-                            })
-                    })
-                    .collect(),
+                climbs: climb_times(route, samples, entry, counts),
+                segments: active.segment_times.clone(),
                 name: None,
                 ftp_estimate: active.ride.ftp_estimate(),
                 rider_mass: Some(self.profile.profile.rider_mass),
@@ -3209,11 +3965,26 @@ impl App {
             if let Err(error) = rides::save(&path, &record) {
                 warn!(%error, "cannot save ride metadata");
             }
+            // Nothing rebuilds these, so the rider hears of it.
+            if let Err(error) = rides::save_segments(&path, &record.segments) {
+                lost_times = Some(
+                    Failure::new(Kind::SaveSegmentTimes, error)
+                        .arg(rides::segments_path(&path).display()),
+                );
+            }
         }
-        vec![match saved {
+        let progress = if saved.is_ok() {
+            self.save_ride_continuation(&active, &path, remember)
+        } else {
+            Ok(())
+        };
+        let mut events = vec![match saved {
             Ok(()) => AppEvent::RideSaved(path),
             Err(message) => AppEvent::Error(message),
-        }]
+        }];
+        events.extend(lost_times.map(AppEvent::Error));
+        events.extend(progress.err().map(AppEvent::Error));
+        events
     }
 
     /// The active rider's rides with their metadata, newest first: from the history index
@@ -3256,6 +4027,14 @@ impl App {
         let records = self.ride_records();
         let all: Vec<&RideRecord> = records.iter().map(|(_, r)| r).collect();
         let power_bests = analysis::record_powers(all.iter().copied());
+        let definitions: Vec<orqwa_storage::segments::Segment> = all
+            .iter()
+            .filter_map(|r| r.route_key.as_deref())
+            .collect::<std::collections::BTreeSet<&str>>()
+            .into_iter()
+            .flat_map(|key| self.stored_segments(key))
+            .collect();
+        let segment_bests = segments::best_by_key(all.iter().copied(), &definitions);
         records
             .iter()
             .map(|(fit, record)| {
@@ -3282,6 +4061,15 @@ impl App {
                         .map(|climb| {
                             !record.assisted
                                 && Some(climb.elapsed) == best_climb_time(&same_route, climb)
+                        })
+                        .collect(),
+                    segment_records: record
+                        .segments
+                        .iter()
+                        .map(|time| {
+                            !record.assisted
+                                && !record.simulated
+                                && segment_bests.get(&time.key()) == Some(&time.elapsed)
                         })
                         .collect(),
                     power_records: analysis::power_records(record, &power_bests),
@@ -3340,6 +4128,12 @@ impl App {
                     };
                     best_climb_time(&same_route, &probe)
                 })
+                .collect(),
+            // A segment to check may lie elsewhere on the course as prepared now.
+            segments: self
+                .segment_bests(route, &same_route)
+                .into_iter()
+                .filter(|s| s.confirmed)
                 .collect(),
         }
     }
@@ -3443,16 +4237,16 @@ impl App {
         orqwa_session::ftp_estimate::estimate_ftp(&efforts)
     }
 
-    /// The active rider's HUD metrics, in order (R23); the first is shown large.
+    /// The active rider's ride or workout HUD metrics (R207); the first is shown large.
     #[must_use]
-    pub fn hud_layout(&self) -> Vec<String> {
-        self.hud_layout_of(&self.profile.id)
+    pub fn hud_layout(&self, workout: bool) -> Vec<String> {
+        self.hud_layout_of(&self.profile.id, workout)
     }
 
     /// Any rider's HUD metrics, in order: the default layout for one who never chose any.
     #[must_use]
-    pub fn hud_layout_of(&self, id: &str) -> Vec<String> {
-        hud::sanitize(&profiles::load_hud(&self.data_dir, id).unwrap_or_default())
+    pub fn hud_layout_of(&self, id: &str, workout: bool) -> Vec<String> {
+        hud::sanitize(&profiles::load_hud(&self.data_dir, id, workout).unwrap_or_default())
     }
 
     /// Saves the active rider's HUD metrics; unknown or repeated ones are dropped. Returns the
@@ -3460,9 +4254,13 @@ impl App {
     ///
     /// # Errors
     /// [`AppError::Reported`] if it cannot be written.
-    pub fn set_hud_layout(&mut self, layout: &[String]) -> Result<Vec<String>, AppError> {
+    pub fn set_hud_layout(
+        &mut self,
+        layout: &[String],
+        workout: bool,
+    ) -> Result<Vec<String>, AppError> {
         let layout = hud::sanitize(layout);
-        profiles::save_hud(&self.data_dir, &self.profile.id, &layout)
+        profiles::save_hud(&self.data_dir, &self.profile.id, &layout, workout)
             .map_err(|e| AppError::Reported(Failure::new(Kind::SaveHud, e)))?;
         Ok(layout)
     }
@@ -3481,7 +4279,18 @@ impl App {
             active.ride.route(),
             &self.profile.profile,
             active.time_to_go.at(state.elapsed),
+            active.calories.estimate().energy,
         )
+    }
+
+    /// The Calories tile's estimate and the sources used for its recorded seconds (#475).
+    #[must_use]
+    pub fn hud_calories(&self) -> orqwa_session::calories::Estimate {
+        self.ride
+            .as_ref()
+            .map_or_else(orqwa_session::calories::Estimate::default, |active| {
+                active.calories.estimate()
+            })
     }
 
     /// Tells the music app to play/pause or skip (R26), in the background; failures are
@@ -3585,9 +4394,8 @@ impl App {
     pub fn current_climb(&self) -> Option<ClimbProgress> {
         let active = self.ride.as_ref()?;
         let state = active.ride.state();
-        let (index, climb) = active
-            .ride
-            .route()?
+        let route = active.ride.route()?;
+        let (index, climb) = route
             .climbs()
             .iter()
             .enumerate()
@@ -3604,6 +4412,7 @@ impl App {
             index,
             climb: *climb,
             ridden: Meters(state.distance.0 - climb.start.0),
+            remaining_ascent: route.ascent_between(state.distance, climb.end),
             elapsed: state.elapsed.saturating_sub(started),
             best: active.records.climbs.get(index).copied().flatten(),
         })
@@ -3639,7 +4448,7 @@ impl App {
         rides::save(fit, &record).map_err(storage)
     }
 
-    /// Deletes a ride: its FIT file and metadata.
+    /// Deletes a ride: its FIT file, metadata and segment times.
     ///
     /// # Errors
     /// [`AppError::Reported`] if the FIT file cannot be removed.
@@ -3648,6 +4457,8 @@ impl App {
             AppError::Reported(Failure::new(Kind::DeleteFile, e).arg(fit.display()))
         })?;
         let _ = std::fs::remove_file(rides::metadata_path(fit));
+        let _ = std::fs::remove_file(rides::segments_path(fit));
+        self.restore_discarded_continuation(fit)?;
         Ok(())
     }
 
@@ -3683,6 +4494,7 @@ impl App {
             route_key: None,
             route_time: None,
             climbs: Vec::new(),
+            segments: Vec::new(),
             name: None,
             ftp_estimate: None,
             rider_mass: None,
@@ -3700,12 +4512,18 @@ impl App {
     /// Feeds the ride the shifts asked for, passes on the other controls, and reports the
     /// shifter's connection and why it fails to connect (R80).
     fn poll_shift_inputs(&mut self, events: &mut Vec<AppEvent>) {
-        for (input, was_connected) in self
+        for (index, (input, was_connected)) in self
             .shift_inputs
             .iter_mut()
             .zip(&mut self.shift_inputs_connected)
+            .enumerate()
         {
             drive_shift_input(input.as_mut(), &mut self.ride, was_connected, events);
+            // The keyboard comes first and is always connected: were it to clear the controller's
+            // failure, a controller that keeps failing would be reported again on every update.
+            if index == 0 {
+                continue;
+            }
             if *was_connected {
                 self.failures.remove(&DeviceKind::Controller);
             } else if let Some(reason) = input.failure()
@@ -3725,15 +4543,23 @@ impl App {
         }
     }
 
+    fn poll_events(&mut self, events: &mut Vec<AppEvent>) {
+        self.poll_jobs(events);
+        self.poll_trainer(events);
+        self.poll_sensors(events);
+        self.poll_shift_inputs(events);
+        self.poll_phone_remote(events);
+        self.group_connections(events);
+        self.poll_group(events);
+    }
+
     /// Processes everything that happened since the last call and advances the ride by `dt`.
     pub fn update(&mut self, dt: Duration) -> Vec<AppEvent> {
         let mut events = Vec::new();
-        self.poll_jobs(&mut events);
-        self.poll_trainer(&mut events);
-        self.poll_sensors(&mut events);
-        self.poll_shift_inputs(&mut events);
-        self.poll_phone_remote(&mut events);
-        self.poll_group(&mut events);
+        self.poll_events(&mut events);
+        self.check_entering(&mut events);
+        self.report_growth(&mut events);
+        self.pace_build();
 
         if let Some(active) = &mut self.ride
             && active.started.is_some()
@@ -3755,15 +4581,8 @@ impl App {
             {
                 warn!(%error, "cannot control trainer");
             }
-            let samples = active.ride.samples();
-            if samples.len() != active.summary.0 {
-                let ftp = self.profile.profile.ftp;
-                let summary = summarize(samples, ftp);
-                active.time_to_go.update(summary.elapsed, || {
-                    let power = estimate::expected_power(ftp, summary.avg_power, summary.elapsed);
-                    active.ride.time_to_finish(power)
-                });
-                active.summary = (samples.len(), summary);
+            if active.refresh_estimates(&self.profile.profile, self.calendar_year) {
+                let samples = active.ride.samples();
                 let workout = active.ride.state().workout;
                 events.extend(
                     active
@@ -3806,6 +4625,13 @@ impl App {
                 )));
                 active.next_climb += 1;
             }
+            let real = !active.simulated && !active.assisted;
+            events.extend(
+                segments::timed(active, real)
+                    .into_iter()
+                    .chain(segments::heralded(active))
+                    .map(AppEvent::Moment),
+            );
             // The finish is the summary's to tell (R113).
             if active.ride.is_finished() {
                 // A shared last-step skip can finish before another ERG update reaches the trainer.
@@ -3823,6 +4649,7 @@ impl App {
                 );
             }
         }
+        self.end_finished_group(&mut events);
         if let (Some(active), Some(video)) = (&self.ride, &self.video) {
             let time = video.time_at(active.ride.state().distance);
             if let Some(player) = &active.player {
@@ -3832,6 +4659,9 @@ impl App {
                 sound.follow(time);
             }
         }
+        // Stamp the position after this frame's physics step, rather than publishing the
+        // previous frame's distance with a newer group-clock timestamp.
+        self.publish_group_state();
         self.watch_video(&mut events);
         events
     }
@@ -3856,10 +4686,34 @@ impl App {
         self.route.as_ref()
     }
 
-    /// The 3D world of the loaded route, once generated.
+    /// The 3D world of the loaded route, once generated: its parts built whole, without its
+    /// chunks, which [`App::world_chunks`] reads one at a time (ADR 0040).
     #[must_use]
     pub fn world(&self) -> Option<&World> {
         self.world.as_deref()
+    }
+
+    /// The chunks of the loaded route's 3D world, once generated.
+    #[must_use]
+    pub fn world_chunks(&self) -> Option<&WorldChunks> {
+        self.chunks.as_deref()
+    }
+
+    /// The mask that keeps the winter ground's snow off the loaded world's road, streets,
+    /// tracks and paving, [pending](WinterMask::Pending) until it is made. The first call
+    /// starts making it in the background, from every chunk: seconds for a long, densely
+    /// mapped course, which Godot's main thread must not wait for.
+    #[must_use]
+    pub fn snow_ground_mask(&self) -> WinterMask<'_> {
+        let (Some(world), Some(chunks)) = (self.world.as_ref(), self.chunks.as_ref()) else {
+            return WinterMask::None;
+        };
+        if chunks.ask_snow_ground_mask() {
+            let (world, chunks) = (Arc::clone(world), Arc::clone(chunks));
+            self.runtime
+                .spawn_blocking(move || chunks.make_snow_ground_mask(&world));
+        }
+        chunks.snow_ground_mask()
     }
 
     /// Avatar position in metres east/north, on the local traffic side of the drawn road.
@@ -3910,17 +4764,31 @@ impl App {
             .ok_or(AppError::UnknownDevice)
     }
 
+    #[allow(clippy::too_many_lines)] // exhaustive job dispatch, including stale failure results
     fn poll_jobs(&mut self, events: &mut Vec<AppEvent>) {
         while let Ok(result) = self.jobs_rx.try_recv() {
             match result {
                 JobResult::Scan(Ok((bluetooth, devices))) => {
                     self.scanned(bluetooth, devices, events);
                 }
-                JobResult::Route(load, _)
-                | JobResult::Video(load, _)
-                | JobResult::World(load, ..)
+                result if self.background_result(&result) => self.in_background(result),
+                JobResult::World(load, loaded) if load != self.world_load => {
+                    // Deleting its store takes a while.
+                    self.drop_world(loaded);
+                }
+                JobResult::Structures(load, _)
+                | JobResult::Built(load, _)
                 | JobResult::Progress(load, ..)
-                    if load != self.load => {}
+                    if load != self.world_load => {}
+                // A build taken over may still fail.
+                JobResult::Route(load, Err(_)) if load != self.load && load != self.world_load => {}
+                JobResult::World(load, _)
+                | JobResult::Structures(load, _)
+                | JobResult::Built(load, _)
+                | JobResult::Progress(load, ..)
+                | JobResult::Route(load, Err(_))
+                    if self.builds.failed && load == self.world_load => {}
+                JobResult::Route(load, Ok(_)) | JobResult::Video(load, _) if load != self.load => {}
                 JobResult::Route(_, Ok(imported)) => {
                     let map = imported.map.clone();
                     self.route_loaded(*imported, events);
@@ -3952,26 +4820,23 @@ impl App {
                 JobResult::Progress(_, stage, done, total) => {
                     events.push(AppEvent::LoadProgress { stage, done, total });
                 }
-                JobResult::World(_, world, generator, keep_as) => {
-                    events.push(AppEvent::WorldReady {
-                        chunks: world.chunks.len(),
-                        fallback_samples: world.fallback_samples,
-                    });
-                    self.world_generator = generator;
-                    if let (Some(fingerprint), Some(course)) = (keep_as, &self.course)
-                        && self.keeps_worlds()
-                    {
-                        self.keep_world(course.clone(), Arc::clone(&world), Some(fingerprint));
-                    }
-                    self.road_widths = orqwa_world::RoadWidths::new(&world.road);
-                    self.world = Some(world);
-                    // A prepared GPX goes into the course library (R39).
-                    if !self.from_course
-                        && let Err(error) = self.save_course()
-                    {
-                        warn!(%error, "cannot add the course to the library");
+                JobResult::World(_, loaded) if self.entering.is_some() => {
+                    self.enter_world(*loaded);
+                }
+                JobResult::World(_, loaded) => self.world_ready(*loaded, events),
+                result @ (JobResult::Structures(..) | JobResult::Built(..))
+                    if self.waiting_world.is_some() =>
+                {
+                    self.while_entering(result, events);
+                }
+                JobResult::Structures(_, bridges) => {
+                    if let Some(world) = &mut self.world {
+                        // Kept whole too, for a scene drawn again from the world.
+                        Arc::make_mut(world).structures.append((*bridges).clone());
+                        self.added_structures.push(*bridges);
                     }
                 }
+                JobResult::Built(_, rest) => self.world_built(*rest),
                 JobResult::CourseAdded(Ok(path)) => events.push(AppEvent::CourseAdded(path)),
                 JobResult::CourseSaved(Ok(path)) => {
                     self.saving = None;
@@ -3993,8 +4858,13 @@ impl App {
                 JobResult::Detail(serial, done) => events.extend(self.detail_done(serial, done)),
                 JobResult::Countries(found) => self.countries_found(found, events),
                 JobResult::Scan(Err(message)) => self.scan_failed(message, events),
-                JobResult::Route(_, Err(message))
-                | JobResult::Video(_, Err(message))
+                JobResult::Route(load, Err(message)) => {
+                    if load == self.world_load {
+                        self.world_build_failed();
+                    }
+                    events.push(AppEvent::Error(message));
+                }
+                JobResult::Video(_, Err(message))
                 | JobResult::CourseAdded(Err(message))
                 | JobResult::Failed(message) => {
                     events.push(AppEvent::Error(message));
@@ -4077,7 +4947,9 @@ impl App {
             minimap,
             countries,
             driving_left,
+            authored,
         } = imported;
+        self.authored = authored;
         self.map_detail = map.detail.extracts().to_vec();
         self.loaded = Some((name.clone(), gpx));
         self.course_map = course_map;
@@ -4357,6 +5229,34 @@ fn thin(points: &[(f64, f64)]) -> Vec<[f32; 2]> {
     points.iter().map(|&(a, b)| [a as f32, b as f32]).collect()
 }
 
+/// A ride's times on the route's climbs it rode from their foot, from its samples, which count
+/// from where it entered the route at `entry`; none unless the ride `counts` for records.
+fn climb_times(
+    route: Option<&Route>,
+    samples: &[Sample],
+    entry: Meters,
+    counts: bool,
+) -> Vec<ClimbTime> {
+    route
+        .map_or(&[][..], Route::climbs)
+        .iter()
+        .filter(|c| counts && c.start.0 >= entry.0)
+        .filter_map(|c| {
+            effort(
+                samples,
+                Meters(c.start.0 - entry.0),
+                Meters(c.end.0 - entry.0),
+            )
+            .map(|e| ClimbTime {
+                start: c.start,
+                end: c.end,
+                elapsed: e.elapsed,
+                avg_power: e.avg_power,
+            })
+        })
+        .collect()
+}
+
 /// The fastest time on `climb` among `records`.
 fn best_climb_time(records: &[&RideRecord], climb: &ClimbTime) -> Option<Duration> {
     records
@@ -4370,10 +5270,17 @@ fn best_climb_time(records: &[&RideRecord], climb: &ClimbTime) -> Option<Duratio
 
 /// The timed positions of a recorded activity: a GPX file with times, or a FIT file.
 fn activity_points(path: &Path) -> Result<Vec<orqwa_routes::TimedPoint>, Failure> {
-    let is_fit = path
+    let extension = path
         .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("fit"));
-    if is_fit {
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if extension != "fit" && extension != "gpx" {
+        return Err(Failure::new(
+            Kind::LoadGhost,
+            format!("{} is no GPX or FIT activity", path.display()),
+        ));
+    }
+    if extension == "fit" {
         let (start, samples) = read_fit(path).map_err(|e| Failure::new(Kind::LoadGhost, e))?;
         let start = start
             .duration_since(std::time::UNIX_EPOCH)
@@ -4566,15 +5473,38 @@ mod tests {
 
     /// A flat 400 m route with elevations, so no terrain download is needed.
     pub(crate) fn write_route(dir: &std::path::Path) -> PathBuf {
+        write_graded_route(dir, 0.0)
+    }
+
+    fn write_graded_route(dir: &std::path::Path, grade_percent: f64) -> PathBuf {
         let mut xml = String::from("<gpx><trk><name>Test loop</name><trkseg>");
         for i in 0..=40 {
             let lat = 46.0 + f64::from(i) * 10.0 / 111_195.0;
-            let _ = write!(xml, r#"<trkpt lat="{lat}" lon="7"><ele>500</ele></trkpt>"#);
+            let elevation = 500.0 + f64::from(i) * 10.0 * grade_percent / 100.0;
+            let _ = write!(
+                xml,
+                r#"<trkpt lat="{lat}" lon="7"><ele>{elevation}</ele></trkpt>"#
+            );
         }
         xml.push_str("</trkseg></trk></gpx>");
         let path = dir.join("route.gpx");
         std::fs::write(&path, xml).unwrap();
         path
+    }
+
+    #[test]
+    fn a_ghost_is_read_only_from_a_gpx_or_fit_activity() {
+        let dir = temp_dir("ghost-file");
+        let gpx = "<gpx><trk><trkseg>\
+            <trkpt lat=\"46.9\" lon=\"7\"><time>2024-06-01T08:00:00Z</time></trkpt>\
+            <trkpt lat=\"46.91\" lon=\"7\"><time>2024-06-01T08:01:00Z</time></trkpt>\
+            </trkseg></trk></gpx>";
+        std::fs::write(dir.join("Ride.GPX"), gpx).unwrap();
+        std::fs::write(dir.join("Ride.txt"), gpx).unwrap();
+
+        assert_eq!(activity_points(&dir.join("Ride.GPX")).unwrap().len(), 2);
+        assert!(activity_points(&dir.join("Ride.txt")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -4776,11 +5706,11 @@ mod tests {
         ));
         app.load_route(fixture, true);
         run_until(&mut app, |e| matches!(e, AppEvent::WorldReady { .. }));
-        let world = app.world().expect("the world");
-        let mut counts = std::collections::BTreeMap::<&str, usize>::new();
-        for chunk in &world.chunks {
+        let chunks = app.world_chunks().expect("the world");
+        let mut counts = std::collections::BTreeMap::<String, usize>::new();
+        for chunk in (0..chunks.len()).filter_map(|index| chunks.get(index)) {
             for (name, buffer) in &chunk.props.models {
-                *counts.entry(name.as_str()).or_default() += buffer.len() / 12;
+                *counts.entry(name.clone()).or_default() += buffer.len() / 12;
             }
         }
         eprintln!("props on the Oberalp: {counts:?}");
@@ -4795,7 +5725,7 @@ mod tests {
     fn a_paused_ride_waits_and_goes_on_where_it_was() {
         let dir = temp_dir("pause");
         let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
-        app.load_route(write_route(&dir), true);
+        app.load_route(write_graded_route(&dir, 5.0), true);
         run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
         app.connect_trainer(TrainerChoice::Fake(FakeRider {
             power: Watts(250.0),
@@ -4813,7 +5743,12 @@ mod tests {
             }
             app.ride_state().unwrap()
         };
-        let before = ride(&mut app, 60);
+        // Let the fake trainer report and record a full second with measured power.
+        let before = ride(&mut app, 120);
+        let calories_before = app.hud_calories();
+        let vam_before = app.hud_values().into_iter().find(|&(id, _)| id == "vam");
+        assert!(vam_before.unwrap().1.unwrap() > 0.0);
+        assert!(calories_before.energy.unwrap().0 > 0.0);
         assert!(before.distance.0 > 1.0, "{before:?}");
         assert!(app.ambient_sound_active());
         assert_eq!(app.ambient_sound(2_400).len(), 2_400);
@@ -4826,6 +5761,16 @@ mod tests {
         let paused = ride(&mut app, 30);
         assert_eq!(paused.distance, before.distance);
         assert_eq!(paused.elapsed, before.elapsed);
+        assert_eq!(
+            app.hud_values().into_iter().find(|&(id, _)| id == "vam"),
+            vam_before,
+            "VAM excludes paused time"
+        );
+        assert_eq!(
+            app.hud_calories(),
+            calories_before,
+            "pausing adds no calories"
+        );
         // ...resumed, the ride goes on from there.
         assert!(!app.set_paused(false));
         assert!(!app.is_paused());
@@ -4836,6 +5781,49 @@ mod tests {
         app.finish_ride();
         assert!(!app.ambient_sound_active());
         assert_eq!(app.ambient_sound(2_400), [] as [[f32; 2]; 0]);
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_paused_ride_refreshes_heart_rate_calories_at_local_new_year() {
+        use orqwa_domain::profile::{CalorieProfile, CalorieSex};
+        use orqwa_domain::units::BeatsPerMinute;
+        let dir = temp_dir("calorie-new-year");
+        let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        app.set_calendar_year(2026);
+        app.profile.profile.calories = CalorieProfile {
+            birth_year: Some(1986),
+            sex: Some(CalorieSex::Male),
+            effort: None,
+        };
+        let mut ride = Ride::workout(Workout::ConstantPower(Watts(200.0)), RideConfig::default());
+        ride.on_telemetry(&Telemetry {
+            heart_rate: Some(BeatsPerMinute(150.0)),
+            ..Telemetry::default()
+        });
+        let _ = ride.tick(Duration::from_secs(1));
+        app.begin(
+            ride,
+            Some("Age".to_owned()),
+            RouteRecords::default(),
+            None,
+            (None, None),
+        );
+        let active = app.ride.as_mut().unwrap();
+        active.refresh_estimates(&app.profile.profile, 2026);
+        app.set_paused(true);
+        let before = app.hud_calories().energy.unwrap().0;
+        app.set_calendar_year(2027);
+        let after = app.hud_calories();
+        assert!(app.is_paused());
+        assert!((after.energy.unwrap().0 - before - 201.7 / 60.0).abs() < 0.00001);
+        app.set_calendar_year(0);
+        app.update(Duration::from_secs(1));
+        assert_eq!(
+            app.hud_calories(),
+            after,
+            "an invalid year or pause adds no effort"
+        );
         app.shutdown();
     }
 
@@ -5545,6 +6533,7 @@ mod tests {
             route_key: Some("0123456789abcdef".to_owned()),
             route_time: Some(Duration::from_mins(10)),
             climbs: Vec::new(),
+            segments: Vec::new(),
             name: Some("Before the update".to_owned()),
             ftp_estimate: None,
             rider_mass: None,
@@ -5602,7 +6591,7 @@ mod tests {
         let Some(AppEvent::CourseAdded(file)) = events.last() else {
             unreachable!()
         };
-        assert_eq!(*file, dir.join("a/data/courses/test-loop.tqc"));
+        assert_eq!(*file, dir.join("a/data/courses/test-loop.oqc"));
         let listed = prepared.courses();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].manifest.name, "Test loop");
@@ -5633,10 +6622,10 @@ mod tests {
             other.update(Duration::from_millis(16));
         }
         assert!(other.world().is_none());
-        assert!(!other.build_world());
+        assert!(!other.build_world(false, crate::WHOLE_WORLD));
         run_until(&mut other, |e| matches!(e, AppEvent::WorldReady { .. }));
         assert!(other.world().is_some());
-        assert!(other.build_world());
+        assert!(other.build_world(false, crate::WHOLE_WORLD));
     }
 
     #[test]
@@ -5652,7 +6641,7 @@ mod tests {
 
         // Back and forth quickly, as when leaving and re-entering a course page.
         app.open_course(course.clone());
-        app.build_world();
+        app.build_world(false, crate::WHOLE_WORLD);
         app.open_course(course.clone());
         let events = run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
         for _ in 0..60 {
@@ -5712,7 +6701,7 @@ mod tests {
             countries: None,
             map_detail: Vec::new(),
         };
-        let path = dir.join("sample.tqc");
+        let path = dir.join("sample.oqc");
         course::write(&path, &manifest, "<gpx/>", dir, &[]).unwrap();
         std::fs::read(path).unwrap()
     }
@@ -5723,19 +6712,19 @@ mod tests {
         let sample = sample_course(&dir);
         // A first start cut short while writing the library.
         std::fs::create_dir_all(dir.join("data/courses.part")).unwrap();
-        std::fs::write(dir.join("data/courses.part/sample-climb.tqc"), b"half").unwrap();
+        std::fs::write(dir.join("data/courses.part/sample-climb.oqc"), b"half").unwrap();
         let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
 
-        assert!(app.add_sample_course("sample-climb.tqc", &sample).unwrap());
+        assert!(app.add_sample_course("sample-climb.oqc", &sample).unwrap());
         let courses = app.courses();
         assert_eq!(courses.len(), 1);
         assert_eq!(courses[0].manifest.name, "Sample climb");
         assert!(!dir.join("data/courses.part").exists());
 
-        assert!(!app.add_sample_course("sample-climb.tqc", &sample).unwrap());
+        assert!(!app.add_sample_course("sample-climb.oqc", &sample).unwrap());
         assert_eq!(app.courses().len(), 1);
         app.delete_course(&courses[0].path).unwrap();
-        assert!(!app.add_sample_course("sample-climb.tqc", &sample).unwrap());
+        assert!(!app.add_sample_course("sample-climb.oqc", &sample).unwrap());
         assert_eq!(app.courses().len(), 0, "the deleted sample came back");
     }
 
@@ -5746,7 +6735,7 @@ mod tests {
         let app = App::new(dir.join("data"), dir.join("cache")).unwrap();
 
         assert!(
-            !app.add_sample_course("sample-climb.tqc", &sample_course(&dir))
+            !app.add_sample_course("sample-climb.oqc", &sample_course(&dir))
                 .unwrap()
         );
         assert_eq!(app.courses().len(), 0);
@@ -5772,7 +6761,11 @@ mod tests {
         };
         let gallery = app.course_library(&query);
 
-        let courses = &gallery.groups[0].courses;
+        let courses: Vec<_> = gallery.groups[0]
+            .cards
+            .iter()
+            .map(|card| &card.summary)
+            .collect();
         let names: Vec<&str> = courses
             .iter()
             .map(|c| c.entry.manifest.name.as_str())
@@ -5792,7 +6785,8 @@ mod tests {
             ..app.profile().profile.clone()
         };
         app.save_profile(Some(&id), stronger).unwrap();
-        let after = app.course_library(&query).groups[0].courses[0]
+        let after = app.course_library(&query).groups[0].cards[0]
+            .summary
             .estimated
             .unwrap();
         assert!(
@@ -6040,11 +7034,11 @@ mod tests {
         let aside = dir.join("aside");
         std::fs::create_dir_all(&shared).unwrap();
         std::fs::create_dir_all(&aside).unwrap();
-        std::fs::copy(file, shared.join("gurten.tqc")).unwrap();
+        std::fs::copy(file, shared.join("gurten.oqc")).unwrap();
         std::fs::rename(&video, aside.join("Gurten.mov")).unwrap();
         std::fs::remove_file(file.parent().unwrap().join("Gurten.mov")).unwrap();
         let mut other = App::new(dir.join("b/data"), dir.join("b/cache")).unwrap();
-        other.open_course(shared.join("gurten.tqc"));
+        other.open_course(shared.join("gurten.oqc"));
         let events = run_until(&mut other, |e| matches!(e, AppEvent::Error(_)));
         assert!(
             matches!(events.last(), Some(AppEvent::Error(m)) if m.contains("Gurten.mov")),
@@ -6052,7 +7046,7 @@ mod tests {
         );
 
         std::fs::rename(aside.join("Gurten.mov"), shared.join("Gurten.mov")).unwrap();
-        other.open_course(shared.join("gurten.tqc"));
+        other.open_course(shared.join("gurten.oqc"));
         run_until(&mut other, |e| matches!(e, AppEvent::RouteLoaded(_)));
         assert_eq!(other.video().unwrap().video, shared.join("Gurten.mov"));
         // Opened, not prepared: nothing is added to that machine's library.
@@ -6082,7 +7076,7 @@ mod tests {
         assert_eq!(later.video().map(|v| v.video.clone()), Some(kept.clone()));
 
         // The copy goes with the course, once no course rides along it any more.
-        let twin = file.with_file_name("twin.tqc");
+        let twin = file.with_file_name("twin.oqc");
         std::fs::copy(file, &twin).unwrap();
         later.delete_course(file).unwrap();
         assert!(kept.is_file(), "deleted under another course");
@@ -6252,7 +7246,7 @@ mod tests {
         app.remove_video().unwrap();
         assert!(app.video().is_none());
         assert!(course::read_manifest(file).unwrap().video.is_none());
-        assert!(!app.build_world());
+        assert!(!app.build_world(false, crate::WHOLE_WORLD));
         run_until(&mut app, |e| matches!(e, AppEvent::WorldReady { .. }));
     }
 
@@ -6361,6 +7355,36 @@ mod tests {
     }
 
     #[test]
+    fn a_world_being_built_gives_way_only_while_the_ride_moves() {
+        let dir = temp_dir("gives-way");
+        let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        app.load_route(write_route(&dir), true);
+        run_until(&mut app, |e| matches!(e, AppEvent::WorldReady { .. }));
+        assert_eq!(app.riding_at(), None, "no ride yet");
+        app.connect_trainer(TrainerChoice::Fake(FakeRider {
+            power: Watts(250.0),
+            cadence: Rpm(90.0),
+            heart: None,
+        }))
+        .unwrap();
+        app.start_ride(Percent(50.0), DescentMode::Coast, &GhostChoice::None)
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.riding_at().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(16));
+            app.update(Duration::from_millis(16));
+        }
+        assert!(app.riding_at().is_some(), "the ride never moved");
+
+        // Paused, as when a rider who caught up waits for the world: the build may take
+        // everything.
+        app.set_paused(true);
+        assert_eq!(app.riding_at(), None);
+        app.set_paused(false);
+        assert!(app.riding_at().is_some());
+    }
+
+    #[test]
     fn a_video_course_is_ridden_along_its_video_or_in_3d() {
         let dir = temp_dir("video-or-3d");
         let video = video_in(
@@ -6383,7 +7407,7 @@ mod tests {
 
         // In 3D: the route's world is built, the video stays off.
         app.ride_along_video(false);
-        assert!(!app.build_world());
+        assert!(!app.build_world(false, crate::WHOLE_WORLD));
         run_until(&mut app, |e| matches!(e, AppEvent::WorldReady { .. }));
         start(&mut app);
         assert!(!app.riding_along_video());
@@ -6635,19 +7659,19 @@ mod tests {
     #[test]
     fn saving_a_course_twice_keeps_both() {
         let library = temp_dir("unique");
-        std::fs::write(library.join("lake-biel.tqc"), b"").unwrap();
+        std::fs::write(library.join("lake-biel.oqc"), b"").unwrap();
 
         assert_eq!(
             unique_course_path(&library, "Lake Biel"),
-            library.join("lake-biel-2.tqc")
+            library.join("lake-biel-2.oqc")
         );
         assert_eq!(
             unique_course_path(&library, "Gurten / Bern!"),
-            library.join("gurten-bern.tqc")
+            library.join("gurten-bern.oqc")
         );
         assert_eq!(
             unique_course_path(&library, "??"),
-            library.join("course.tqc")
+            library.join("course.oqc")
         );
     }
 
@@ -6661,6 +7685,130 @@ mod tests {
 
         assert!(matches!(events.last(), Some(AppEvent::WorldReady { chunks, .. }) if *chunks > 0));
         assert!(app.world().is_some_and(|w| !w.road.vertices.is_empty()));
+    }
+
+    #[test]
+    fn a_step_shows_its_total_as_soon_as_it_is_known() {
+        let (tx, rx) = mpsc::channel();
+        let mut reporter = Reporter {
+            tx,
+            load: 1,
+            last: None,
+        };
+        reporter.report(LoadStage::World, 0, 1);
+        reporter.report(LoadStage::World, 0, 400);
+        // Only a new percent is worth showing once the total stays.
+        reporter.report(LoadStage::World, 1, 400);
+        reporter.report(LoadStage::World, 4, 400);
+        drop(reporter);
+        let sent: Vec<(usize, usize)> = rx
+            .iter()
+            .map(|result| match result {
+                JobResult::Progress(_, _, done, total) => (done, total),
+                _ => unreachable!(),
+            })
+            .collect();
+        assert_eq!(sent, [(0, 1), (0, 400), (4, 400)]);
+    }
+
+    #[test]
+    fn an_entry_point_counts_as_built_once_every_chunk_drawn_around_it_is_finished() {
+        let dir = temp_dir("entry");
+        let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        app.load_route(write_route(&dir), true);
+        run_until(&mut app, |e| matches!(e, AppEvent::WorldReady { .. }));
+        let built = Arc::clone(app.chunks.as_ref().unwrap());
+        assert!(app.finished_around(Meters(200.0)), "a world built whole");
+
+        // The same world while it is still being built, the scene drawing no farther than
+        // the chunk the rider is in.
+        app.world_ahead.1 = Meters(0.0);
+        app.group_radius = Meters(0.0);
+        let building = Arc::new(WorldChunks::building(None, false));
+        building.locate(built.centres());
+        app.chunks = Some(Arc::clone(&building));
+        assert!(!app.finished_around(Meters(200.0)));
+        let (east, north) = app.rider_position(Meters(200.0), false).unwrap();
+        let plan =
+            orqwa_world::chunk_plan(built.centres(), Meters(east), Meters(north), Meters(0.0));
+        let around = &plan.indices[..plan.nearby];
+        let (last, others) = around.split_last().unwrap();
+        for &index in others {
+            building
+                .take(index, built.get(index).unwrap().into_owned())
+                .unwrap();
+        }
+        assert!(
+            !app.finished_around(Meters(200.0)),
+            "one chunk still missing"
+        );
+        building
+            .take(*last, built.get(*last).unwrap().into_owned())
+            .unwrap();
+        assert!(app.finished_around(Meters(200.0)));
+
+        // A quality raised in the lobby after the build started: the scene draws more.
+        app.group_radius = Meters(1000.0);
+        assert!(
+            !app.finished_around(Meters(200.0)),
+            "the group's wider radius"
+        );
+    }
+
+    #[test]
+    fn a_course_is_ridden_once_its_start_is_built_and_kept_once_complete() {
+        let dir = temp_dir("ahead");
+        let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        app.load_route(write_route(&dir), true);
+        let events = run_until(&mut app, |e| matches!(e, AppEvent::CourseAdded(_)));
+        let Some(AppEvent::CourseAdded(course)) = events.last() else {
+            unreachable!()
+        };
+        let read_all = |chunks: &WorldChunks| -> Vec<orqwa_world::TerrainChunk> {
+            (0..chunks.len())
+                .map(|index| chunks.get(index).unwrap().into_owned())
+                .collect()
+        };
+        let whole = read_all(app.world_chunks().unwrap());
+
+        app.open_course(course.clone());
+        run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+        app.set_keeps_worlds(true).unwrap();
+        assert!(!app.build_world(false, Meters(0.0)));
+        run_until(&mut app, |e| matches!(e, AppEvent::WorldReady { .. }));
+        // The chunks the scene uploads around the start can be read.
+        let chunks = Arc::clone(app.chunks.as_ref().unwrap());
+        let (east, north) = app.ride_start_position(false).unwrap();
+        let plan =
+            orqwa_world::chunk_plan(chunks.centres(), Meters(east), Meters(north), Meters(0.0));
+        assert!(plan.nearby > 0);
+        for &index in &plan.indices[..plan.nearby] {
+            assert!(chunks.finished(index) && chunks.get(index).is_some());
+        }
+        // However many chunks and bridges come in between, Godot is told once per frame.
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while !chunks.complete() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(16));
+            let events = app.update(Duration::from_millis(16));
+            let grew = events
+                .iter()
+                .filter(|e| matches!(e, AppEvent::WorldGrew { .. }))
+                .count();
+            assert!(grew <= 1, "{grew} reports of growth in one update");
+        }
+        assert!(chunks.complete());
+
+        assert_eq!(
+            read_all(&chunks),
+            whole,
+            "the same world, built from its start"
+        );
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while app.kept_worlds().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(16));
+            app.update(Duration::from_millis(16));
+        }
+        assert_eq!(app.kept_worlds().len(), 1, "kept once complete (R101)");
     }
 
     #[test]
@@ -6685,7 +7833,7 @@ mod tests {
     }
 
     /// 300 m flat, 600 m at 6 %, 300 m flat, due north.
-    fn write_climb_route(dir: &std::path::Path) -> PathBuf {
+    pub(crate) fn write_climb_route(dir: &std::path::Path) -> PathBuf {
         let mut xml = String::from("<gpx><trk><name>Hill</name><trkseg>");
         for i in 0..=120 {
             let lat = 46.0 + f64::from(i) * 10.0 / 111_195.0;
@@ -6702,7 +7850,7 @@ mod tests {
     }
 
     /// Rides the loaded route with the fake trainer in fast-forward and saves it.
-    fn ride_to_the_finish(app: &mut App, ghost: &GhostChoice) -> Vec<AppEvent> {
+    pub(crate) fn ride_to_the_finish(app: &mut App, ghost: &GhostChoice) -> Vec<AppEvent> {
         app.connect_trainer(TrainerChoice::Fake(FakeRider {
             power: Watts(400.0),
             cadence: Rpm(90.0),
@@ -6812,20 +7960,32 @@ mod tests {
     fn riders_keep_their_own_hud_layout() {
         let dir = temp_dir("hud");
         let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
-        assert_eq!(app.hud_layout(), hud::DEFAULT_LAYOUT);
+        assert_eq!(app.hud_layout(false), hud::DEFAULT_LAYOUT);
+        assert_eq!(app.hud_layout(true), hud::DEFAULT_LAYOUT);
 
         let saved = app
-            .set_hud_layout(&["power_3s".to_owned(), "nonsense".to_owned()])
+            .set_hud_layout(&["power_3s".to_owned(), "nonsense".to_owned()], false)
             .unwrap();
 
         assert_eq!(saved, ["power_3s"]);
-        assert_eq!(app.hud_layout(), ["power_3s"]);
+        assert_eq!(app.hud_layout(false), ["power_3s"]);
+        assert_eq!(app.hud_layout(true), hud::DEFAULT_LAYOUT);
+        app.set_hud_layout(&["heart_rate".to_owned(), "heart_rate".to_owned()], true)
+            .unwrap();
+        assert_eq!(app.hud_layout(true), ["heart_rate"]);
+        assert_eq!(app.hud_layout(false), ["power_3s"]);
         let first = app.profile().id.clone();
         let second = app.save_profile(None, Profile::default()).unwrap();
-        assert_eq!(app.hud_layout(), hud::DEFAULT_LAYOUT);
+        assert_eq!(app.hud_layout(false), hud::DEFAULT_LAYOUT);
+        assert_eq!(app.hud_layout(true), hud::DEFAULT_LAYOUT);
         // The Profile tab shows every rider's layout, not only the active one's.
-        assert_eq!(app.hud_layout_of(&first), ["power_3s"]);
-        assert_eq!(app.hud_layout_of(&second), hud::DEFAULT_LAYOUT);
+        assert_eq!(app.hud_layout_of(&first, false), ["power_3s"]);
+        assert_eq!(app.hud_layout_of(&first, true), ["heart_rate"]);
+        assert_eq!(app.hud_layout_of(&second, false), hud::DEFAULT_LAYOUT);
+        assert_eq!(app.hud_layout_of(&second, true), hud::DEFAULT_LAYOUT);
+        let restarted = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        assert_eq!(restarted.hud_layout_of(&first, false), ["power_3s"]);
+        assert_eq!(restarted.hud_layout_of(&first, true), ["heart_rate"]);
     }
 
     #[test]
@@ -7119,6 +8279,34 @@ mod tests {
     }
 
     #[test]
+    fn a_shifter_that_keeps_failing_to_connect_is_told_of_once() {
+        let dir = temp_dir("shifter-failure-once");
+        let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        {
+            let _runtime = app.runtime.enter();
+            let buttons = Arc::clone(&app.buttons);
+            app.controller_id = Some("click".to_owned());
+            app.add_shift_input(Box::new(orqwa_devices::shift::Controller::new(
+                fake::spawn_failing("Zwift Click", "device not found", Duration::from_millis(5)),
+                ControllerModel::ZwiftClick,
+                buttons,
+            )));
+        }
+        // Many updates, over many failed attempts: the always-connected keyboard beside it must
+        // not make the shifter's reason new again each time.
+        let mut told = 0;
+        for _ in 0..40 {
+            std::thread::sleep(Duration::from_millis(10));
+            told += app
+                .update(Duration::from_millis(10))
+                .iter()
+                .filter(|e| matches!(e, AppEvent::ConnectionFailed { name, .. } if name == "Zwift Click"))
+                .count();
+        }
+        assert_eq!(told, 1);
+    }
+
+    #[test]
     fn a_failed_attempt_to_connect_says_why_beside_the_device_until_it_is_let_go() {
         let dir = temp_dir("device-failure");
         let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
@@ -7142,14 +8330,16 @@ mod tests {
             name: name.to_owned(),
             reason: reason.to_owned(),
         };
-        let mut events = run_until(
-            &mut app,
-            |e| matches!(e, AppEvent::ConnectionFailed { name, .. } if name == "Polar H9"),
-        );
-        events.extend(run_until(
-            &mut app,
-            |e| matches!(e, AppEvent::ConnectionFailed { name, .. } if name == "Zwift Click"),
-        ));
+        // Waited for together: the shifter's reason is told only once, possibly in the same
+        // update as the sensor's.
+        let (mut sensor_told, mut shifter_told) = (false, false);
+        let events = run_until(&mut app, |e| {
+            if let AppEvent::ConnectionFailed { name, .. } = e {
+                sensor_told |= name == "Polar H9";
+                shifter_told |= name == "Zwift Click";
+            }
+            sensor_told && shifter_told
+        });
         assert!(events.contains(&failed("Polar H9", "connecting timed out")));
         assert!(events.contains(&failed("Zwift Click", "device not found")));
         // A link never made is not lost: the rider hears of the failure, not of a drop.

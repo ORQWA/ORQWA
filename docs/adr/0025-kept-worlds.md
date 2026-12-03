@@ -276,3 +276,48 @@ It still sets no cap. A world is found by its course's fingerprint, so a course 
 twice shows its one world once, under both names, and deleting it deletes it for both. The
 course stays; its next ride builds and keeps the world again, so deleting one asks nothing. A
 world deleted while it is still being written is kept all the same once written.
+
+## Amendment — 2026-11-06: scene uploads start around the rider
+
+After the generated or kept world is available, R224 prepares the scene's visible starting
+surroundings first. A spatial upload plan includes chunk edges and a movement/visibility
+margin; distant chunks and optional ground LODs continue in the background once riding starts.
+Upload priorities follow the rider, with a frame budget that yields after the current chunk.
+The generated/stored world is unchanged, so neither `GENERATOR` nor `FORMAT` changes.
+This shortens the scene preparation wait introduced by R223. It does not stream world
+generation itself: structure foundations and protection still depend on completed terrain.
+
+## Amendment — 2026-11-10: every world is built into a store
+
+[ADR 0040](0040-world-residency.md) builds every world into a store in the cache. Chunks are
+written to `<fingerprint>.building/` as they are finished, then packed into the kept `.world`
+by raw copy when the rider keeps worlds. Otherwise the store is deleted when the course is
+closed. The ride reads chunks from the store instead of holding them all in memory. The kept
+world's layout, `FORMAT` and `GENERATOR` are unchanged.
+
+## Amendment — 2026-11-16: storage failures and stopped builds (R254)
+
+On Android a store is mandatory, independently of the free-space estimate or whether the
+free-space query succeeds. Store creation and chunk-write errors propagate through the
+fallible generation sink, join the current workers and stop the build. Unwritten chunks
+are never held as a memory fallback or marked finished. A failed world is not kept. Earlier
+chunks remain readable while the loaded scene owns their store. Desktops retain the existing
+memory fallback. Successful output and the generator and stored-format versions are unchanged.
+
+If a store fails after riding begins, the local ride pauses, releases trainer resistance and
+retains its samples for saving. Automatic scene preparation cannot resume that failed world.
+Reopening the course starts a new preparation. Group peers continue their own rides.
+
+An abort request does not mean a synchronous generation batch has stopped. All stopped task
+handles are tracked independently of resumable stores. A new generation job waits for those
+tasks to finish before starting its horizon and whole-route preparation; ride and workout
+starts poll the same condition without blocking the frame thread. Cooperative checks at batch
+boundaries also stop builds whose cached elevation futures never yield. Background takeover
+keeps the existing task, and resuming a store still waits for every job that wrote into it.
+
+## Amendment — 2026-11-18: buildings assembled from parts (format 4)
+
+Each building cell of a chunk also holds the walls of the buildings assembled from parts
+there (`BuildingCell::walls`, ADR 0041 step 7), stored after its shells. Worlds of format 3
+are not read: **Ride** builds and keeps them again. Generator 48.
+

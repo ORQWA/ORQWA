@@ -15,14 +15,19 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("1_ride")
 
-[node name="MetricsPanel" type="PanelContainer" parent="."]
+[node name="HudColumn" type="VBoxContainer" parent="."]
 layout_mode = 0
 offset_left = 24.0
 offset_top = 24.0
 offset_right = 284.0
 offset_bottom = 200.0
+mouse_filter = 2
+theme_override_constants/separation = 8
 
-[node name="Metrics" type="VBoxContainer" parent="MetricsPanel"]
+[node name="MetricsPanel" type="PanelContainer" parent="HudColumn"]
+layout_mode = 2
+
+[node name="Metrics" type="VBoxContainer" parent="HudColumn/MetricsPanel"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 12
@@ -34,22 +39,23 @@ anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -324.0
+offset_left = -374.0
 offset_top = 24.0
 offset_right = -24.0
-offset_bottom = -86.0
+offset_bottom = -48.0
 grow_horizontal = 0
 horizontal_scroll_mode = 0
+vertical_scroll_mode = 0
 
 [node name="RightColumn" type="VBoxContainer" parent="RightColumnScroll"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_constants/separation = 12
+theme_override_constants/separation = 8
 
 [node name="MapPanel" type="Panel" parent="RightColumnScroll/RightColumn"]
 clip_children = 2
-custom_minimum_size = Vector2(0, 300)
+custom_minimum_size = Vector2(0, 148)
 layout_mode = 2
 
 [node name="Minimap" type="Control" parent="RightColumnScroll/RightColumn/MapPanel"]
@@ -88,13 +94,12 @@ horizontal_alignment = 2
 
 [node name="Profile" type="Control" parent="RightColumnScroll/RightColumn/ProfilePanel/Rows"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 86)
+custom_minimum_size = Vector2(0, 58)
 layout_mode = 2
 script = ExtResource("3_profile")
+shows_progress = true
 
-[node name="Toast" type="PanelContainer" parent="."]
-unique_name_in_owner = true
-visible = false
+[node name="RideNotices" type="VBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
@@ -102,10 +107,29 @@ anchor_right = 0.5
 offset_left = -220.0
 offset_top = 24.0
 offset_right = 220.0
-offset_bottom = 64.0
 grow_horizontal = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
 
-[node name="ToastLabel" type="Label" parent="Toast"]
+[node name="PauseBanner" type="PanelContainer" parent="RideNotices"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+
+[node name="PauseStatus" type="Label" parent="RideNotices/PauseBanner"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Paused"
+
+[node name="Toast" type="PanelContainer" parent="RideNotices"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="ToastLabel" type="Label" parent="RideNotices/Toast"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 14

@@ -9,10 +9,13 @@ Each rider starts from a realistic body of Blender Studio's CC0 Human Base Meshe
 own joints, scaled to the body, and the body skinned to it. Hair, a helmet and sunglasses are
 fitted to the head's shape (and a ponytail for the female rider). The rider is seated as a bike
 fitter would: the hips where the legs reach the pedals almost straight, the back bent forward
-until the hands reach the hoods, the feet on the pedals; the bike is built around those contact
-points, so each rider gets their own. The riding pose becomes the skeleton's rest; the body is
+until the hands reach the fixed hoods of a reference-sized road frame, the feet on the pedals.
+Each rider has their own frame size. The riding pose becomes the skeleton's rest; the body is
 thinned for the app, the kit cut into it along planes across the limbs (shorts, jersey with
 sleeves, socks, white shoes), shoes closed over the toes, bare hands gripping the hoods.
+Autumn/Winter variants add winter_kit.py's thermal cap, gloves, long tights, long sleeves
+and zipped gilet, sharing the same skeleton, bike and fit. KIT=summer or winter limits
+rebuilding; the default builds both.
 
 `rider_<sex>.glb` holds, in Godot's axes (x right, y up, −z forward; metres, the origin on the
 ground between the wheels):
@@ -40,6 +43,13 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import helmet  # noqa: E402  (needs the path above)
+import bike_fit  # noqa: E402
+import hair as female_hair  # noqa: E402
+import winter_kit  # noqa: E402
+
 OUT = os.path.normpath(os.path.join(HERE, "..", "..", "app", "assets", "models", "riders"))
 
 EYES = ("eye",)
@@ -54,19 +64,6 @@ PEDAL_OFFSET = 0.12
 # The pedal's top above its axle, and the cleat and sole under the shoe.
 PEDAL_TOP = 0.008
 CLEAT = 0.01
-SEAT_ANGLE = math.radians(74.0)
-HEAD_ANGLE = math.radians(72.5)
-FORK_RAKE = 0.045
-# Axle to crown, along the steering axis.
-FORK_LENGTH = 0.37
-STEM = 0.1
-HOODS_HALF_WIDTH = 0.2
-# Saddle top to hoods top, as on a road bike set up for riding fast.
-DROP_TO_HOODS = 0.08
-# The hoods at least this far ahead of the bottom bracket for a rider of the reference
-# skeleton's height (1.762 m), scaled to each rider: a road bike's reach and stem; it also
-# keeps the front wheel clear of the feet.
-HOODS_AHEAD = 0.57
 # Bike fit: the knee's bend with the pedal at the bottom, and the foot's pitch there (toes
 # down; app/scenes/rider_avatar.gd turns the feet so, ANKLE_PITCH and ANKLE_SWING).
 KNEE_AT_BOTTOM = math.radians(30.0)
@@ -87,7 +84,12 @@ PREVIEW = {
     "vents": (0.29, 0.18, 0.27),
     "frame": (0.89, 0.44, 0.37), "tyre": (0.29, 0.18, 0.27), "rim": (0.95, 0.92, 0.85),
     "metal": (0.56, 0.58, 0.61), "saddle": (0.38, 0.26, 0.4), "bar": (0.38, 0.26, 0.4),
+    "sidewall": (0.39, 0.34, 0.29), "carbon": (0.08, 0.09, 0.1),
+    "alloy": (0.12, 0.13, 0.15), "bottle": (0.8, 0.81, 0.78),
     "socks": (0.92, 0.92, 0.9),
+    "cap": (0.12, 0.13, 0.15), "gloves": (0.12, 0.13, 0.15),
+    "tights": (0.09, 0.10, 0.11), "gilet": (0.65, 0.18, 0.30),
+    "zip": (0.65, 0.67, 0.66),
 }
 
 
@@ -273,15 +275,8 @@ def smooth(mesh):
 
 # How sharply the sunglasses' shield wraps back round the face (metres per metre squared).
 GLASSES_WRAP = 3.0
-# Hair and helmet: how far they stand off the scalp, and where the hair ends (metres from the
-# eyes' height: at the back, at the sides).
-HAIR = {"female": {"thickness": 0.014, "back": -0.085, "sides": -0.035},
-        "male": {"thickness": 0.006, "back": -0.05, "sides": -0.005}}
-# The helmet sits this far off the scalp (pressing the hair under it flat) and is this thick.
-HELMET_GAP = 0.007
-HELMET_SHELL = 0.022
-# How far the helmet's outside is drawn out behind the head.
-HELMET_TAIL = 0.03
+# The male rider's short hair: thickness and hairline heights relative to the eyes.
+SHORT_HAIR = {"thickness": 0.006, "back": -0.05, "sides": -0.005}
 
 
 def scalp(head, keep, rim=None):
@@ -341,111 +336,7 @@ def shell(gear, patch, inner, outer, material_name, shape=None):
                 gear.add([low[a], low[b], high[b], high[a]], material_name, middle_point)
 
 
-def tube_along(gear, spine, radii, material_name, sides=10):
-    """A faceted tube along a spine of points with a radius at each, closed at both ends (a
-    radius of 0 ends in a point)."""
-    rings = []
-    for k, (point, radius) in enumerate(zip(spine, radii)):
-        ahead = spine[min(k + 1, len(spine) - 1)] - spine[max(k - 1, 0)]
-        axis = ahead.normalized()
-        side = axis.cross(Vector((0, 0, 1))).normalized() if abs(axis.z) < 0.95 else Vector((1, 0, 0))
-        across = axis.cross(side)
-        # Every other ring turned half a step: facets, not stripes.
-        turn = math.pi / sides * (k % 2)
-        rings.append([point + radius * (math.cos(2 * math.pi * j / sides + turn) * side
-                                        + math.sin(2 * math.pi * j / sides + turn) * across)
-                      for j in range(sides)])
-    for k, (a, b) in enumerate(zip(rings, rings[1:])):
-        inside = middle(spine[k], spine[k + 1])
-        for j in range(sides):
-            n = (j + 1) % sides
-            gear.add([a[j], a[n], b[n], b[j]], material_name, inside)
-    gear.add(rings[0], material_name, spine[1])
-    gear.add(rings[-1], material_name, spine[-2])
-
-
-def road_helmet(gear, skull, head_tree, eyes, centre_x):
-    """A road helmet round the skull: a smooth shell standing a constant gap off the head
-    (`head_tree` finds its surface), its rim just above the brow, over the ears' tops and low
-    over the back of the head, drawn out to a short tail at the back."""
-    ys = [p.y for p in skull]
-    cy = (max(ys) + min(ys)) / 2.0
-    cz = eyes + 0.01
-    across = max(abs(p.x - centre_x) for p in skull) + HELMET_GAP
-    front = max(ys) - cy + HELMET_GAP
-    back = cy - min(ys) + HELMET_GAP
-    up = max(p.z for p in skull) - cz + HELMET_GAP
-    centre = Vector((centre_x, cy, cz))
-
-    def direction(theta, phi):
-        reach = front if math.cos(theta) > 0 else back
-        return Vector((across * math.cos(phi) * math.sin(theta),
-                       reach * math.cos(phi) * math.cos(theta), up * math.sin(phi))).normalized()
-
-    def head_distance(theta, phi):
-        """How far the head's surface is from the middle in this direction (an ellipsoid
-        round the skull where nothing is hit)."""
-        towards = direction(theta, phi)
-        hit = head_tree.ray_cast(centre + towards * 0.4, -towards)[0]
-        if hit is not None:
-            return (hit - centre).length
-        reach = front if math.cos(theta) > 0 else back
-        return Vector((across * math.cos(phi) * math.sin(theta),
-                       reach * math.cos(phi) * math.cos(theta),
-                       up * math.sin(phi))).length - HELMET_GAP
-
-    def at(theta, phi, radius, extra):
-        point = centre + direction(theta, phi) * (radius + extra)
-        if extra > 0.0:
-            behind = max(-math.cos(theta), 0.0)
-            point.y -= HELMET_TAIL * behind ** 2 * max(math.cos(phi), 0.0) ** 0.5
-        return point
-
-    def rim(theta):
-        z = eyes + 0.02 + 0.02 * math.cos(theta) + 0.015 * math.sin(theta) ** 2
-        return math.asin(max(-0.9, min(0.9, (z - cz) / up)))
-
-    around, rows = 40, 9
-    angles = []
-    for j in range(around):
-        theta = 2 * math.pi * j / around
-        start = rim(theta)
-        angles.append([(theta, start + (math.pi / 2 - start) * k / rows) for k in range(rows)])
-    # The head's distance in each direction, smoothed: a helmet is smoother than a head, and
-    # it bridges the ears and the hollows at the temples.
-    radii = [[head_distance(theta, phi) + HELMET_GAP for theta, phi in row] for row in angles]
-    for _ in range(4):
-        radii = [[(2.0 * radii[j][k] + radii[j - 1][k] + radii[(j + 1) % around][k]
-                   + radii[j][max(k - 1, 0)] + radii[j][min(k + 1, rows - 1)]) / 6.0
-                  for k in range(rows)] for j in range(around)]
-    inner = [[at(theta, phi, radii[j][k], 0.0) for k, (theta, phi) in enumerate(row)]
-             for j, row in enumerate(angles)]
-    outer = [[at(theta, phi, radii[j][k], HELMET_SHELL) for k, (theta, phi) in enumerate(row)]
-             for j, row in enumerate(angles)]
-    crown = sum(radii[j][-1] for j in range(around)) / around
-    top_inner = centre + direction(0.0, math.pi / 2) * crown
-    top_outer = centre + direction(0.0, math.pi / 2) * (crown + HELMET_SHELL)
-    for j in range(around):
-        i = (j + 1) % around
-        for k in range(rows - 1):
-            quad = [outer[j][k], outer[i][k], outer[i][k + 1], outer[j][k + 1]]
-            gear.add(quad, "helmet", centre)
-        gear.add([outer[j][-1], outer[i][-1], top_outer], "helmet", centre)
-    # The inside, facing the head, and the rim between inside and out.
-    for j in range(around):
-        i = (j + 1) % around
-        for k in range(rows - 1):
-            quad = [inner[j][k], inner[i][k], inner[i][k + 1], inner[j][k + 1]]
-            middle_point = sum(quad, Vector()) / 4
-            gear.add(quad, "helmet", centre + (middle_point - centre) * 3.0)
-        middle_point = (inner[j][-1] + top_inner) / 2
-        gear.add([inner[j][-1], inner[i][-1], top_inner], "helmet",
-                 centre + (middle_point - centre) * 3.0)
-        gear.add([inner[j][0], inner[i][0], outer[i][0], outer[j][0]], "helmet",
-                 (inner[j][1] + outer[j][1]) / 2)
-
-
-def headgear(parts, sex):
+def headgear(parts, sex, winter=False):
     """Hair, helmet and sunglasses on the upright head facing +y, fitted to its shape and
     parented to it."""
     head = parts["head"]
@@ -454,7 +345,7 @@ def headgear(parts, sex):
     half_y = (high.y - low.y) / 2.0
     eyes_l, eyes_r = origin(parts["eye.L"]), origin(parts["eye.R"])
     eyes = middle(eyes_l, eyes_r).z
-    hair = HAIR[sex]
+    hair = SHORT_HAIR
 
     def ahead(point):
         """Front (+1) to back (−1) of the head."""
@@ -468,45 +359,31 @@ def headgear(parts, sex):
         return eyes + hair["sides"] + (hair["back"] - hair["sides"]) * back
 
     def helmet_rim(point):
-        # Above the brow in front, above the ears at the sides, lower at the back.
-        # As `road_helmet` cuts its rim.
-        return eyes + 0.02 + 0.02 * ahead(point) + 0.015 * (1.0 - ahead(point) ** 2)
+        return eyes + helmet.rim_height(ahead(point))
 
     def hair_thickness(point):
         # Full where it shows below the helmet, flat under it.
-        return hair["thickness"] if point.z < helmet_rim(point) + 0.01 else HELMET_GAP * 0.5
+        return hair["thickness"] if point.z < helmet_rim(point) + 0.01 else helmet.GAP * 0.5
 
     gear = Faces()
-    shell(gear, scalp(head, lambda c: c.z > hairline(c) and not face(c)),
-          0.0, hair_thickness, "hair")
+    if winter:
+        winter_kit.cap(gear, head, eyes, parts["skull_tree"])
+    elif sex == "female":
+        female_hair.scalp(gear, parts["skull"], parts["skull_tree"], eyes, centre.x)
+    else:
+        shell(gear, scalp(head, lambda c: c.z > hairline(c) and not face(c)),
+              0.0, hair_thickness, "hair")
 
     before = len(gear.faces)
-    road_helmet(gear, parts["skull"], parts["skull_tree"], eyes, centre.x)
-    # Vents: long slots from front to back, laid on the helmet's top.
-    helmet = [points for points, _ in gear.faces[before:]]
-    corners = [p for face in helmet for p in face]
+    helmet.road_helmet(gear, parts["skull"], eyes, centre, half_y)
+    # The fitted shell also provides the strap anchors, just above its rim.
+    worn = [points for points, _ in gear.faces[before:]]
+    corners = [p for face in worn for p in face]
     polygons, start = [], 0
-    for face in helmet:
+    for face in worn:
         polygons.append(list(range(start, start + len(face))))
         start += len(face)
     top = BVHTree.FromPolygons(corners, polygons)
-    half_x = (high.x - low.x) / 2.0
-    for across in (-0.52, -0.18, 0.18, 0.52):
-        length = 0.85 - abs(across) * 0.5
-        rows = []
-        for k in range(7):
-            along = 0.55 - (0.55 + length) * k / 6
-            edge = []
-            for side in (-0.1, 0.1):
-                x = centre.x + (across + side) * half_x
-                y = centre.y + along * half_y
-                hit = top.ray_cast(Vector((x, y, high.z + 0.5)), Vector((0, 0, -1)))[0]
-                edge.append(hit + Vector((0, 0, 0.0015)) if hit is not None else None)
-            rows.append(edge)
-        for (a, b), (c, d) in zip(rows, rows[1:]):
-            if None not in (a, b, c, d):
-                gear.add([a, b, d, c], "vents", middle(a, d) - Vector((0, 0, 0.02)))
-
     # Sunglasses: two lenses on a smooth shield wrapped round the face in front of the eyes, a
     # bridge over the nose and arms back over the ears.
     surface = [head] + [parts[p] for p in ("nose", "nose_bridge")]
@@ -574,7 +451,8 @@ def headgear(parts, sex):
             for k in range(6):
                 point = start + (end - start) * (k / 6)
                 nearest = skin.find_nearest(point)
-                spine.append(nearest[0] + nearest[1] * 0.004 if nearest[0] is not None
+                clearance = 0.011 if winter and point.z > eyes - 0.07 else 0.004
+                spine.append(nearest[0] + nearest[1] * clearance if nearest[0] is not None
                              else point)
         spine.append(corners[-1])
         gear.sweep(spine, [(0.007, 0.007)] * len(spine), "vents", sides=6)
@@ -585,25 +463,25 @@ def headgear(parts, sex):
         joint = Vector((ear.x - out * 0.008, ear.y + 0.02, ear.z - 0.04))
         jaw = Vector((ear.x - out * 0.02, ear.y + 0.04, ear.z - 0.075))
         for ahead_of_ear in (0.03, -0.025):
-            hit = top.ray_cast(Vector((ear.x + out * 0.3, ear.y + ahead_of_ear, eyes + 0.03)),
-                               Vector((-out, 0, 0)))[0]
+            anchor = Vector((ear.x + out * 0.3, ear.y + ahead_of_ear, 0.0))
+            anchor.z = helmet_rim(anchor) + 0.006
+            hit = top.ray_cast(anchor, Vector((-out, 0, 0)))[0]
             if hit is not None:
                 strap([hit - Vector((0, 0, 0.004)), joint])
         strap([joint, jaw, under_chin])
 
     if sex == "female":
-        # A ponytail from under the back of the helmet, with a hair tie in the kit's colour.
         nape = tree.ray_cast(Vector((centre.x, centre.y - 0.5, eyes - 0.005)),
                              Vector((0, 1, 0)))[0]
-        spine = [nape + Vector(offset) for offset in (
-            (0, 0.01, 0), (0, -0.03, -0.012), (0, -0.065, -0.05), (0, -0.085, -0.105),
-            (0, -0.088, -0.16), (0, -0.08, -0.21), (0, -0.07, -0.25))]
-        tube_along(gear, spine, (0.022, 0.026, 0.03, 0.028, 0.022, 0.014, 0.0), "hair")
-        tie = spine[0] + (spine[1] - spine[0]) * 0.55
-        gear.tube(tie - (spine[1] - spine[0]).normalized() * 0.007,
-                  tie + (spine[1] - spine[0]).normalized() * 0.007, 0.027, "sleeve")
+        female_hair.ponytail(gear, nape)
 
     obj = gear.to_object("headgear", origin(head))
+    if sex == "female":
+        # Keep the authored curves when thinning the body; coarse hair turns back into spikes.
+        hair_slot = obj.data.materials.find("hair")
+        vertices = sorted({v for p in obj.data.polygons if p.material_index == hair_slot
+                           for v in p.vertices})
+        obj.vertex_groups.new(name="hair_shape").add(vertices, 1.0, "REPLACE")
     obj.parent = head
     obj.matrix_parent_inverse = head.matrix_world.inverted()
     for part in [p for p in parts if p.startswith(EYES)]:
@@ -626,7 +504,8 @@ def disc(faces, hub, radius, x, thickness, material_name, count=32, teeth=0.0):
                 [hub + p + Vector((x + thickness / 2, 0, 0)) for p in outline], material_name)
 
 
-def annulus(faces, hub, outer, inner, x, thickness, material_name, count=32, teeth=0.0):
+def annulus(faces, hub, outer, inner, x, thickness, material_name, count=32, teeth=0.0,
+            slots=False):
     """A flat ring round the wheel's axis (chainring, brake rotor), with `teeth` deep teeth on
     every other corner of its outside where set."""
     def at(radius, k, side):
@@ -634,6 +513,8 @@ def annulus(faces, hub, outer, inner, x, thickness, material_name, count=32, tee
         return hub + Vector((x + side * thickness / 2, radius * math.cos(a), radius * math.sin(a)))
 
     for k in range(count):
+        if slots and k % 4 == 2:
+            continue
         j = (k + 1) % count
         r0 = outer - (teeth if k % 2 else 0.0)
         r1 = outer - (teeth if j % 2 else 0.0)
@@ -646,6 +527,12 @@ def annulus(faces, hub, outer, inner, x, thickness, material_name, count=32, tee
                   material_name, inside)
         faces.add([at(inner, k, -1.0), at(inner, j, -1.0), at(inner, j, 1.0), at(inner, k, 1.0)],
                   material_name, inside)
+        if slots:
+            for n, r in ((k, r0), (j, r1)):
+                if n % 4 != (3 if n == k else 2):
+                    continue
+                faces.add([at(inner, n, -1.0), at(r, n, -1.0), at(r, n, 1.0),
+                           at(inner, n, 1.0)], material_name, inside)
 
 
 def path(points, steps=4):
@@ -671,11 +558,11 @@ def taper(count, start, end):
 
 
 def wheel(name, hub, cassette=False):
-    """A wheel in the y–z plane: a round tyre on a deep-section rim, flanged hub, 20 spokes, a
+    """A wheel in the y–z plane: a round tyre on a deep-section rim, flanged hub, 24 spokes, a
     disc rotor on the left and, at the back, the cassette on the right — all turning with it."""
     faces = Faces()
-    segments = 48
-    # The tyre: a tube of 12 sides bent round the wheel, so it is round and shades smooth.
+    segments = 64
+    # Separate casing and tread preserve the tyre's rounded silhouette in oblique views.
     tube_radius = 0.014
     centre = WHEEL_RADIUS - tube_radius
     sides = 8
@@ -690,11 +577,12 @@ def wheel(name, hub, cassette=False):
 
             inside = hub + Vector((0.0, centre * math.cos((a0 + a1) / 2),
                                    centre * math.sin((a0 + a1) / 2)))
-            faces.add([at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)], "tyre", inside)
-    # A deep carbon rim (about 55 mm), widest a little below the tyre and rounding in to the
+            kind = "sidewall" if j in (1, 2, 5, 6) else "tyre"
+            faces.add([at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)], kind, inside)
+    # A 35 mm carbon rim, widest a little below the tyre and rounding in to the
     # spoke bed, as aero rims are.
-    profile = [(WHEEL_RADIUS - 0.024, 0.0125), (WHEEL_RADIUS - 0.04, 0.0145),
-               (WHEEL_RADIUS - 0.062, 0.0125), (WHEEL_RADIUS - 0.076, 0.0075)]
+    profile = [(WHEEL_RADIUS - 0.024, 0.0125), (WHEEL_RADIUS - 0.035, 0.0145),
+               (WHEEL_RADIUS - 0.05, 0.0125), (WHEEL_RADIUS - 0.059, 0.0075)]
     inner = profile[-1][0]
     for k in range(segments):
         a0, a1 = 2 * math.pi * k / segments, 2 * math.pi * (k + 1) / segments
@@ -713,67 +601,164 @@ def wheel(name, hub, cassette=False):
         w = profile[0][1]
         faces.add([rim(profile[0][0], a0, -w), rim(profile[0][0], a1, -w),
                    rim(profile[0][0], a1, w), rim(profile[0][0], a0, w)], "rim", inside)
-    # 24 black spokes from the hub's flanges, laced to alternate sides.
+    # Two-cross lacing: neighbouring spokes on each flange lead and trail the hub.
     for k in range(24):
         angle = 2 * math.pi * k / 24
         flange = 0.025 if k % 2 else -0.025
-        start = hub + Vector((flange, 0.025 * math.cos(angle), 0.025 * math.sin(angle)))
+        lacing = angle + (1 if (k // 2) % 2 else -1) * math.pi / 3
+        start = hub + Vector((flange, 0.025 * math.cos(lacing), 0.025 * math.sin(lacing)))
         end = hub + Vector((0.0, inner * math.cos(angle), inner * math.sin(angle)))
-        faces.tube(start, end, 0.0016, "bar", sides=4, caps=False)
+        faces.tube(start, end, 0.001, "alloy", sides=4, caps=False)
     faces.sweep([hub - Vector((0.05, 0, 0)), hub - Vector((0.025, 0, 0)),
                  hub + Vector((0.025, 0, 0)), hub + Vector((0.05, 0, 0))],
-                [(0.024, 0.024), (0.034, 0.034), (0.034, 0.034), (0.024, 0.024)], "bar",
+                [(0.024, 0.024), (0.034, 0.034), (0.034, 0.034), (0.024, 0.024)], "alloy",
                 sides=8, lateral=(0.0, 0.0, 1.0))
+    for x in (-0.026, 0.026):
+        annulus(faces, hub, 0.027, 0.012, x, 0.003, "alloy", count=16)
+    # Valve stems sit inside the spoke bed, so they turn with the wheel.
+    valve = Vector((0.0, math.cos(0.4), math.sin(0.4)))
+    faces.tube(hub + valve * (inner - 0.026), hub + valve * inner, 0.0025, "metal", sides=6)
     # The brake rotor: a ring on a five-armed carrier, on the left.
-    annulus(faces, hub, 0.08, 0.062, -0.042, 0.002, "metal", count=24)
+    annulus(faces, hub, 0.08, 0.075, -0.042, 0.0018, "metal", count=48)
+    annulus(faces, hub, 0.075, 0.063, -0.042, 0.0018, "metal", count=48, slots=True)
     for k in range(5):
         a = 2 * math.pi * k / 5
         faces.tube(hub + Vector((-0.042, 0.0, 0.0)),
                    hub + Vector((-0.042, 0.064 * math.cos(a), 0.064 * math.sin(a))), 0.004,
-                   "bar", sides=4)
+                   "alloy", sides=4)
     if cassette:
         for k in range(11):
-            disc(faces, hub, 0.058 - k * 0.0032, 0.03 + k * 0.0038, 0.0018, "metal",
-                 count=24, teeth=0.003)
-    return faces.to_object(name, hub)
+            radius = 0.058 - k * 0.0032
+            annulus(faces, hub, radius, max(0.012, radius - 0.012), 0.03 + k * 0.0038,
+                    0.0018, "metal", count=24, teeth=0.003)
+    obj = faces.to_object(name, hub)
+    # The tyre's eight-sided section is rubber, with no hard crease between its facets.
+    obj.data.set_sharp_from_angle(angle=math.radians(65))
+    return obj
 
 
-def saddle_outline(back, nose, z):
-    """The saddle's outline at height `z`: wide at the back, narrow at the nose."""
-    shape = [(-0.07, 0.0), (0.07, 0.0), (0.06, 0.06), (0.025, 0.17), (0.02, 0.26),
-             (-0.02, 0.26), (-0.025, 0.17), (-0.06, 0.06)]
-    return [Vector((x, back + y / 0.26 * (nose - back), z)) for x, y in shape]
+def chain(faces, sprockets, x):
+    """A closed chain on external tangents, with separate side plates at bicycle-chain pitch.
+
+    Keeping its path in the frame mesh avoids adding animated objects for individual links.
+    """
+    sprockets = [(Vector((0.0, centre.y, centre.z)), radius) for centre, radius in sprockets]
+    normals = []
+    for i, (centre, radius) in enumerate(sprockets):
+        next_centre, next_radius = sprockets[(i + 1) % len(sprockets)]
+        span = next_centre - centre
+        along = span.normalized()
+        out = Vector((0.0, along.z, -along.y))
+        difference = (radius - next_radius) / span.length
+        normals.append(along * difference + out * math.sqrt(1.0 - difference ** 2))
+    points = []
+    for i, (centre, radius) in enumerate(sprockets):
+        incoming, outgoing = normals[i - 1], normals[i]
+        angle = math.atan2(incoming.z, incoming.y)
+        arc = (math.atan2(outgoing.z, outgoing.y) - angle) % (2 * math.pi)
+        steps = max(2, math.ceil(arc * radius / 0.006))
+        for k in range(steps + 1):
+            a = angle + arc * k / steps
+            points.append(Vector((x, centre.y + radius * math.cos(a),
+                                  centre.z + radius * math.sin(a))))
+    points.append(points[0])
+    # A narrow roller belt keeps the route continuous; spaced plates catch the light.
+    faces.sweep(points, [(0.004, 0.002)] * len(points), "alloy", sides=4, caps=False)
+    lengths = [(b - a).length for a, b in zip(points, points[1:])]
+    total = sum(lengths)
+    links = round(total / 0.0127)
+    segment = 0
+    walked = 0.0
+    for k in range(links):
+        distance = total * k / links
+        while segment < len(lengths) - 1 and walked + lengths[segment] < distance:
+            walked += lengths[segment]
+            segment += 1
+        along = (points[segment + 1] - points[segment]).normalized()
+        centre = points[segment] + along * (distance - walked)
+        deep = along.cross(Vector((1.0, 0.0, 0.0))) * 0.002
+        for side in (-1.0, 1.0):
+            middle_plate = centre + Vector((side * 0.0025, 0.0, 0.0))
+            outline = [middle_plate + along * a + deep * b
+                       for a, b in ((-0.0048, -1), (0.0048, -1), (0.0048, 1), (-0.0048, 1))]
+            faces.add(outline, "metal", centre)
 
 
-def bike(saddle, hoods):
-    """Frame, wheels, crankset and pedals around the rider's contact points: the saddle's top
-    middle and the hoods (both in the y–z plane). Returns the objects and the hubs."""
-    seat_axis = Vector((0.0, -math.cos(SEAT_ANGLE), math.sin(SEAT_ANGLE)))
-    steer = Vector((0.0, math.cos(HEAD_ANGLE), -math.sin(HEAD_ANGLE)))  # down the steerer
+def bottle_and_cage(faces, bottom, top):
+    """A shaped bidon on the down tube, with an open cage attached at two bosses."""
+    axis = (top - bottom).normalized()
+    inward = Vector((0.0, -axis.z, axis.y))
+    base = bottom + (top - bottom) * 0.18 + inward * 0.062
+    heights = [0.0, 0.008, 0.105, 0.118, 0.133, 0.146, 0.16, 0.174]
+    widths = [0.058, 0.069, 0.069, 0.062, 0.062, 0.068, 0.055, 0.042]
+    faces.sweep([base + axis * h for h in heights], [(w, w) for w in widths],
+                "bottle", sides=16)
+    faces.sweep([base + axis * h for h in (0.174, 0.18, 0.185)],
+                [(0.044, 0.044), (0.044, 0.044), (0.037, 0.037)], "bar", sides=12)
+    faces.tube(base + axis * 0.185, base + axis * 0.198, 0.009, "bar", sides=8)
+    for h in (0.025, 0.089):
+        faces.tube(base + axis * h - inward * 0.035,
+                   base + axis * h - inward * 0.062, 0.005, "alloy", sides=6)
+    for sign in (-1.0, 1.0):
+        rail = path([base - inward * 0.034 + Vector((sign * 0.013, 0, 0)),
+                     base + inward * 0.023 + Vector((sign * 0.028, 0, 0)),
+                     base + axis * 0.045 + inward * 0.028 + Vector((sign * 0.027, 0, 0)),
+                     base + axis * 0.102 + Vector((sign * 0.037, 0, 0)),
+                     base + axis * 0.12 - inward * 0.031 + Vector((sign * 0.017, 0, 0))], 2)
+        faces.sweep(rail, [(0.006, 0.008)] * len(rail), "carbon", sides=6)
+
+
+def finished_frame(faces, fork):
+    """Blend frame tube junctions; keep the fork and hardware out of the remesh.
+
+    A bounded decimation keeps the welded surface near the original tube budget.
+    """
+    painted, hardware = Faces(), Faces()
+    for points, name in faces.faces:
+        (painted if name == "frame" else hardware).add(points, name)
+    frame = painted.to_object("frame", Vector())
+    bpy.ops.object.select_all(action="DESELECT")
+    frame.select_set(True)
+    bpy.context.view_layer.objects.active = frame
+    weld = frame.modifiers.new("Moulded junctions", "REMESH")
+    weld.mode = "VOXEL"
+    weld.voxel_size = 0.003
+    weld.use_smooth_shade = True
+    bpy.ops.object.modifier_apply(modifier=weld.name)
+    rounding = frame.modifiers.new("Round junctions", "SMOOTH")
+    rounding.factor = 0.6
+    rounding.iterations = 4
+    bpy.ops.object.modifier_apply(modifier=rounding.name)
+    simplify = frame.modifiers.new("Frame budget", "DECIMATE")
+    simplify.ratio = min(1.0, 1800 / triangles([frame]))
+    bpy.ops.object.modifier_apply(modifier=simplify.name)
+    smooth(frame.data)
+    detail = hardware.to_object("hardware", Vector())
+    fork_object = fork.to_object("fork", Vector())
+    detail.select_set(True)
+    fork_object.select_set(True)
+    bpy.ops.object.join()
+    frame.data.set_sharp_from_angle(angle=math.radians(65))
+    return frame
+
+
+def bike(saddle, fit):
+    """A complete reference-sized road bike; the rider fits its contact points."""
+    seat_axis, steer = fit["seat_axis"], fit["steer"]
+    head_top, head_bottom = fit["head_top"], fit["head_bottom"]
+    stem_rear, bar, hoods = fit["stem_rear"], fit["bar"], fit["hoods"]
+    half_width = fit["half_width"]
     frame = Faces()
-
-    # The hands hold the hoods' horns, the bodies reaching back under the palms;
-    # the bar's tops run level from a straight, level stem out to them.
+    fork = Faces()
     hood_y = hoods.y + HOOD_AHEAD_OF_PALM
-    # A road bar's reach: its tops' line to the hood's horn about 12.5 cm.
-    bar = Vector((0.0, hood_y - 0.06, hoods.z - 0.03))
-    steerer_top = bar + Vector((0.0, -STEM, 0.0))
-    head_top = steerer_top + steer * 0.03
-    crown_z = WHEEL_RADIUS + FORK_LENGTH * math.sin(HEAD_ANGLE)
-    head_length = max((head_top.z - crown_z) / math.sin(HEAD_ANGLE), 0.08)
-    head_bottom = head_top + steer * head_length
-    # The steering axis meets hub height; the hub sits the rake ahead of it.
-    to_hub = (head_bottom.z - WHEEL_RADIUS) / math.sin(HEAD_ANGLE)
-    front_hub = head_bottom + steer * to_hub + Vector((0.0, FORK_RAKE / math.sin(HEAD_ANGLE), 0.0))
-    front_hub.z = WHEEL_RADIUS
+    front_hub = fit["front_hub"]
     rear_hub = Vector((0.0, -math.sqrt(CHAINSTAY ** 2 - (WHEEL_RADIUS - BOTTOM_BRACKET.z) ** 2),
                        WHEEL_RADIUS))
 
     side = Vector((1.0, 0.0, 0.0))
     # A compact race frame: the top tube slopes down to the seat tube, which ends well below
     # the saddle; the seat stays drop to meet it lower still.
-    cluster_z = min(head_top.z - 0.07, saddle.z - 0.2)
-    cluster = BOTTOM_BRACKET + seat_axis * ((cluster_z - BOTTOM_BRACKET.z) / seat_axis.z)
+    cluster = fit["cluster"]
     stays_top = cluster - seat_axis * 0.07
     # The seat post carries on the seat tube's line up to the saddle's clamp.
     post_top = BOTTOM_BRACKET + seat_axis * ((saddle.z - 0.055 - BOTTOM_BRACKET.z) / seat_axis.z)
@@ -782,8 +767,8 @@ def bike(saddle, hoods):
         return [start + (end - start) * k / (count - 1) for k in range(count)]
 
     # Head tube: tall and deep, flaring at the bottom into the crown.
-    frame.sweep(line(head_top - steer * 0.012, head_bottom + steer * 0.01),
-                taper(5, (0.038, 0.052), (0.046, 0.062)), "frame", power=2.4)
+    frame.sweep(line(head_top, head_bottom - steer * 0.005),
+                taper(5, (0.038, 0.045), (0.044, 0.052)), "frame", sides=12, power=2.2)
     # Down tube: the biggest tube, flattened where it meets the bottom bracket.
     frame.sweep(line(BOTTOM_BRACKET + Vector((0, 0.015, 0.01)), head_bottom - steer * 0.03, 6),
                 [(0.062, 0.048), (0.056, 0.054), (0.05, 0.056), (0.048, 0.056), (0.046, 0.054),
@@ -794,6 +779,7 @@ def bike(saddle, hoods):
     # Seat tube: deep, aero, from the shell to just above the top tube.
     frame.sweep(line(BOTTOM_BRACKET, cluster + seat_axis * 0.025),
                 taper(5, (0.046, 0.05), (0.032, 0.046)), "frame", power=2.4)
+    bottle_and_cage(frame, BOTTOM_BRACKET, head_bottom)
     # The bottom bracket shell.
     frame.sweep(line(BOTTOM_BRACKET - side * 0.043, BOTTOM_BRACKET + side * 0.043, 3),
                 [(0.05, 0.05)] * 3, "frame", lateral=(0.0, 0.0, 1.0))
@@ -812,64 +798,85 @@ def bike(saddle, hoods):
         frame.sweep(stay, taper(len(stay), (0.018, 0.024), (0.012, 0.014)), "frame",
                     sides=8, power=2.4)
         # Fork blades: from the crown down the steering axis, curving forward to the hub.
-        crown = head_bottom + steer * 0.015 + out * 0.032
+        crown = head_bottom + steer * 0.018 + out * 0.035
         tip = front_hub + out * 0.056
         blade = path([crown, middle(crown, tip) + out * 0.006 + Vector((0.0, 0.006, 0.0)),
                       tip], 3)
-        frame.sweep(blade, taper(len(blade), (0.03, 0.05), (0.016, 0.022)), "frame",
-                    sides=8, power=2.4)
-    # The fork crown, across the bottom of the head tube.
-    frame.sweep(line(head_bottom + steer * 0.015 - side * 0.04,
-                     head_bottom + steer * 0.015 + side * 0.04, 3),
-                [(0.05, 0.065)] * 3, "frame", lateral=(0.0, 0.0, 1.0), power=2.6)
+        fork.sweep(blade, taper(len(blade), (0.025, 0.042), (0.013, 0.02)), "frame",
+                   sides=12, power=2.2)
+    # A separate arched fork crown leaves the lower headset joint visible.
+    crown = path([head_bottom + steer * 0.018 - side * 0.035,
+                  head_bottom + steer * 0.008 - side * 0.018,
+                  head_bottom + steer * 0.006,
+                  head_bottom + steer * 0.008 + side * 0.018,
+                  head_bottom + steer * 0.018 + side * 0.035], 3)
+    fork.sweep(crown, [(0.022, 0.045)] * len(crown), "frame", sides=12,
+               lateral=(0.0, 0.0, 1.0), power=2.2)
+    frame.tube(head_bottom - steer * 0.001, head_bottom + steer * 0.004,
+               0.024, "carbon", sides=16)
     # An aero seat post, black, rising out of the seat tube to the saddle's clamp.
-    frame.sweep(line(cluster, post_top, 4), [(0.026, 0.042)] * 4, "bar", sides=8, power=2.4)
+    frame.sweep(line(cluster, post_top, 4), [(0.026, 0.042)] * 4, "carbon", sides=8, power=2.4)
 
-    # A one-piece bar and stem, black: the stem out of the head tube, flat aero tops sweeping
-    # forward to the hoods, then round drops curving forward, down and back.
-    frame.sweep(line(head_top - steer * 0.012, steerer_top - steer * 0.012, 3),
-                [(0.036, 0.046)] * 3, "bar", sides=8, power=2.4)
-    frame.sweep(line(steerer_top - Vector((0.0, 0.012, 0.0)), bar),
-                taper(5, (0.036, 0.04), (0.032, 0.03)), "bar", sides=8, power=2.4)
+    # A round headset and a modest rising stem, with separate steerer and bar clamps.
+    frame.tube(head_top, stem_rear + steer * 0.016, 0.019, "carbon", sides=16)
+    frame.tube(stem_rear - steer * 0.017, stem_rear + steer * 0.017,
+               0.019, "carbon", sides=16)
+    frame.tube(stem_rear - steer * 0.019, stem_rear - steer * 0.017,
+               0.0175, "alloy", sides=16)
+    frame.tube(stem_rear - steer * 0.020, stem_rear - steer * 0.019,
+               0.0025, "metal", sides=6)
+    frame.sweep(line(stem_rear, bar, 5),
+                [(0.034, 0.032), (0.032, 0.03), (0.029, 0.028), (0.03, 0.03), (0.034, 0.033)],
+                "carbon", sides=12, power=2.2)
+    frame.tube(bar - side * 0.022, bar + side * 0.022, 0.018, "carbon", sides=16)
+    for x in (-0.013, 0.013):
+        for z in (-0.01, 0.01):
+            bolt = bar + Vector((x, 0.017, z))
+            frame.tube(bolt, bolt + Vector((0.0, 0.002, 0.0)), 0.002, "metal", sides=6)
     for sign in (-1.0, 1.0):
-        corner = Vector((sign * HOODS_HALF_WIDTH, hood_y - 0.012, bar.z))
+        corner = bar + Vector((sign * half_width, 0.035, 0.0))
         tops = path([bar, bar + Vector((sign * 0.06, 0.0, 0.0)),
-                     bar + Vector((sign * (HOODS_HALF_WIDTH - 0.04), 0.008, 0.0)),
-                     corner + Vector((-sign * 0.006, -0.02, 0.0)), corner], 3)
-        frame.sweep(tops, taper(len(tops), (0.014, 0.05), (0.024, 0.026)), "bar", sides=8,
-                    lateral=(0.0, 0.0, 1.0), power=2.6)
+                     bar + Vector((sign * (half_width - 0.04), 0.005, 0.0)),
+                     corner + Vector((-sign * 0.006, -0.015, 0.0)), corner], 3)
+        frame.sweep(tops, taper(len(tops), (0.0318, 0.0318), (0.024, 0.028)), "carbon",
+                    sides=12, lateral=(0.0, 0.0, 1.0), power=2.2)
         drop = path([corner + Vector((0.0, -0.01, 0.0)), corner,
-                     corner + Vector((0.0, 0.04, -0.035)), corner + Vector((0.0, 0.045, -0.09)),
-                     corner + Vector((0.0, 0.01, -0.128)), corner + Vector((0.0, -0.04, -0.13)),
-                     corner + Vector((0.0, -0.085, -0.124))], 3)
-        frame.sweep(drop, [(0.024, 0.024)] * len(drop), "bar", sides=8)
+                     corner + Vector((0.0, 0.03, -0.03)), corner + Vector((0.0, 0.04, -0.075)),
+                     corner + Vector((0.0, 0.005, -0.115)),
+                     corner + Vector((0.0, -0.07, -0.125))], 4)
+        frame.sweep(drop, [(0.024, 0.024)] * len(drop), "bar", sides=12)
         # The brake hood the hand rests on: a rounded body rising to a horn at its front;
         # the lever blade curving down in front of the drop.
-        hood = Vector((sign * HOODS_HALF_WIDTH, hood_y, hoods.z))
-        body = path([hood + Vector((0, -0.04, -0.03)), hood + Vector((0, -0.012, -0.02)),
-                     hood + Vector((0, 0.025, -0.019)), hood + Vector((0, 0.05, -0.012)),
-                     hood + Vector((0, 0.064, 0.003))], 3)
-        frame.sweep(body, [(0.024, 0.026), (0.026, 0.034), (0.03, 0.04), (0.031, 0.04),
-                           (0.03, 0.04), (0.03, 0.04), (0.03, 0.039), (0.029, 0.037),
-                           (0.028, 0.034), (0.026, 0.03), (0.022, 0.024), (0.018, 0.018),
-                           (0.014, 0.012)], "bar", sides=8, power=2.2)
+        hood = Vector((sign * half_width, hood_y, hoods.z))
+        body = path([hood + Vector((0, -0.045, -0.022)), hood + Vector((0, -0.012, -0.012)),
+                     hood + Vector((0, 0.023, -0.012)), hood + Vector((0, 0.048, 0.004)),
+                     hood + Vector((0, 0.06, 0.026))], 3)
+        frame.sweep(body, [(0.024, 0.026), (0.026, 0.032), (0.029, 0.034), (0.03, 0.034),
+                           (0.03, 0.034), (0.03, 0.033), (0.03, 0.032), (0.029, 0.031),
+                           (0.028, 0.029), (0.026, 0.027), (0.023, 0.023), (0.02, 0.018),
+                           (0.018, 0.014)], "bar", sides=12, power=2.2)
         # The lever blade comes out of the hood's front, under the horn.
-        lever = path([hood + Vector((0, 0.05, -0.012)), hood + Vector((0, 0.062, -0.045)),
+        lever = path([hood + Vector((0, 0.05, 0.0)), hood + Vector((0, 0.065, -0.04)),
                       hood + Vector((0, 0.063, -0.08)), hood + Vector((0, 0.054, -0.11))], 3)
-        frame.sweep(lever, taper(len(lever), (0.012, 0.022), (0.009, 0.014)), "bar",
-                    sides=8, power=2.4)
+        frame.sweep(lever, taper(len(lever), (0.009, 0.018), (0.007, 0.012)), "alloy",
+                    sides=12, power=2.2)
+        # Bar plugs and a lever pivot separate the rubber grips from the hardware.
+        plug = drop[-1]
+        frame.tube(plug, plug + Vector((0.0, -0.004, 0.0)), 0.011, "alloy", sides=8)
+        pivot = hood + Vector((0, 0.048, -0.021))
+        frame.tube(pivot - side * 0.017, pivot + side * 0.017, 0.003, "metal", sides=6)
 
-    # The saddle: a sculpted shell, wide at the back and kicked up there, slim at the nose.
-    back = saddle.y - 0.11
-    shape = [(0.0, 0.118, 0.02, 0.008), (0.02, 0.14, 0.03, 0.005), (0.07, 0.132, 0.034, 0.0),
-             (0.13, 0.075, 0.032, 0.0), (0.2, 0.042, 0.028, 0.0), (0.26, 0.03, 0.02, 0.002)]
+    # A compact 21 cm shell keeps the broad support under the pelvis and shortens the nose.
+    back = saddle.y - 0.09
+    shape = [(0.0, 0.118, 0.02, 0.008), (0.018, 0.14, 0.03, 0.005), (0.055, 0.132, 0.034, 0.0),
+             (0.105, 0.075, 0.032, 0.0), (0.16, 0.042, 0.028, 0.0), (0.21, 0.03, 0.02, 0.002)]
     centres = [Vector((0.0, back + y, saddle.z - thick / 2 + kick)) for y, _, thick, kick in shape]
     frame.sweep(centres, [(width, thick) for _, width, thick, _ in shape], "saddle",
                 sides=16, power=2.6)
     # Its rails, clamped by the seat post's head.
     for sign in (-1.0, 1.0):
         frame.tube(Vector((sign * 0.03, back + 0.03, saddle.z - 0.03)),
-                   Vector((sign * 0.02, back + 0.2, saddle.z - 0.03)), 0.0035, "metal", sides=6)
+                   Vector((sign * 0.02, back + 0.16, saddle.z - 0.03)), 0.0035, "metal", sides=6)
     frame.sweep(line(post_top + Vector((0, 0, -0.01)), post_top + Vector((0, 0, 0.026)), 3),
                 [(0.03, 0.05)] * 3, "bar", sides=8, power=2.6)
 
@@ -877,40 +884,43 @@ def bike(saddle, hoods):
     frame.box(front_hub + Vector((-0.045, -0.04, 0.05)), (0.022, 0.05, 0.032), "bar")
     frame.box(rear_hub + Vector((-0.045, 0.03, 0.05)), (0.022, 0.05, 0.032), "bar")
     # The rear derailleur under the right dropout, its cage with two pulleys.
-    mech = rear_hub + Vector((0.065, 0.0, -0.035))
-    frame.box(mech, (0.02, 0.045, 0.04), "bar")
-    upper_pulley = rear_hub + Vector((0.06, 0.0, -0.065))
-    lower_pulley = rear_hub + Vector((0.06, 0.02, -0.12))
-    frame.box(middle(upper_pulley, lower_pulley) + Vector((0.008, 0, 0)), (0.006, 0.035, 0.08),
-              "bar")
-    disc(frame, upper_pulley - Vector((0.06, 0, 0)), 0.016, 0.06, 0.006, "metal", count=12)
-    disc(frame, lower_pulley - Vector((0.06, 0, 0)), 0.016, 0.06, 0.006, "metal", count=12)
-    # The chain: over the big ring and the cassette, back under through the pulleys.
-    ring_x = 0.048
-    frame.tube(BOTTOM_BRACKET + Vector((ring_x, 0.0, 0.106)),
-               rear_hub + Vector((ring_x, 0.0, 0.052)), 0.004, "metal", sides=4)
-    frame.tube(rear_hub + Vector((ring_x, -0.05, 0.0)), upper_pulley + Vector((-0.012, -0.012, 0)),
-               0.004, "metal", sides=4)
-    frame.tube(lower_pulley + Vector((-0.012, 0.012, -0.012)),
-               BOTTOM_BRACKET + Vector((ring_x, 0.0, -0.106)), 0.004, "metal", sides=4)
+    upper_pulley = rear_hub + Vector((0.048, 0.0, -0.065))
+    lower_pulley = rear_hub + Vector((0.048, 0.02, -0.12))
+    mech = path([rear_hub + Vector((0.065, 0.0, -0.012)),
+                 rear_hub + Vector((0.07, -0.01, -0.035)),
+                 upper_pulley + Vector((0.012, 0.0, 0.0))], 2)
+    frame.sweep(mech, taper(len(mech), (0.024, 0.03), (0.018, 0.022)), "alloy", sides=8)
+    # Open cage plates keep the two jockey wheels legible instead of hiding them in a block.
+    for x in (-0.006, 0.006):
+        cage = path([upper_pulley + Vector((x, -0.018, 0)),
+                     lower_pulley + Vector((x, -0.018, 0)),
+                     lower_pulley + Vector((x, 0, -0.018)),
+                     lower_pulley + Vector((x, 0.018, 0)),
+                     upper_pulley + Vector((x, 0.018, 0))], 2)
+        frame.sweep(cage, [(0.003, 0.006)] * len(cage), "alloy", sides=4)
+    disc(frame, upper_pulley - Vector((0.048, 0, 0)), 0.016, 0.048, 0.006, "alloy", count=12)
+    disc(frame, lower_pulley - Vector((0.048, 0, 0)), 0.016, 0.048, 0.006, "alloy", count=12)
+    # Pulley centres share the chainline with the selected middle cassette sprocket.
+    chain(frame, [(BOTTOM_BRACKET, 0.106), (rear_hub, 0.045),
+                  (upper_pulley, 0.016), (lower_pulley, 0.016)], 0.048)
 
     crankset = Faces()
     bb = BOTTOM_BRACKET
     # Two toothed chainrings (50 and 34), dark, on a four-armed spider.
-    annulus(crankset, bb, 0.106, 0.088, 0.048, 0.004, "rim", count=56, teeth=0.005)
-    annulus(crankset, bb, 0.072, 0.058, 0.041, 0.004, "rim", count=40, teeth=0.005)
+    annulus(crankset, bb, 0.106, 0.088, 0.048, 0.004, "alloy", count=56, teeth=0.005)
+    annulus(crankset, bb, 0.072, 0.058, 0.041, 0.004, "alloy", count=40, teeth=0.005)
     for k in range(4):
         a = math.pi / 4 + k * math.pi / 2
         crankset.sweep([bb + Vector((0.046, 0.0, 0.0)),
                         bb + Vector((0.046, 0.09 * math.cos(a), 0.09 * math.sin(a)))],
-                       [(0.006, 0.02), (0.006, 0.012)], "rim", sides=8, power=2.4)
+                       [(0.006, 0.02), (0.006, 0.012)], "alloy", sides=8, power=2.4)
     crankset.tube(bb + Vector((-0.07, 0, 0)), bb + Vector((0.07, 0, 0)), 0.012, "metal")
     for sign in (-1.0, 1.0):
         # The right crank forward, the left one back: the app turns them from there. Each arm
         # tapers from the spindle to the pedal.
         root = bb + Vector((sign * 0.06, 0, 0))
         end = bb + Vector((sign * (PEDAL_OFFSET - 0.04), sign * CRANK, 0.0))
-        crankset.sweep(line(root, end, 4), taper(4, (0.016, 0.034), (0.012, 0.022)), "rim",
+        crankset.sweep(line(root, end, 4), taper(4, (0.016, 0.034), (0.012, 0.022)), "alloy",
                        sides=10, power=2.6, lateral=(0.0, 0.0, 1.0))
     pedals = []
     for name, sign in (("pedal_l", -1.0), ("pedal_r", 1.0)):
@@ -924,7 +934,7 @@ def bike(saddle, hoods):
                                                         (0.04, 0.03), (-0.04, 0.03))], "rim")
         pedal.tube(axle - Vector((sign * 0.05, 0, 0)), axle, 0.005, "metal", sides=6)
         pedals.append(pedal.to_object(name, axle))
-    objects = [frame.to_object("frame", Vector()), wheel("wheel_rear", rear_hub, cassette=True),
+    objects = [finished_frame(frame, fork), wheel("wheel_rear", rear_hub, cassette=True),
                wheel("wheel_front", front_hub), crankset.to_object("crankset", bb), *pedals]
     return objects, rear_hub, front_hub
 
@@ -989,8 +999,7 @@ REALISTIC_NECK = math.radians(45.0)
 REALISTIC_HEAD = math.radians(20.0)
 # Riders' heights; None keeps the body's own (1.639 m for her).
 RIDER_HEIGHT = {"female": None, "male": 1.76}
-# The back's angle above horizontal: upright enough to look relaxed at most, flat enough to
-# reach hoods far enough ahead at least.
+# Bounds for fitting the torso to the fixed hoods; most bend is at the pelvis.
 REALISTIC_TORSO = (math.radians(50.0), math.radians(24.0))
 
 
@@ -1225,7 +1234,7 @@ def turn_bone(rig, name, angle, axis="X", about=None):
 EYES_ABOVE_NOSE = 0.036
 
 
-def realistic_headgear(body, rig, sex, scale):
+def realistic_headgear(body, rig, sex, scale, winter=False):
     """Hair, helmet and sunglasses for the realistic head, as `headgear` fits them to the
     primitive heads: on a copy of the upright head (the faces the head bone moves) with eyes and
     ears placed by its proportions. Returned parented to the head bone."""
@@ -1266,7 +1275,7 @@ def realistic_headgear(body, rig, sex, scale):
                                       [list(p.vertices) for p in body.data.polygons])
     parts = {"head": head, "nose": head, "nose_bridge": head, "skull": skull,
              "skull_tree": skull_tree, **markers}
-    headgear(parts, sex)
+    headgear(parts, sex, winter)
     gear = bpy.data.objects["headgear"]
     world = gear.matrix_world.copy()
     gear.parent = rig
@@ -1314,14 +1323,22 @@ def bake_rest_pose(body, gear, rig):
 
 def thin_body(body):
     """Thins the posed body for the app; collapsing edges keeps the weights. The hands are
-    spared: thinned, the fingers collapse into flat strips."""
+    spared so fingers stay round, as are the helmet's ribs, vent lips and female hair."""
     bpy.context.view_layer.objects.active = body
-    hands = [g.index for g in body.vertex_groups if g.name.startswith(HAND_GROUPS)]
+    details = [g.index for g in body.vertex_groups if g.name.startswith(HAND_GROUPS)]
+    hair_shape = body.vertex_groups.get("hair_shape")
+    if hair_shape is not None:
+        details.append(hair_shape.index)
     spared = body.vertex_groups.new(name="spared")
     for vertex in body.data.vertices:
-        weight = sum(g.weight for g in vertex.groups if g.group in hands)
+        weight = sum(g.weight for g in vertex.groups if g.group in details)
         if weight > 0.0:
             spared.add([vertex.index], min(weight * 2.0, 1.0), "REPLACE")
+    helmet_materials = {index for index, slot in enumerate(body.material_slots)
+                        if slot.material and slot.material.name in ("helmet", "vents")}
+    helmet_vertices = {v for face in body.data.polygons if face.material_index in helmet_materials
+                       for v in face.vertices}
+    spared.add(sorted(helmet_vertices), 1.0, "REPLACE")
     lighter = body.modifiers.new("lighter", "DECIMATE")
     lighter.ratio = REALISTIC_DETAIL
     lighter.vertex_group = "spared"
@@ -1346,7 +1363,7 @@ def finish_rest_pose(body, rig):
 
 # The headgear's own materials, kept when the body is dressed (the hair tie is in the kit's
 # sleeve colour).
-HEADGEAR_MATERIALS = ("hair", "helmet", "vents", "glasses", "sleeve")
+HEADGEAR_MATERIALS = ("hair", "helmet", "vents", "glasses", "sleeve", "cap")
 
 
 # Body regions by the bones that move them, for dressing.
@@ -1359,7 +1376,7 @@ REGIONS = {
 }
 
 
-def dress_realistic(body, rig):
+def dress_realistic(body, rig, winter=False):
     """The cycling kit, cut by planes across the skeleton so its edges run clean: shorts over
     the pelvis and thighs to above the knee, the jersey over the trunk with sleeves to half way
     down the upper arm, socks above white shoes; skin elsewhere, bare hands included. The toes
@@ -1468,6 +1485,8 @@ def dress_realistic(body, rig):
         else:
             choice = "jersey"
         polygon.material_index = material_slot(body, choice)
+    if winter:
+        winter_kit.dress(body, rig, REGIONS, material_slot)
     smooth(mesh)
 
 
@@ -1533,8 +1552,10 @@ def material_slot(obj, name):
     return len(obj.data.materials) - 1
 
 
-def build(sex):
+def build(sex, winter=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    fit = bike_fit.layout(sex, BOTTOM_BRACKET, WHEEL_RADIUS)
+    hoods = fit["hoods"]
     body, joints, scale = load_realistic(sex)
     centre_leg_joints(body, joints)
     centre_hand_joints(body, joints)
@@ -1542,21 +1563,22 @@ def build(sex):
     thigh = (joints["leg_patella.R"] - joints["leg_femur.R"]).length
     shin = (joints["foot_talus.R"] - joints["leg_patella.R"]).length
     ball = joints["foot_center.R"] - joints["foot_talus.R"]
-    # The hips on the seat tube's line, the knee bending `KNEE_AT_BOTTOM` with the pedal at
-    # the bottom and the ball of the foot on it.
+    # The hips follow the saddle's rail adjustment, with the same knee bend at the bottom.
+    # Solve the height again so moving the saddle cannot shorten the leg's pedal reach.
     # The sole stands on the pedal with a cleat under it: the ball of the foot's joint is its
     # own height above the sole (the standing body's ground) over the pedal's top.
     ankle_over_pedal = Vector((0.0, -ball.y,
                                PEDAL_TOP + CLEAT + joints["foot_center.R"].z - ball.z))
     ankle = (BOTTOM_BRACKET + Vector((0.0, 0.0, -CRANK))
              + Matrix.Rotation(FOOT_AT_BOTTOM, 3, "X") @ ankle_over_pedal)
-    seat_axis = Vector((0.0, -math.cos(SEAT_ANGLE), math.sin(SEAT_ANGLE)))
-    offset = BOTTOM_BRACKET - ankle
+    seat_axis = fit["seat_axis"]
+    seat_origin = fit["seat_origin"]
+    offset = seat_origin - ankle
     leg = math.sqrt(thigh ** 2 + shin ** 2 + 2.0 * thigh * shin * math.cos(KNEE_AT_BOTTOM))
     along = -seat_axis.dot(offset) + math.sqrt(
         seat_axis.dot(offset) ** 2 - offset.length_squared + leg * leg)
     hips_middle = (joints["leg_femur.L"] + joints["leg_femur.R"]) / 2
-    move_by = BOTTOM_BRACKET + seat_axis * along - hips_middle
+    move_by = seat_origin + seat_axis * along - hips_middle
     body.data.transform(Matrix.Translation(move_by))
     for name in joints:
         joints[name] = joints[name] + move_by
@@ -1565,7 +1587,7 @@ def build(sex):
     # the inner thighs, far lower, which put the saddle and hoods too low and the back flat.
     saddle_top = centre.z - SIT_BONES_BELOW_HIPS * scale
     rig = realistic_skeleton(body, joints, scale)
-    gear = realistic_headgear(body, rig, sex, scale)
+    gear = realistic_headgear(body, rig, sex, scale, winter)
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode="POSE")
 
@@ -1576,29 +1598,23 @@ def build(sex):
     def shoulders():
         return (rig.pose.bones["upper_arm.L"].head + rig.pose.bones["upper_arm.R"].head) / 2
 
-    # Bend the back until the hands reach hoods far enough ahead, as `lean` does.
+    # Fit the rider to the bike, so arm reach cannot collapse the wheelbase or cockpit.
     step = math.radians(1.0)
     while True:
         torso = shoulders() - centre
         angle = math.atan2(torso.z, torso.y)
         shoulder = rig.pose.bones["upper_arm.R"].head
-        hoods_z = saddle_top - DROP_TO_HOODS
-        across = HOODS_HALF_WIDTH - abs(shoulder.x)
-        # The arm reaches the wrist, which sits behind and above the hood.
-        wrist_z = hoods_z + WRIST_ON_HOOD.z
-        reach = (arm * REALISTIC_REACH) ** 2 - (shoulder.z - wrist_z) ** 2 - across ** 2
-        hoods = (Vector((0.0, shoulder.y + math.sqrt(reach) - WRIST_ON_HOOD.y, hoods_z))
-                 if reach > 0 else None)
-        ready = hoods is not None and hoods.y >= HOODS_AHEAD * scale
-        if (angle <= REALISTIC_TORSO[0] and ready) or angle <= REALISTIC_TORSO[1]:
+        wrist = hoods + Vector((fit["half_width"], 0.0, 0.0)) + WRIST_ON_HOOD
+        ready = (wrist - shoulder).length <= arm * REALISTIC_REACH
+        if angle <= REALISTIC_TORSO[0] and ready:
             break
+        if angle <= REALISTIC_TORSO[1]:
+            raise RuntimeError(f"{sex}: the rider cannot reach the road frame's hoods")
         # About the hip joints, which stay where the fit put them.
         # Mostly the pelvis tipping forward, for a straight back rather than a hunched one.
         turn_bone(rig, "pelvis", -0.6 * step, about=centre)
         turn_bone(rig, "spine", -0.25 * step)
         turn_bone(rig, "chest", -0.15 * step)
-    if hoods is None:
-        raise RuntimeError("the arms cannot reach the hoods")
     # The neck reaches forward and up out of the bent back; the head comes up over it, nearly
     # upright, so the rider looks up the road rather than at the front wheel.
     for name, from_vertical in (("neck", REALISTIC_NECK), ("head", REALISTIC_HEAD)):
@@ -1640,7 +1656,7 @@ def build(sex):
     for side, sign in (("L", -1.0), ("R", 1.0)):
         # Place the hand, see where its knuckles landed, and move the wrist by the difference,
         # so the knuckles are just behind the horn and the palm rests on the hood.
-        hood = Vector((sign * HOODS_HALF_WIDTH, hoods.y, hoods.z))
+        hood = Vector((sign * fit["half_width"], hoods.y, hoods.z))
         wrist = hood + WRIST_ON_HOOD
         place_arm(side, sign, wrist)
         wrist += (hood + KNUCKLES_ON_HOOD) - knuckles(side)
@@ -1661,11 +1677,11 @@ def build(sex):
     bpy.ops.object.mode_set(mode="OBJECT")
     bake_rest_pose(body, gear, rig)
     thin_body(body)
-    dress_realistic(body, rig)
+    dress_realistic(body, rig, winter)
     finish_rest_pose(body, rig)
 
     saddle = Vector((0.0, centre.y - 0.02, saddle_top))
-    bike_objects, rear_hub, front_hub = bike(saddle, hoods)
+    bike_objects, rear_hub, front_hub = bike(saddle, fit)
     shift = Vector((0.0, -(rear_hub.y + front_hub.y) / 2.0, 0.0))
     for obj in list(bpy.context.scene.objects):
         if obj.parent is None:
@@ -1673,17 +1689,18 @@ def build(sex):
     body.name = "body"
     rig.name = "skeleton"
     os.makedirs(OUT, exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, f"rider_{sex}.glb"),
+    suffix = "_winter" if winter else ""
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, f"rider_{sex}{suffix}.glb"),
                               export_format="GLB", export_yup=True, export_skins=True,
                               export_apply=False, export_animations=False)
-    print(f"built realistic rider_{sex}: torso {math.degrees(angle):.0f}° above horizontal, "
+    print(f"built realistic rider_{sex}{suffix}: torso {math.degrees(angle):.0f}° above horizontal, "
           f"hoods {hoods.y:.3f} m ahead of the bottom bracket, wheelbase "
           f"{front_hub.y - rear_hub.y:.3f} m; {triangles([body])} rider and "
           f"{triangles(bike_objects)} bike triangles")
     preview_dir = os.environ.get("PREVIEW")
     if preview_dir:
         import preview  # noqa: E402  (art/preview.py; on the path below)
-        preview.render([body, *bike_objects], preview_dir, f"realistic_{sex}",
+        preview.render([body, *bike_objects], preview_dir, f"realistic_{sex}{suffix}",
                        views=("right", "quarter", "front"))
     pose = rig.pose.bones
     return {
@@ -1705,10 +1722,21 @@ def build(sex):
 def main():
     # art/preview.py, for PREVIEW=<dir>.
     sys.path.insert(0, os.path.dirname(HERE))
-    manifest = {sex: build(sex) for sex in ("female", "male")}
-    with open(os.path.join(OUT, "riders.json"), "w", encoding="utf-8") as file:
-        json.dump(manifest, file, indent=1)
-        file.write("\n")
+    kit = os.environ.get("KIT", "all")
+    if kit not in ("all", "summer", "winter"):
+        raise ValueError("KIT must be all, summer or winter")
+    manifest_path = os.path.join(OUT, "riders.json")
+    if kit != "winter":
+        manifest = {sex: build(sex) for sex in ("female", "male")}
+        with open(manifest_path, "w", encoding="utf-8") as file:
+            json.dump(manifest, file, indent=1)
+            file.write("\n")
+    if kit != "summer":
+        with open(manifest_path, encoding="utf-8") as file:
+            manifest = json.load(file)
+        for sex in ("female", "male"):
+            if build(sex, winter=True) != manifest[sex]:
+                raise RuntimeError(f"{sex}: winter clothing changed the rider's fit")
 
 
 main()

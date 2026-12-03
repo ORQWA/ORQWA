@@ -49,18 +49,6 @@ func _group_screens(start: StartPage, orqwa: OrqwaApp, out: String) -> void:
 		await process_frame
 	var phase: String = orqwa.group_status().get("phase", "idle")
 	_check(phase == "waiting", "local lobby opened")
-	for locale: String in ["en", "de"]:
-		TranslationServer.set_locale(locale)
-		_check(
-			group._connection.ask_join(str(orqwa.group_status()["invite"])),
-			"invitation inspected offline"
-		)
-		group._connection._choices["home"].button_pressed = true
-		await create_timer(0.3).timeout
-		root.get_texture().get_image().save_png(
-			out.path_join("group-connection-join-" + locale + ".png")
-		)
-		group._connection.hide()
 	var picker: GroupActivityPicker = group._picker
 	_check(picker._course.item_count > 1, "bundled course available for preview")
 	for locale: String in ["en", "de"]:
@@ -79,60 +67,14 @@ func _group_screens(start: StartPage, orqwa: OrqwaApp, out: String) -> void:
 		scroll.scroll_vertical = 0
 	# Use bounded presentation fixtures to review crowded and joining states without contacts.
 	group.set_process(false)
-	var audio: GroupVoiceControls = group._voice_controls
-	audio.update_status(
-		{
-			"voice": true,
-			"microphone_test": true,
-			"microphone_level": 0.65,
-			"input_device": "headset",
-			"output_device": "headset",
-			"devices": [{"id": "headset", "name": "USB Headset", "input": true, "output": true}]
-		}
-	)
-	for locale: String in ["en", "de"]:
-		TranslationServer.set_locale(locale)
-		group.refresh()
-		audio.update_status(
-			{
-				"microphone_test": true,
-				"microphone_level": 0.65,
-				"microphone_voice_detected": true,
-				"microphone_voice_heard": true,
-				"microphone_checked": true
-			}
-		)
-		audio._audio_scroll.scroll_vertical = 0
-		audio._popup_settings()
-		await create_timer(0.4).timeout
-		print("saved audio dialog ", locale, ": ", audio._settings.size)
-		root.get_texture().get_image().save_png(out.path_join("group-audio-" + locale + ".png"))
-		audio.update_status(
-			{"speaker_test": true, "microphone_checked": true, "microphone_voice_heard": true}
-		)
-		audio._audio_scroll.scroll_vertical = 100000
-		await create_timer(0.3).timeout
-		root.get_texture().get_image().save_png(out.path_join("group-speakers-" + locale + ".png"))
-		audio.update_status({})
-		audio._show_permission("denied")
-		audio._audio_scroll.scroll_vertical = 0
-		await create_timer(0.3).timeout
-		root.get_texture().get_image().save_png(
-			out.path_join("group-mic-permission-" + locale + ".png")
-		)
-		audio._permission_hint.hide()
-		audio._settings_permission_hint.hide()
-		audio._settings.hide()
-	group._show_status({"phase": "connecting", "reply": "private"})
-	await create_timer(0.4).timeout
-	root.get_texture().get_image().save_png(out.path_join("group-joining-de.png"))
-	group._show_exchange("join")
-	await create_timer(0.4).timeout
-	root.get_texture().get_image().save_png(out.path_join("group-invitation-de.png"))
-	group._exchange.hide()
+	await GroupVoiceScreenshots.capture(self, start, group, out)
+	await GroupCodeScreenshots.capture(self, group, str(orqwa.group_status()["invite"]), out)
+	await GroupReadinessLayout.capture(self, start, group, orqwa, out)
+	await GroupLifecycleChecks.capture(self, start, group, orqwa, out)
 	orqwa.group_leave()
 	await _group_preview_screens(start, group, orqwa, out)
 	await _group_late_screens(start, group, orqwa, out)
+	await GroupJoinActivityScreenshots.capture(self, start, group, orqwa, out)
 	await _group_workout_screens(start, group, out)
 	await _group_handover_screens(start, group, out)
 	await _group_reach_screens(start, group, out)
@@ -179,6 +121,21 @@ func _group_preview_screens(
 		print("saved group-preview-" + locale)
 	group._picker.show_preview({})
 	group._preview_key = ""
+	# Before Alex looks at anything, friends see who is choosing (R196).
+	TranslationServer.set_locale("de")
+	group._show_status(
+		{
+			"phase": "waiting",
+			"host": false,
+			"roster":
+			[
+				{"id": 0, "name": "Alex", "ready": false, "me": false, "organizer": true},
+				{"id": 1, "name": "Rider", "ready": false, "me": true}
+			]
+		}
+	)
+	await create_timer(0.4).timeout
+	root.get_texture().get_image().save_png(out.path_join("group-choosing-de.png"))
 
 
 func _group_late_screens(
@@ -339,7 +296,6 @@ func _group_error_screens(start: StartPage, group: GroupRidesTab, out: String) -
 				}
 			)
 		)
-		group._voice_panel.show()
 		history.clear()
 		history.report(
 			{
@@ -367,7 +323,74 @@ func _group_error_screens(start: StartPage, group: GroupRidesTab, out: String) -
 
 func _initialize() -> void:
 	_create_main()
-	_run.call_deferred()
+	if OS.get_environment("SCREENSHOT_CALORIES_ONLY") == "1":
+		_calories_only.call_deferred()
+	elif OS.get_environment("SCREENSHOT_VAM_ONLY") == "1":
+		_vam_only.call_deferred()
+	elif OS.get_environment("SCREENSHOT_HUD_LAYOUTS_ONLY") == "1":
+		_hud_layouts_only.call_deferred()
+	elif (
+		OS.get_environment("SCREENSHOT_CONTINUATION_ONLY") == "1"
+		or OS.get_environment("SCREENSHOT_CONTINUATION_FILTER_ONLY") == "1"
+	):
+		_continuation_only.call_deferred()
+	elif OS.get_environment("SCREENSHOT_WORLDS_ONLY") == "1":
+		_worlds_only.call_deferred()
+	elif OS.get_environment("SCREENSHOT_SEGMENTS_ONLY") == "1":
+		_segments_only.call_deferred()
+	else:
+		_run.call_deferred()
+
+
+func _worlds_only() -> void:
+	await WorldLibraryScreenshots.capture(_main, OS.get_environment("SCREENSHOT_DIR"))
+	quit(0)
+
+
+func _segments_only() -> void:
+	await SegmentScreenshots.capture(_main, OS.get_environment("SCREENSHOT_DIR"))
+	quit(0)
+
+
+func _calories_only() -> void:
+	await CalorieScreenshots.capture(_main, OS.get_environment("SCREENSHOT_DIR"))
+	quit(0)
+
+
+func _continuation_only() -> void:
+	_software_render(_main.get_node("World") as RideWorld)
+	await ContinuationScreenshots.capture(_main, OS.get_environment("SCREENSHOT_DIR"))
+	quit(0)
+
+
+func _hud_layouts_only() -> void:
+	await HudLayoutScreenshots.capture(_main, OS.get_environment("SCREENSHOT_DIR"))
+	quit(0)
+
+
+func _vam_only() -> void:
+	var app: OrqwaApp = _main.get_node("Orqwa")
+	var dialog: ProfileDialog = _main.find_children("*", "ProfileDialog", true, false)[0]
+	var layout: PackedStringArray = PackedStringArray(
+		["vam", "elevation_gain", "elapsed", "grade", "power"]
+	)
+	for locale: String in ["en", "de"]:
+		for imperial: bool in [false, true]:
+			TranslationServer.set_locale(locale)
+			var profile: Dictionary = app.profile()
+			profile["units"] = "imperial" if imperial else "metric"
+			dialog.edit(profile, layout)
+			var editor: HudEditor = dialog.get("_hud")
+			var tabs: TabContainer = dialog.find_children("*", "TabContainer", true, false)[0]
+			tabs.current_tab = editor.get_parent().get_index()
+			await create_timer(0.4).timeout
+			var name: String = "hud-" + locale + ("-imperial" if imperial else "")
+			root.get_texture().get_image().save_png(
+				OS.get_environment("SCREENSHOT_DIR").path_join(name + ".png")
+			)
+			print("saved VAM ", name)
+			dialog.hide()
+	quit(0)
 
 
 func _create_main() -> void:
@@ -381,8 +404,12 @@ func _run() -> void:
 		await _error_details(out_dir)
 		quit()
 		return
-	if OS.get_environment("SCREENSHOT_SUMMARY_ONLY") == "1":
-		await _summary_only(out_dir)
+	var pause_only: bool = OS.get_environment("SCREENSHOT_PAUSE_ONLY") == "1"
+	if pause_only or OS.get_environment("SCREENSHOT_SUMMARY_ONLY") == "1":
+		if pause_only:
+			await RidePauseScreenshots.capture(_main, out_dir, _check)
+		else:
+			await _summary_only(out_dir)
 		quit()
 		return
 	var orqwa: OrqwaApp = _main.get_node("Orqwa")
@@ -437,7 +464,7 @@ func _run() -> void:
 	root.get_texture().get_image().save_png(out_dir.path_join("loading.png"))
 	# The rider settings with the HUD editor.
 	var dialog: ProfileDialog = start.find_children("*", "ProfileDialog", true, false)[0]
-	dialog.edit(orqwa.profile(), orqwa.hud_layout())
+	dialog.edit(orqwa.profile(), orqwa.hud_layout(false), orqwa.hud_layout(true))
 	var dialog_tabs: TabContainer = dialog.find_children("*", "TabContainer", true, false)[0]
 	dialog_tabs.current_tab = 1
 	await create_timer(0.5).timeout
@@ -447,28 +474,23 @@ func _run() -> void:
 	while not prepared[0] and Time.get_ticks_msec() < until:
 		await process_frame
 	_check(prepared[0], "course prepared")
-	# The prepared course opens on its detail page.
-	await create_timer(1.0).timeout
-	root.get_texture().get_image().save_png(out_dir.path_join("course-detail.png"))
-	print("saved course detail")
-	# The pencil beside the course's name: its name and video.
+	# The prepared course opens on its detail page, with a segment of the rider's own (R304).
 	var course_page: CourseDetail = start.find_children("*", "CourseDetail", true, false)[0]
+	await create_timer(1.0).timeout
+	await SegmentScreenshots.course_detail(_main, course_page, out_dir)
+	# The pencil beside the course's name: its name and video.
 	course_page.call("_open_editor")
 	await create_timer(0.5).timeout
 	root.get_texture().get_image().save_png(out_dir.path_join("course-edit.png"))
 	var edit_dialog: Window = course_page.get("_edit_dialog")
 	edit_dialog.hide()
 	# Let the world stream its chunks in.
-	while true:
-		var next_chunk: int = world.get("_next_chunk")
-		var chunk_count: int = world.get("_chunk_count")
-		if next_chunk >= chunk_count:
-			break
+	while not world.chunks_uploaded():
 		await process_frame
 	# A custom HUD, e.g. SCREENSHOT_HUD=power_3s,speed,normalized_power,upcoming_grade
 	var hud: String = OS.get_environment("SCREENSHOT_HUD")
 	if not hud.is_empty():
-		orqwa.set_hud_layout(PackedStringArray(hud.split(",")))
+		orqwa.set_hud_layout(PackedStringArray(hud.split(",")), false)
 	# A graphics preset, e.g. SCREENSHOT_QUALITY=ultra (R43).
 	var quality: String = OS.get_environment("SCREENSHOT_QUALITY")
 	if not quality.is_empty():
@@ -493,10 +515,7 @@ func _run() -> void:
 	await create_timer(maxf(ride_s, 4.0)).timeout
 	if OS.get_environment("SCREENSHOT_RIDE_OPTIONS_ONLY") == "1":
 		var screen: RideScreen = _main.get_node("RideScreen")
-		screen.call("_open_settings")
-		await create_timer(0.5).timeout
-		root.get_texture().get_image().save_jpg(out_dir.path_join("ride-settings.jpg"), 0.9)
-		print("saved ride settings")
+		await RidePauseScreenshots.capture_course_settings(screen, out_dir)
 		quit(0)
 		return
 
@@ -518,6 +537,18 @@ func _run() -> void:
 	print("saved ride moment")
 	var moment_card: MomentCard = moment_screen.get("_moment_card")
 	moment_card.clear()
+	# A friend's group connection dropping and coming back, on the same card (R249).
+	var notices: Array[Dictionary] = [
+		{"kind": "away", "names": PackedStringArray(["Ben", "Carla"])},
+		{"kind": "back", "names": PackedStringArray(["Ben"]), "away_s": 72.0},
+	]
+	for notice: Dictionary in notices:
+		moment_screen.callv("_tell", GroupNotices.card(notice))
+		await create_timer(0.6).timeout
+		var shot: String = "ride-group-%s.png" % notice["kind"]
+		root.get_texture().get_image().save_png(out_dir.path_join(shot))
+		print("saved ", shot)
+		moment_card.clear()
 
 	# A close side view of the rider, for checking the avatar.
 	var rider: Node3D = world.get_node("Rider")
@@ -540,7 +571,7 @@ func _run() -> void:
 	for child: Node in ride_screen.get_children():
 		if child is RideSettingsDialog:
 			var settings_dialog: RideSettingsDialog = child
-			settings_dialog.edit(start.ride_options(), orqwa.hud_layout(), false)
+			settings_dialog.edit(start.ride_options(), orqwa.hud_layout(false), false)
 			await create_timer(0.5).timeout
 			root.get_texture().get_image().save_png(out_dir.path_join("ride-settings.png"))
 			print("saved ride settings")
@@ -548,7 +579,7 @@ func _run() -> void:
 				settings_dialog.find_children("*", "TabContainer", true, false)[0]
 			)
 			var hud_editor: Node = settings_dialog.find_children("*", "HudEditor", true, false)[0]
-			tabs.current_tab = hud_editor.get_index()
+			tabs.current_tab = hud_editor.get_parent().get_index()
 			await process_frame
 			# Hover a figure over the HUD's grid, so the drop indicator shows.
 			var preview: HudPanel = settings_dialog.find_children("*", "HudPanel", true, false)[0]
@@ -735,7 +766,7 @@ func _keep_a_world(orqwa: OrqwaApp) -> void:
 		var first: Dictionary = library[0]
 		var path: String = first["path"]
 		orqwa.route_loaded.connect(
-			func(_info: Variant = null) -> void: orqwa.call_deferred("build_world"),
+			func(_info: Variant = null) -> void: orqwa.call_deferred("build_world", false, INF),
 			CONNECT_ONE_SHOT
 		)
 		orqwa.open_course(path)

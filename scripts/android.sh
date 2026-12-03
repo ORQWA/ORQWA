@@ -15,9 +15,12 @@ branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
 
 status=0
 # The dev container's volumes, plus Gradle's downloads, so builds after the first stay offline.
+# The build's own options pass through (scripts/build-android.sh); the release key does not.
 docker run --rm \
     -e ORQWA_COMMIT="$commit" \
     -e ORQWA_BRANCH="$branch" \
+    -e ORQWA_ANDROID_EXPORT \
+    -e ORQWA_ANDROID_UNSIGNED \
     -v "$root:/workspaces/orqwa" \
     -v orqwa-cargo-registry:/usr/local/cargo/registry \
     -v orqwa-target:/workspaces/orqwa/core/target \

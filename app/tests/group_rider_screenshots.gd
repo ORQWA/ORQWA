@@ -69,6 +69,8 @@ static func capture(main: Control, out: String) -> void:
 		if child is GroupRidersWorld:
 			riders = child as GroupRidersWorld
 			riders.set_process(false)
+	# Poses are frozen, but name visibility must still follow each review camera.
+	RenderingServer.frame_pre_draw.connect(riders._place_names)
 	ride._process(1.0 / 60.0)
 	ride.set_process(false)
 	ride._toast.hide()
@@ -87,6 +89,12 @@ static func capture(main: Control, out: String) -> void:
 	root.get_texture().get_image().save_png(out.path_join("group-riders-chase.png"))
 	root.get_texture().get_image().save_jpg(out.path_join("group-riders-chase.jpg"), 0.82)
 	print("saved group-riders-chase")
+	if OS.get_environment("SCREENSHOT_RIDER_LABELS_ONLY") == "1":
+		await _capture_names(app, world, ride, riders, peers, out)
+		RenderingServer.frame_pre_draw.disconnect(riders._place_names)
+		return
+	await _assistance(main, out)
+	world.set_camera(0)
 	# The request to organize the ride, over the ride (#424).
 	var roster: Array = [{"name": "Alex", "organizer": true}, {"name": "Sam", "me": true}]
 	ride._show_group({"phase": "riding", "roster": roster, "handover_offer": true})
@@ -95,6 +103,60 @@ static func capture(main: Control, out: String) -> void:
 	root.get_texture().get_image().save_png(out.path_join("group-offer.png"))
 	root.get_texture().get_image().save_jpg(out.path_join("group-offer.jpg"), 0.82)
 	print("saved group-offer")
+	# In voice: the microphone in the bar, off here, and voice volume in the settings (R194).
+	ride._show_group({"phase": "riding", "roster": roster, "voice": true, "microphone": false})
+	ride._open_settings()
+	var settings: RideSettingsDialog = ride._settings_dialog
+	settings._options.show_voice(true, 60.0)
+	for frame: int in range(5):
+		await tree.process_frame
+	root.get_texture().get_image().save_png(out.path_join("group-voice-ride.png"))
+	root.get_texture().get_image().save_jpg(out.path_join("group-voice-ride.jpg"), 0.82)
+	print("saved group-voice-ride")
+	settings.hide()
+	# Voice moved to headphones plugged in: asked again over the ride (R194).
+	var moved: Dictionary = {"phase": "riding", "roster": roster, "voice": true}
+	moved.merge({"microphone": true, "output_name": "AirPods Pro", "ask_listening": true})
+	ride._show_group(moved)
+	for frame: int in range(5):
+		await tree.process_frame
+	root.get_texture().get_image().save_jpg(out.path_join("group-voice-moved-ride.jpg"), 0.82)
+	print("saved group-voice-moved-ride")
+	ride._show_group({"phase": "riding", "roster": roster})
+	# The group's window during the ride: riders beside voice and the workout (R196).
+	var friend: Dictionary = {"ready": true, "me": false, "present": true}
+	var alex: Dictionary = friend.duplicate()
+	alex.merge({"id": 1, "name": "Alex", "speaking": true, "gap_m": 14.0})
+	alex.merge({"power_w": 230.0, "watts_per_kg": 3.2})
+	alex["ping_ms"] = 45
+	var mia: Dictionary = friend.duplicate()
+	mia.merge({"id": 2, "name": "Mia", "muted": true, "fallback": true, "gap_m": -31.0})
+	mia.merge({"power_w": 210.0, "watts_per_kg": 3.0})
+	mia["ping_ms"] = 180
+	var window: Dictionary = {
+		"phase": "riding",
+		"host": true,
+		"invite": "orqwa:invitation",
+		"voice": true,
+		"microphone": true,
+		"echo_prevention": false,
+		"workout_shared": true,
+		"can_control_workout": true,
+		"can_choose_fallback": true,
+		"roster":
+		[{"id": 0, "name": "Rider", "ready": true, "me": true, "organizer": true}, alex, mia],
+	}
+	ride._group_controls.set_process(false)
+	UiScale.popup(ride._group_window, Vector2i(980, 600))
+	for frame: int in range(3):
+		await tree.process_frame
+	ride._group_controls._show_status(window)
+	for frame: int in range(5):
+		await tree.process_frame
+	root.get_texture().get_image().save_png(out.path_join("group-window.png"))
+	root.get_texture().get_image().save_jpg(out.path_join("group-window.jpg"), 0.82)
+	print("saved group-window")
+	ride._group_window.hide()
 	ride._show_group({"phase": "riding", "roster": roster})
 	if root.size.y < 800:
 		var scroll: ScrollContainer = ride.get_node("RightColumnScroll")
@@ -104,6 +166,7 @@ static func capture(main: Control, out: String) -> void:
 		root.get_texture().get_image().save_png(out.path_join("group-riders-bottom.png"))
 		root.get_texture().get_image().save_jpg(out.path_join("group-riders-bottom.jpg"), 0.82)
 		print("saved group-riders-bottom")
+	await _capture_names(app, world, ride, riders, peers, out)
 	ride.hide()
 	world.set_camera(2)
 	for frame: int in range(15):
@@ -135,9 +198,69 @@ static func capture(main: Control, out: String) -> void:
 	await tree.process_frame
 	root.get_texture().get_image().save_png(out.path_join("group-assisted-summary.png"))
 	print("saved group-assisted-summary")
+	RenderingServer.frame_pre_draw.disconnect(riders._place_names)
 
 
 static func _chunks_ready(world: RideWorld) -> bool:
-	var next: int = world.get("_next_chunk")
-	var count: int = world.get("_chunk_count")
-	return next >= count
+	return world.chunks_uploaded()
+
+
+static func _assistance(main: Control, out: String) -> void:
+	var tree: SceneTree = main.get_tree()
+	var app: OrqwaApp = main.get_node("Orqwa")
+	var ride: RideScreen = main.get_node("RideScreen")
+	var world: RideWorld = main.get_node("World")
+	# Presentation fixtures, as for the surrounding group avatars; Rust tests the applied effects.
+	var state: Dictionary = app.ride_state().duplicate(true)
+	state["paused"] = false
+	for locale: String in ["en", "de"]:
+		TranslationServer.set_locale(locale)
+		for camera: int in range(3):
+			world.set_camera(camera)
+			var strength: float = [0.65, -0.45, 0.0][camera]
+			state["assistance"] = {"drafting": 0.6, "together": strength}
+			ride._show_assistance(state)
+			for frame: int in range(15):
+				await tree.process_frame
+			var name: String = "group-assistance-%s-%d" % [locale, camera]
+			tree.root.get_texture().get_image().save_jpg(out.path_join(name + ".jpg"), 0.82)
+			print("saved " + name)
+	TranslationServer.set_locale("en")
+	ride._show_assistance({})
+
+
+static func _capture_names(
+	app: OrqwaApp,
+	world: RideWorld,
+	ride: RideScreen,
+	riders: GroupRidersWorld,
+	peers: Array[Dictionary],
+	out: String
+) -> void:
+	var tree: SceneTree = world.get_tree()
+	var root: Window = tree.root
+	var close_peers: Array[Dictionary] = peers.duplicate(true)
+	app.jump_to_distance(702.5)
+	var close_pose: Dictionary = app.ride_state()
+	for key: String in ["rider_x", "rider_y", "elevation_m", "heading", "grade"]:
+		close_peers[0][key] = close_pose[key]
+	close_peers[0]["name"] = "Alexandra van der Very Long Rider Name"
+	close_peers[0]["gap_m"] = 2.5
+	ride._group_riders.show_riders(close_peers, false)
+	app.jump_to_distance(700.0)
+	world.set_camera(1)
+	for frame: int in range(15):
+		await tree.process_frame
+		riders.show_riders(close_peers, 0.0)
+	root.get_texture().get_image().save_png(out.path_join("group-rider-names-close.png"))
+	root.get_texture().get_image().save_jpg(out.path_join("group-rider-names-close.jpg"), 0.82)
+	print("saved group-rider-names-close")
+	world.set_camera(2)
+	for frame: int in range(15):
+		await tree.process_frame
+		riders.show_riders(close_peers, 0.0)
+	root.get_texture().get_image().save_png(out.path_join("group-rider-names-drone.png"))
+	root.get_texture().get_image().save_jpg(out.path_join("group-rider-names-drone.jpg"), 0.82)
+	print("saved group-rider-names-drone")
+	ride._group_riders.show_riders(peers, false)
+	riders.show_riders(peers, 0.0)

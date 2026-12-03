@@ -7,14 +7,17 @@ mod gpx;
 mod passes;
 mod profile;
 mod projection;
+pub mod segments;
 mod snap;
 mod structures;
 mod turns;
+mod world;
 
 pub use climbs::{Climb, ClimbCategory};
 pub use curve::catmull_rom;
 pub use profile::{ElevationProfile, Gradients};
 pub use projection::LocalProjection;
+pub use world::WorldPoint;
 
 use std::f64::consts::{PI, TAU};
 
@@ -121,6 +124,8 @@ pub enum ElevationSource {
     Terrain,
     /// Elevations recorded in the file.
     File,
+    /// The route of a world file (R283, ADR 0042): authored, taken as it is.
+    World,
 }
 
 /// A point of the resampled route.
@@ -180,6 +185,10 @@ pub struct Route {
     climbs: Vec<Climb>,
     /// Stretches taken out (see [`Route::without_turns_in_place`]).
     cuts: Vec<turns::Cut>,
+    /// Where its flat coordinates start, for a world's route: the world's origin, so positions
+    /// along it are the world's own metres ([`LocalProjection::for_route`]). Otherwise the
+    /// first point.
+    origin: Option<(f64, f64)>,
 }
 
 impl Route {
@@ -211,7 +220,7 @@ impl Route {
         // From the track as recorded: rides and records on a file keep matching as the map
         // (and the matching) changes.
         let key = key_of(&resample(&recorded)?);
-        let snapped = snap::to_roads(&recorded, &map.roads);
+        let snapped = snap::to_roads_among(&recorded, &map.roads, &map.buildings);
         let mut track = dedup(snapped.track);
         // The file's own elevations, kept beside the model's to check it against (#172).
         let file_track = track.clone();
@@ -249,7 +258,7 @@ impl Route {
 
         let window = match source {
             ElevationSource::Terrain => TERRAIN_SMOOTHING,
-            ElevationSource::File => GPX_SMOOTHING,
+            ElevationSource::File | ElevationSource::World => GPX_SMOOTHING,
         };
         let mut raw: Vec<f64> = points
             .iter()
@@ -286,10 +295,11 @@ impl Route {
         Ok(Self {
             key,
             name: gpx.name,
-            climbs: climbs::detect(&points),
+            climbs: climbs::detect_with_trimming(&points),
             points,
             elevation_source: source,
             cuts: Vec::new(),
+            origin: None,
         })
     }
 
@@ -301,7 +311,7 @@ impl Route {
     pub fn without_turns_in_place(mut self) -> Self {
         let cuts = turns::straighten(&mut self.points);
         if !cuts.is_empty() {
-            self.climbs = climbs::detect(&self.points);
+            self.climbs = climbs::detect_with_trimming(&self.points);
         }
         self.cuts.extend(cuts);
         self
@@ -317,6 +327,13 @@ impl Route {
                 if d > cut.at { d + cut.length } else { d }
             },
         ))
+    }
+
+    /// Where the route's flat coordinates start: latitude and longitude of (0, 0).
+    #[must_use]
+    pub fn origin(&self) -> (f64, f64) {
+        self.origin
+            .unwrap_or_else(|| (self.points[0].lat, self.points[0].lon))
     }
 
     /// Name from the file, if any.
@@ -350,6 +367,30 @@ impl Route {
         self.key.clone()
     }
 
+    /// A fingerprint of the route as prepared: unlike [`Route::key`], it changes when the
+    /// same track comes out differently (snapped to other map data, prepared by a newer ORQWA,
+    /// on other elevations), so places along the route kept by distance can be checked
+    /// against it. Centimetres are fine enough to see such a change and coarse enough that
+    /// floating-point rounding on another platform does not count as one.
+    #[must_use]
+    pub fn revision(&self) -> String {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for point in &self.points {
+            for (value, scale) in [
+                (point.lat, 1e7),
+                (point.lon, 1e7),
+                (point.elevation.0, 100.0),
+                (point.distance.0, 100.0),
+            ] {
+                for byte in (value * scale).round().to_le_bytes() {
+                    hash ^= u64::from(byte);
+                    hash = hash.wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+        format!("{hash:016x}")
+    }
+
     /// Total length.
     #[must_use]
     pub fn length(&self) -> Meters {
@@ -371,13 +412,35 @@ impl Route {
     /// points from there to the end, the first one from the height at `distance`.
     #[must_use]
     pub fn ascent_ahead(&self, distance: Meters) -> Meters {
-        let here = self.position(distance).elevation.0;
+        self.ascent_between(distance, self.length())
+    }
+
+    /// Positive elevation gain between two route distances, including partial segments.
+    /// Both ends are clamped to the route; an empty or reversed interval has no ascent.
+    #[must_use]
+    pub fn ascent_between(&self, from: Meters, to: Meters) -> Meters {
+        let from = from.0.clamp(0.0, self.length().0);
+        let to = to.0.clamp(0.0, self.length().0);
+        if to <= from {
+            return Meters(0.0);
+        }
+        let elevation_at = |distance| {
+            let (index, fraction) = self.segment_at(distance);
+            let start = self.points[index].elevation.0;
+            start + (self.points[index + 1].elevation.0 - start) * fraction
+        };
+        let (index, _) = self.segment_at(from);
+        let here = elevation_at(from);
         let mut ahead = 0.0;
         let mut last = here;
-        for point in self.points.iter().filter(|p| p.distance.0 > distance.0) {
+        for point in self.points[index + 1..]
+            .iter()
+            .take_while(|p| p.distance.0 < to)
+        {
             ahead += (point.elevation.0 - last).max(0.0);
             last = point.elevation.0;
         }
+        ahead += (elevation_at(to) - last).max(0.0);
         Meters(ahead)
     }
 
@@ -801,6 +864,12 @@ mod tests {
         assert!(snapped.length().0 < plain.length().0 - 1.0);
         assert!(snapped.points().iter().all(|p| (p.lon - 7.0).abs() < 1e-6));
         assert_eq!(snapped.key(), plain.key());
+        // Places kept by distance along it no longer lie where they did.
+        assert_ne!(snapped.revision(), plain.revision());
+        let again = Route::from_gpx_with::<Terrain>(&xml, None, &map)
+            .await
+            .unwrap();
+        assert_eq!(again.revision(), snapped.revision());
     }
 
     /// The road the dense track rides north along 7°E, with `structure` on it (approach roads
@@ -957,6 +1026,32 @@ mod tests {
         );
         let along: Vec<f64> = (0..=20).map(|k| ahead(f64::from(k) * 50.0)).collect();
         assert!(along.windows(2).all(|w| w[1] <= w[0] + 1e-9), "{along:?}");
+    }
+
+    #[tokio::test]
+    async fn ascent_between_counts_rises_and_partial_segments_only_inside_the_interval() {
+        let mut route = import(&gpx_north(&[Some(500.0); 5], 10.0)).await;
+        let template = route.points[0];
+        route.points = [
+            (0.0, 500.0),
+            (10.0, 520.0),
+            (20.0, 510.0),
+            (30.0, 540.0),
+            (40.0, 530.0),
+        ]
+        .map(|(distance, elevation)| RoutePoint {
+            distance: Meters(distance),
+            elevation: Meters(elevation),
+            ..template
+        })
+        .to_vec();
+        let gain = |from, to| route.ascent_between(Meters(from), Meters(to)).0;
+        assert!((gain(5.0, 25.0) - 25.0).abs() < 1e-9);
+        assert!((gain(0.0, 10.0) - 20.0).abs() < 1e-9);
+        assert!(gain(10.0, 20.0).abs() < 1e-9);
+        assert!((gain(-10.0, 100.0) - 50.0).abs() < 1e-9);
+        assert!(gain(25.0, 5.0).abs() < 1e-9);
+        assert!(gain(40.0, 40.0).abs() < 1e-9);
     }
 
     #[tokio::test]

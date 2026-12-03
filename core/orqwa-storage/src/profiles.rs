@@ -6,7 +6,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use orqwa_domain::profile::{Avatar, Drivetrain, MapStyle, Profile, UnitSystem, Voice};
+use orqwa_domain::profile::{
+    Avatar, CalorieEffort, CalorieProfile, CalorieSex, Drivetrain, MapStyle, Profile, UnitSystem,
+    Voice,
+};
 use orqwa_domain::shifting::{ButtonAction, ButtonMap, ControllerModel, Press};
 use orqwa_domain::telemetry::CadenceSource;
 use orqwa_domain::units::{BeatsPerMinute, Kilograms, Percent, Watts};
@@ -55,11 +58,14 @@ struct ProfileFile {
     bike_mass_kg: f64,
     ftp_w: f64,
     max_heart_rate_bpm: f64,
+    calories: CalorieFile,
     units: Units,
     language: String,
     avatar: AvatarFile,
     map_style: MapStyleFile,
     voice: VoiceFile,
+    /// Off for older files, so nobody sees the colours without choosing them.
+    gradient_colours: bool,
     /// 0 for none.
     rides_per_week: u8,
     drivetrain: DrivetrainFile,
@@ -70,6 +76,59 @@ struct ProfileFile {
     power_zones_pct: Vec<f64>,
     heart_rate_zones_pct: Vec<f64>,
     default_difficulty_pct: f64,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct CalorieFile {
+    birth_year: Option<u16>,
+    /// Legacy fixed age, interpreted in the year this profile was last saved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    age: Option<u8>,
+    sex: Option<String>,
+    effort: Option<String>,
+}
+
+impl From<CalorieProfile> for CalorieFile {
+    fn from(profile: CalorieProfile) -> Self {
+        Self {
+            birth_year: profile.birth_year,
+            age: None,
+            sex: profile.sex.map(|sex| match sex {
+                CalorieSex::Female => "female".to_owned(),
+                CalorieSex::Male => "male".to_owned(),
+            }),
+            effort: profile.effort.map(|effort| match effort {
+                CalorieEffort::Easy => "easy".to_owned(),
+                CalorieEffort::Moderate => "moderate".to_owned(),
+                CalorieEffort::Hard => "hard".to_owned(),
+            }),
+        }
+    }
+}
+
+impl CalorieFile {
+    fn into_profile(self, reference_year: u16) -> CalorieProfile {
+        let file = self;
+        let mut profile = CalorieProfile {
+            birth_year: file.birth_year,
+            sex: match file.sex.as_deref() {
+                Some("female") => Some(CalorieSex::Female),
+                Some("male") => Some(CalorieSex::Male),
+                _ => None,
+            },
+            effort: match file.effort.as_deref() {
+                Some("easy") => Some(CalorieEffort::Easy),
+                Some("moderate") => Some(CalorieEffort::Moderate),
+                Some("hard") => Some(CalorieEffort::Hard),
+                _ => None,
+            },
+        };
+        if profile.birth_year.is_none() {
+            profile.set_age(file.age, reference_year);
+        }
+        profile
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -126,6 +185,7 @@ impl From<&Profile> for ProfileFile {
             bike_mass_kg: p.bike_mass.0,
             ftp_w: p.ftp.0,
             max_heart_rate_bpm: p.max_heart_rate.0,
+            calories: p.calories.into(),
             units: match p.units {
                 UnitSystem::Metric => Units::Metric,
                 UnitSystem::Imperial => Units::Imperial,
@@ -144,6 +204,7 @@ impl From<&Profile> for ProfileFile {
                 Voice::Plain => VoiceFile::Plain,
                 Voice::Off => VoiceFile::Off,
             },
+            gradient_colours: p.gradient_colours,
             rides_per_week: p.rides_per_week.unwrap_or(0),
             drivetrain: match p.drivetrain {
                 Drivetrain::Cassette => DrivetrainFile::Cassette,
@@ -170,14 +231,16 @@ fn shares(percent: &[f64]) -> Vec<f64> {
     percent.iter().map(|p| p / 100.0).collect()
 }
 
-impl From<ProfileFile> for Profile {
-    fn from(f: ProfileFile) -> Self {
-        Self {
+impl ProfileFile {
+    fn into_profile(self, reference_year: u16) -> Profile {
+        let f = self;
+        Profile {
             name: f.name,
             rider_mass: Kilograms(f.rider_mass_kg),
             bike_mass: Kilograms(f.bike_mass_kg),
             ftp: Watts(f.ftp_w),
             max_heart_rate: BeatsPerMinute(f.max_heart_rate_bpm),
+            calories: f.calories.into_profile(reference_year),
             units: match f.units {
                 Units::Metric => UnitSystem::Metric,
                 Units::Imperial => UnitSystem::Imperial,
@@ -196,6 +259,7 @@ impl From<ProfileFile> for Profile {
                 VoiceFile::Plain => Voice::Plain,
                 VoiceFile::Off => Voice::Off,
             },
+            gradient_colours: f.gradient_colours,
             rides_per_week: Some(f.rides_per_week).filter(|n| *n > 0),
             drivetrain: match f.drivetrain {
                 DrivetrainFile::Cassette => Drivetrain::Cassette,
@@ -240,6 +304,9 @@ struct Settings {
     ride_bar_folded: Option<bool>,
     /// Whether the app plays its own sounds, such as the chime of a ride's moments (R125).
     sounds: Option<bool>,
+    /// The wind and bicycle volumes every ride starts with (#619).
+    wind_volume_pct: Option<f64>,
+    bike_volume_pct: Option<f64>,
     /// Whether the app filled the screen, from before R78 made it the computer's; carried over
     /// once by [`carry_over`], then gone.
     fullscreen: Option<bool>,
@@ -567,8 +634,18 @@ pub fn list(data_dir: &Path) -> Vec<StoredProfile> {
 /// # Errors
 /// If the file is missing or not a valid profile.
 pub fn load(data_dir: &Path, id: &str) -> Result<Profile, ProfileError> {
-    let text = std::fs::read_to_string(profile_dir(data_dir, id).join(PROFILE_FILE))?;
-    Ok(toml::from_str::<ProfileFile>(&text)?.into())
+    let path = profile_dir(data_dir, id).join(PROFILE_FILE);
+    let text = std::fs::read_to_string(&path)?;
+    let file = toml::from_str::<ProfileFile>(&text)?;
+    // Legacy ages have no reference year. The last save's timestamp is the available anchor;
+    // conversion stays read-only, and the next explicit save stores the inferred birth year.
+    let reference_year = std::fs::metadata(&path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(orqwa_domain::calendar::utc_year)
+        .or_else(|| orqwa_domain::calendar::utc_year(std::time::SystemTime::now()))
+        .unwrap_or(0);
+    Ok(file.into_profile(reference_year))
 }
 
 /// Writes a profile atomically, creating its directory.
@@ -615,23 +692,44 @@ pub fn new_id(data_dir: &Path, name: &str) -> String {
 #[serde(default)]
 struct HudFile {
     metrics: Vec<String>,
+    workout_metrics: Option<Vec<String>>,
 }
 
-/// The rider's chosen HUD metrics, in order, if the rider chose any.
+/// The rider's chosen ride or workout HUD metrics (R207), in order, if chosen.
+/// Legacy layouts start both uses with the same figures.
 #[must_use]
-pub fn load_hud(data_dir: &Path, id: &str) -> Option<Vec<String>> {
+pub fn load_hud(data_dir: &Path, id: &str, workout: bool) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(profile_dir(data_dir, id).join(HUD_FILE)).ok()?;
-    Some(toml::from_str::<HudFile>(&text).ok()?.metrics)
+    let file = toml::from_str::<HudFile>(&text).ok()?;
+    Some(if workout {
+        file.workout_metrics.unwrap_or(file.metrics)
+    } else {
+        file.metrics
+    })
 }
 
-/// Saves the rider's HUD metrics.
+/// Saves one of the rider's HUD layouts, preserving the other (R207).
 ///
 /// # Errors
 /// On file system errors.
-pub fn save_hud(data_dir: &Path, id: &str, metrics: &[String]) -> Result<(), ProfileError> {
-    let file = HudFile {
-        metrics: metrics.to_vec(),
-    };
+pub fn save_hud(
+    data_dir: &Path,
+    id: &str,
+    metrics: &[String],
+    workout: bool,
+) -> Result<(), ProfileError> {
+    let mut file = std::fs::read_to_string(profile_dir(data_dir, id).join(HUD_FILE))
+        .ok()
+        .and_then(|text| toml::from_str::<HudFile>(&text).ok())
+        .unwrap_or_default();
+    // Freeze the old shared layout before either use is edited for the first time.
+    file.workout_metrics
+        .get_or_insert_with(|| file.metrics.clone());
+    if workout {
+        file.workout_metrics = Some(metrics.to_vec());
+    } else {
+        file.metrics = metrics.to_vec();
+    }
     write_atomically(
         &profile_dir(data_dir, id).join(HUD_FILE),
         &toml::to_string_pretty(&file)?,
@@ -889,6 +987,47 @@ pub fn set_sounds(data_dir: &Path, on: bool) -> Result<(), ProfileError> {
     save_settings(data_dir, &settings)
 }
 
+/// The wind and bicycle volumes a ride starts with (#619); a ride's own options change them
+/// for that ride only.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RideVolumes {
+    /// Wind, and rain in rainy weather; zero mutes it.
+    pub wind: Percent,
+    /// Chain, freewheel and gear shifts; zero mutes them.
+    pub bike: Percent,
+}
+
+impl Default for RideVolumes {
+    fn default() -> Self {
+        Self {
+            wind: Percent(50.0),
+            bike: Percent(50.0),
+        }
+    }
+}
+
+/// The volumes every ride starts with; half until the rider chooses others.
+#[must_use]
+pub fn ride_volumes(data_dir: &Path) -> RideVolumes {
+    let settings = settings(data_dir);
+    let default = RideVolumes::default();
+    RideVolumes {
+        wind: settings.wind_volume_pct.map_or(default.wind, Percent),
+        bike: settings.bike_volume_pct.map_or(default.bike, Percent),
+    }
+}
+
+/// Remembers the volumes every ride starts with, each kept within 0–100 %.
+///
+/// # Errors
+/// On file system errors.
+pub fn set_ride_volumes(data_dir: &Path, volumes: RideVolumes) -> Result<(), ProfileError> {
+    let mut settings = settings(data_dir);
+    settings.wind_volume_pct = Some(volumes.wind.0.clamp(0.0, 100.0));
+    settings.bike_volume_pct = Some(volumes.bike.0.clamp(0.0, 100.0));
+    save_settings(data_dir, &settings)
+}
+
 /// How the Courses tab was left (R67); the defaults until it is changed.
 #[must_use]
 pub fn courses_view(data_dir: &Path) -> CoursesView {
@@ -1118,6 +1257,44 @@ mod tests {
     }
 
     #[test]
+    fn rides_start_with_the_volumes_chosen_for_them() {
+        let dir = temp_dir("ride-volumes");
+        assert_eq!(
+            ride_volumes(&dir),
+            RideVolumes::default(),
+            "half until chosen"
+        );
+        set_sounds(&dir, false).unwrap();
+
+        set_ride_volumes(
+            &dir,
+            RideVolumes {
+                wind: Percent(0.0),
+                bike: Percent(0.0),
+            },
+        )
+        .unwrap();
+
+        let muted = ride_volumes(&dir);
+        assert_eq!(
+            (muted.wind, muted.bike),
+            (Percent(0.0), Percent(0.0)),
+            "#619"
+        );
+        assert!(!sounds(&dir), "the other settings stay");
+        set_ride_volumes(
+            &dir,
+            RideVolumes {
+                wind: Percent(150.0),
+                bike: Percent(-5.0),
+            },
+        )
+        .unwrap();
+        let kept = ride_volumes(&dir);
+        assert_eq!((kept.wind, kept.bike), (Percent(100.0), Percent(0.0)));
+    }
+
+    #[test]
     fn the_courses_view_is_remembered_with_the_other_settings() {
         let dir = temp_dir("courses-view");
         assert_eq!(courses_view(&dir), CoursesView::default());
@@ -1316,6 +1493,7 @@ mod tests {
             avatar: Avatar::Male,
             map_style: MapStyle::Dark,
             voice: Voice::Plain,
+            gradient_colours: true,
             rides_per_week: Some(4),
             drivetrain: Drivetrain::SingleCog {
                 chainring: 46,
@@ -1324,6 +1502,11 @@ mod tests {
             power_zones: [0.5, 0.7, 0.85, 1.0, 1.15, 1.4],
             heart_rate_zones: [0.55, 0.65, 0.75, 0.85],
             default_difficulty: Percent(65.0),
+            calories: CalorieProfile {
+                birth_year: Some(1986),
+                sex: Some(CalorieSex::Female),
+                effort: Some(CalorieEffort::Easy),
+            },
             ..Profile::default()
         };
         let anna = Profile {
@@ -1348,6 +1531,57 @@ mod tests {
     }
 
     #[test]
+    fn older_profiles_do_not_assume_calorie_inputs_from_avatar() {
+        let file: ProfileFile = toml::from_str("name = 'Rider'\navatar = 'male'\n").unwrap();
+        let profile = file.into_profile(2026);
+        assert_eq!(profile.calories, CalorieProfile::default());
+        let file: ProfileFile =
+            toml::from_str("[calories]\nage = 12\nsex = 'unknown'\neffort = 'unknown'\n").unwrap();
+        assert_eq!(file.into_profile(2026).calories, CalorieProfile::default());
+    }
+
+    #[test]
+    fn legacy_calorie_age_uses_the_last_save_year_and_persists_a_stable_birth_year() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let dir = temp_dir("legacy-calorie-age");
+        let path = profile_dir(&dir, "rider").join(PROFILE_FILE);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let original = "name = 'Older rider'\nftp_w = 250.0\n[calories]\nage = 40\nsex = 'female'\neffort = 'easy'\n";
+        std::fs::write(&path, original).unwrap();
+        let modified_in = |year| {
+            let day = orqwa_domain::calendar::days_from_civil(year, 6, 1);
+            let time = UNIX_EPOCH + Duration::from_secs(u64::try_from(day * 86_400).unwrap());
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(time))
+                .unwrap();
+        };
+        modified_in(2026);
+        let profile = load(&dir, "rider").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            original,
+            "loading stays read-only"
+        );
+        assert_eq!(profile.calories.birth_year, Some(1986));
+        assert_eq!(profile.calories.age(2027), Some(41));
+        assert_eq!(profile.calories.sex, Some(CalorieSex::Female));
+        assert_eq!(profile.calories.effort, Some(CalorieEffort::Easy));
+        assert_eq!(profile.name, "Older rider");
+        assert_eq!(profile.ftp, Watts(250.0));
+        save(&dir, "rider", &profile).unwrap();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(written.contains("birth_year = 1986"));
+        assert!(!written.lines().any(|line| line.starts_with("age =")));
+        modified_in(2028);
+        let reopened = load(&dir, "rider").unwrap();
+        assert_eq!(reopened, profile, "later saves never rebase the birth year");
+        assert_eq!(reopened.calories.age(2028), Some(42));
+    }
+
+    #[test]
     fn files_missing_newer_fields_still_load() {
         let data = temp_dir("partial");
         std::fs::create_dir_all(data.join("profiles/old")).unwrap();
@@ -1369,6 +1603,10 @@ mod tests {
             "riders hear the warm voice first (R124)"
         );
         assert_eq!(profile.rides_per_week, None);
+        assert!(
+            !profile.gradient_colours,
+            "elevation colours stay off until the rider opts in (R242)"
+        );
         assert_eq!(
             profile.drivetrain,
             Drivetrain::SingleCog {
@@ -1411,7 +1649,7 @@ mod tests {
     fn deleting_a_rider_removes_their_rides_and_nobody_else() {
         let data = temp_dir("delete");
         save(&data, "anna", &Profile::default()).unwrap();
-        save_hud(&data, "anna", &["speed".to_owned()]).unwrap();
+        save_hud(&data, "anna", &["speed".to_owned()], false).unwrap();
         std::fs::create_dir_all(rides_dir(&data, "anna")).unwrap();
         std::fs::write(rides_dir(&data, "anna").join("ride.fit"), b"fit").unwrap();
         save(&data, "zoe", &Profile::default()).unwrap();
@@ -1445,16 +1683,50 @@ mod tests {
     #[test]
     fn hud_layouts_are_per_rider() {
         let data = temp_dir("hud");
-        assert_eq!(load_hud(&data, "anna"), None);
+        assert_eq!(load_hud(&data, "anna", false), None);
 
-        save_hud(&data, "anna", &["power_3s".to_owned(), "speed".to_owned()]).unwrap();
+        save_hud(
+            &data,
+            "anna",
+            &["power_3s".to_owned(), "speed".to_owned()],
+            false,
+        )
+        .unwrap();
+        save_hud(&data, "anna", &["heart_rate".to_owned()], true).unwrap();
 
         assert_eq!(
-            load_hud(&data, "anna"),
+            load_hud(&data, "anna", false),
             Some(vec!["power_3s".to_owned(), "speed".to_owned()])
         );
-        assert_eq!(load_hud(&data, "zoe"), None);
+        assert_eq!(
+            load_hud(&data, "anna", true),
+            Some(vec!["heart_rate".to_owned()])
+        );
+        assert_eq!(load_hud(&data, "zoe", false), None);
+        assert_eq!(load_hud(&data, "zoe", true), None);
         std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn legacy_hud_starts_both_uses_and_first_edit_preserves_the_other() {
+        for workout in [false, true] {
+            let data = temp_dir(if workout {
+                "legacy-workout-hud"
+            } else {
+                "legacy-ride-hud"
+            });
+            let path = profile_dir(&data, "anna").join(HUD_FILE);
+            write_atomically(&path, "metrics = [\"speed\", \"power_3s\"]\n").unwrap();
+            let legacy = vec!["speed".to_owned(), "power_3s".to_owned()];
+            assert_eq!(load_hud(&data, "anna", false), Some(legacy.clone()));
+            assert_eq!(load_hud(&data, "anna", true), Some(legacy.clone()));
+
+            let changed = vec!["heart_rate".to_owned()];
+            save_hud(&data, "anna", &changed, workout).unwrap();
+            assert_eq!(load_hud(&data, "anna", workout), Some(changed));
+            assert_eq!(load_hud(&data, "anna", !workout), Some(legacy));
+            std::fs::remove_dir_all(data).unwrap();
+        }
     }
 
     #[test]

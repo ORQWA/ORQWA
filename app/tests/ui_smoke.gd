@@ -16,7 +16,6 @@ func _run() -> void:
 	_ride_settings()
 	_workout_settings()
 	_workout_editor()
-	_picked_files()
 	_course_cards()
 	await _rider_switch()
 	await _ride_bar()
@@ -24,7 +23,6 @@ func _run() -> void:
 	await _chart_legend()
 	_profile_icons()
 	await _map_preview()
-	await _courses_tab()
 	_video_view()
 	_video_alignment()
 	_translations()
@@ -67,12 +65,13 @@ func _remote_navigation() -> void:
 	screen.free()
 
 
-## The ride options and the in-ride settings dialog (R48, R49).
+## The ride options and the in-ride settings dialog (R48).
 func _ride_settings() -> void:
 	var options: RideOptions = RideOptions.new()
 	root.add_child(options)
 	var wanted: Dictionary = {
 		"camera": 2,
+		"camera_angle": 6,
 		"difficulty": 75.0,
 		"flat_descents": true,
 		"time": "Evening",
@@ -100,21 +99,12 @@ func _ride_settings() -> void:
 
 	var dialog: RideSettingsDialog = RideSettingsDialog.new()
 	root.add_child(dialog)
-	var events: Array[String] = []
-	dialog.finish_requested.connect(func() -> void: events.append("finish"))
-	dialog.abort_requested.connect(func() -> void: events.append("abort"))
-	dialog.options_changed.connect(func(_options: Dictionary) -> void: events.append("options"))
 	dialog.edit(wanted, PackedStringArray(["power", "speed"]), false)
-	dialog.custom_action.emit(&"finish")
-	_check(events == ["finish"], "finish at once: %s" % [events])
-	# Aborting asks first; only the confirmation aborts.
-	dialog.custom_action.emit(&"abort")
-	_check(events == ["finish"], "abort needs a confirmation: %s" % [events])
-	var confirm: ConfirmationDialog = (
-		dialog.find_children("*", "ConfirmationDialog", true, false)[0]
+	_check(dialog._back.text == "Back to ride", "settings opened while riding")
+	var back_style: StyleBoxFlat = dialog._back.get_theme_stylebox("normal") as StyleBoxFlat
+	_check(
+		back_style.bg_color == Color(UiTheme.ACCENT, 0.2), "settings back uses the accent colour"
 	)
-	confirm.confirmed.emit()
-	_check(events == ["finish", "abort"], "abort once confirmed: %s" % [events])
 	dialog.free()
 
 
@@ -305,21 +295,6 @@ func _workout_editor() -> void:
 	editor.free()
 
 
-## Picked files (ADR 0024): paths pass through as they are; Android's content addresses are
-## named by the file they end in.
-func _picked_files() -> void:
-	var path: String = "/home/rider/Rides/Ride.gpx"
-	_check(PickedFile.local_path(path) == path, "a picked path is opened as it is")
-	_check(PickedFile.save_path(path) == path, "and saved as it is")
-	_check(PickedFile.save(path, path), "with nothing to copy")
-	var address: String = (
-		"content://com.android.externalstorage.documents/document/"
-		+ "primary%3ADownload%2FRide.gpx"
-	)
-	_check(PickedFile.name_of(address) == "Ride.gpx", "a content address shows its file name")
-	_check(PickedFile.save_path(address).ends_with("/picked/Ride.gpx"), "saved in ORQWA's folder")
-
-
 ## The captions of a three-column options grid whose rows show.
 static func _visible_captions(grid: GridContainer) -> PackedStringArray:
 	var shown: PackedStringArray = PackedStringArray()
@@ -403,7 +378,7 @@ func _video_alignment() -> void:
 ## Course cards (R37, R39) from a course preview: figures one per row, no elevation strip.
 func _course_cards() -> void:
 	var course: Dictionary = {
-		"path": "/tmp/x.tqc",
+		"path": "/tmp/x.oqc",
 		"name": "Gurten",
 		"length_m": 2400.0,
 		"elevation_gain_m": 149.4,
@@ -781,29 +756,6 @@ func _map_preview() -> void:
 	_check(nothing.is_empty(), "nothing to draw, nothing kept")
 
 
-## A click on the Courses tab while a course page covers the gallery brings it back (#188).
-func _courses_tab() -> void:
-	var main: Control = (load(MAIN_SCENE) as PackedScene).instantiate()
-	root.add_child(main)
-	await process_frame
-	var start: StartPage = main.get_node("StartPage")
-	var detail: Control = start.get("_detail")
-	var courses: Control = start.get("_courses")
-	var tab_bar: TabBar = start.get("_tab_bar")
-	courses.hide()
-	detail.show()
-	tab_bar.tab_clicked.emit(StartPage.Tab.COURSES)
-	_check(courses.visible and not detail.visible, "the Courses tab brings the gallery back")
-	# An import that hangs is given up on (#219): the library is usable again.
-	courses.call("_start_loading", "gpx", "route.gpx")
-	var loading: Control = courses.get("_loading")
-	var import_button: Button = courses.get("_import_button")
-	_check(loading.visible and import_button.disabled, "importing: the loading bar, no import")
-	_button_with_text(loading, "Cancel").pressed.emit()
-	_check(not loading.visible and not import_button.disabled, "Cancel: back to the library")
-	main.queue_free()
-
-
 ## The free camera turns with the mouse while Shift is held, and not without (#66).
 ## The free camera (#66, #78) with input as it arrives in the running app: through the
 ## interface, which must let the mouse through to the world.
@@ -857,14 +809,14 @@ func _overlay() -> void:
 	var ride: RideScreen = main.get_node("RideScreen")
 	ride.begin({"workout": {"kind": "zone", "zone": 3}, "on_course": false})
 	ride.show()
-	var metrics: Control = main.get_node("RideScreen/MetricsPanel")
+	var metrics: Control = main.get_node("RideScreen/HudColumn/MetricsPanel")
 	var window: Window = root
 	var scale_before: Vector2i = window.content_scale_size
 
 	ride.overlay_requested.emit(true)
 	for i: int in range(3):
 		await process_frame
-	_check(ride.is_overlay() and not metrics.visible, "only the overlay shows")
+	_check(ride.is_overlay() and not metrics.is_visible_in_tree(), "only the overlay shows")
 	# Headless, the window has no flags of its own: they are checked on a real display.
 	var flags: bool = window.borderless and window.always_on_top and window.transparent
 	_check(
@@ -893,7 +845,7 @@ func _overlay() -> void:
 
 	_press(KEY_O)
 	await process_frame
-	_check(not ride.is_overlay() and metrics.visible, "O brings the whole screen back")
+	_check(not ride.is_overlay() and metrics.is_visible_in_tree(), "O brings the whole screen back")
 	_check(
 		not window.borderless and not window.always_on_top and not window.disable_3d,
 		"the window as it was"

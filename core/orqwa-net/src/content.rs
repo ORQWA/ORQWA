@@ -639,11 +639,13 @@ mod tests {
                 ..GatherOptions::default()
             },
             window: Duration::from_secs(10),
+            reply: Duration::from_secs(10),
+            ..ConnectOptions::default()
         };
         let mut host = Host::open("Anna", "Test", RouteHash([7; 32]), &options)
             .await
             .unwrap();
-        let joiner = Joiner::open(host.invite().clone(), RouteHash([7; 32]), &options)
+        let joiner = Joiner::open("Rider", host.invite().clone(), RouteHash([7; 32]), &options)
             .await
             .unwrap();
         host.admit(joiner.reply()).unwrap();
@@ -659,7 +661,7 @@ mod tests {
         let from = Directory::new();
         let to = Directory::new();
         let bytes = vec![42; 256 * 1024];
-        let source_path = from.0.join("untrusted display name.tqc");
+        let source_path = from.0.join("untrusted display name.oqc");
         std::fs::write(&source_path, &bytes).unwrap();
         let mut source = Source::open(&source_path, ContentKind::Course)
             .await

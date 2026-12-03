@@ -12,9 +12,15 @@ const DIRECTORY: String = "res://assets/models/riders/"
 ## The riders to choose from (the profile's `avatar`).
 const RIDERS: PackedStringArray = ["female", "male"]
 ## Materials coloured from the palette's `bike` section; the others from the rider's own.
-const BIKE_PARTS: PackedStringArray = ["tyre", "rim", "metal", "saddle", "bar"]
+const BIKE_PARTS: PackedStringArray = [
+	"tyre", "sidewall", "rim", "carbon", "alloy", "metal", "saddle", "bar", "bottle"
+]
 ## Materials that take the accent colour, where one is set.
 const ACCENTED: PackedStringArray = ["jersey", "helmet", "frame"]
+## Winter fabrics reuse the rider's kit palette; the gilet keeps their identifying colour.
+const WINTER_COLORS: Dictionary[String, String] = {
+	"cap": "sleeve", "gloves": "sleeve", "tights": "shorts", "gilet": "jersey", "zip": "socks"
+}
 ## The feet point down a little, most at the back of the stroke (ankling): mean and swing, in
 ## radians (12° and 8°). art/riders/build.py fits the saddle height to this (FOOT_AT_BOTTOM).
 const ANKLE_PITCH: float = -0.21
@@ -22,16 +28,17 @@ const ANKLE_SWING: float = 0.14
 ## The upper body sways a little with each pedal stroke, about the hips (radians, 1.2°), when no
 ## `RiderMotion` says how much.
 const SWAY: float = 0.021
-## Standing up, the upper body turns about the hands on the hoods (radians, at most) and moves
-## forward over the cranks (metres; the arms bend, the hands stay on the hoods), as far as the legs
-## reach the pedals all round the stroke, and a little further: near the bottom of each stroke
-## the leg then holds the body back, and it bobs, as a standing rider's does.
-const STAND_TILT: float = 0.22
-const STAND_FORWARD: float = 0.1
-const STAND_BOB: float = 1.15
-## Standing, the toes point further down (radians, 23°): the ankle rises over the pedal and the
-## legs reach a higher hip.
-const STAND_TOES: float = 0.4
+## Standing, the hips move 12 cm forward, clear of the saddle, and rise by at most 5.5 cm.
+## Torso pitch is independent of that reach-limited rise: 2° more upright about the hips,
+## with the arms reaching the fixed hoods. A little extra rise lets the legs trim a small bob
+## near the bottom of each stroke instead of following the full pedal height.
+const STAND_UPRIGHT: float = 0.04
+const STAND_FORWARD: float = 0.12
+const STAND_RISE: float = 0.055
+const STAND_BOB: float = 1.2
+## Standing, the toes point 7° further down: a moderate ankle pitch raises the heel without
+## rolling the foot so far that the ankle drops back towards the pedal.
+const STAND_TOES: float = 0.12
 ## How much of the bike's rock the rider's body holds against, staying upright over it.
 const COUNTER_ROCK: float = 0.6
 ## Coasting, the cranks come level this quickly (1/s).
@@ -53,6 +60,13 @@ var rider: String = RIDERS[0]:
 var accent: Color = Color.TRANSPARENT
 ## See-through, for ghost riders (R20); set before the avatar enters the tree.
 var ghostly: bool = false
+## Autumn and winter share fitted thermal kit, with the same skeleton and bike fit.
+var winter_clothing: bool = false:
+	set(value):
+		if winter_clothing != value:
+			winter_clothing = value
+			if is_node_ready():
+				_build()
 var _crank_angle: float = 0.0
 var _wheel_angle: float = 0.0
 # The rider's fit on the bike, from art/riders/build.py (riders.json).
@@ -73,10 +87,11 @@ var _bones: Dictionary[String, int] = {}
 ## Where each bone starts at rest, in the avatar's space.
 var _rest: Dictionary[String, Vector3] = {}
 var _to_skeleton: Transform3D
+var _head_top_offset: Vector3
 ## Where the hands rest on the hoods.
 var _hands: Vector3
-## How far the body may turn up standing with both legs reaching all round the stroke.
-var _stand_tilt: float = 0.0
+## Hip rise in metres with both legs reaching all round the standing stroke.
+var _stand_lift: float = 0.0
 ## The legs' joints as last animated, for checks: [hip, knee, ankle] per side.
 var _joints: Array = []
 var _pedals: Array[Node3D] = []
@@ -121,7 +136,8 @@ func _build() -> void:
 	for hip: Variant in hips:
 		_hips.append(_vector(hip))
 
-	var scene: PackedScene = load(DIRECTORY + "rider_" + rider + ".glb")
+	var suffix: String = "_winter" if winter_clothing else ""
+	var scene: PackedScene = load(DIRECTORY + "rider_" + rider + suffix + ".glb")
 	_model = scene.instantiate()
 	add_child(_model)
 	for found: Node in _model.find_children("*", "MeshInstance3D", true, false):
@@ -135,6 +151,7 @@ func _build() -> void:
 	_to_skeleton = _skeleton_transform().affine_inverse()
 	for bone: String in [
 		"pelvis",
+		"head",
 		"thigh.L",
 		"shin.L",
 		"foot.L",
@@ -152,7 +169,17 @@ func _build() -> void:
 		_rest[bone] = (
 			(_to_skeleton.affine_inverse() * _skeleton.get_bone_global_rest(_bones[bone])).origin
 		)
-	_stand_tilt = _standing_reach()
+	# Calibrate against each model's helmet, then follow its animated head while standing.
+	var body_mesh: MeshInstance3D = _body[0] as MeshInstance3D
+	var bounds: AABB = body_mesh.get_aabb()
+	var top: float = -INF
+	for corner: int in range(8):
+		top = maxf(top, to_local(body_mesh.to_global(bounds.get_endpoint(corner))).y)
+	var head: Transform3D = (
+		_to_skeleton.affine_inverse() * _skeleton.get_bone_global_rest(_bones["head"])
+	)
+	_head_top_offset = head.affine_inverse() * Vector3(head.origin.x, top, head.origin.z)
+	_stand_lift = _standing_reach()
 	show_rider(_shown)
 	animate(0.0, 0.0, 0.0)
 
@@ -160,6 +187,12 @@ func _build() -> void:
 ## The crank angle (radians; 0 with the right crank forward), for `RiderMotion`'s rock.
 func crank_angle() -> float:
 	return _crank_angle
+
+
+## The helmet's top in avatar space, following the animated head for nearby nameplates.
+func head_top() -> Vector3:
+	var head: Transform3D = _skeleton.get_bone_global_pose(_bones["head"])
+	return (_to_skeleton.affine_inverse() * head) * _head_top_offset
 
 
 ## Advances the animation: cadence in rpm, speed in km/h; `motion` sets sway, standing and the
@@ -198,11 +231,11 @@ func animate(
 		ankles.append(pedal + foot * _ankle_over_pedal)
 	# Standing only as high as both legs still reach their pedals, found by bisection: the body
 	# rises and sinks a little with each stroke, as a standing rider's does.
-	var tilt: float = minf(STAND_TILT, _stand_tilt * STAND_BOB) * standing
-	var body: Transform3D = _body_transform(sway_size, tilt, rock, standing)
+	var lift: float = minf(STAND_RISE, _stand_lift * STAND_BOB) * standing
+	var body: Transform3D = _body_transform(sway_size, lift, rock, standing)
 	if not _legs_reach(body, ankles):
 		var low: float = 0.0
-		var high: float = tilt
+		var high: float = lift
 		for _halving: int in range(8):
 			var middle: float = (low + high) / 2.0
 			if _legs_reach(_body_transform(sway_size, middle, rock, standing), ankles):
@@ -282,26 +315,28 @@ func _aim_bone(name: String, start: Vector3, end: Vector3) -> void:
 	_skeleton.set_bone_global_pose(bone, _to_skeleton * posed)
 
 
-## The upper body's place on the bike: swaying `sway` about the seat with the stroke, turned up
-## by `tilt` about the hands and moved forward by `standing` of `STAND_FORWARD`, and rolled
-## against the bike's `rock` about the hands. The arms then reach back to the hoods.
-func _body_transform(sway: float, tilt: float, rock: float, standing: float) -> Transform3D:
+## Move the hips clear of the saddle and pitch the torso about them, independently of the
+## leg-limited `lift`. Counter-roll about the hoods; arm IK keeps the hands fixed there.
+func _body_transform(sway: float, lift: float, rock: float, standing: float) -> Transform3D:
 	var seat: Vector3 = (_hips[0] + _hips[1]) / 2.0
-	var swaying: Basis = Basis(Vector3.FORWARD, sway * sin(_crank_angle))
-	var about_seat: Transform3D = Transform3D(swaying, seat - swaying * seat)
-	var turn: Basis = Basis(Vector3.FORWARD, -rock * COUNTER_ROCK) * Basis(Vector3.RIGHT, -tilt)
-	var about_hands: Transform3D = Transform3D(turn, _hands - turn * _hands)
-	var forward: Transform3D = Transform3D(
-		Basis.IDENTITY, Vector3.FORWARD * STAND_FORWARD * standing
+	var pitch: Basis = (
+		Basis(Vector3.FORWARD, sway * sin(_crank_angle))
+		* Basis(Vector3.RIGHT, STAND_UPRIGHT * standing)
 	)
-	return forward * about_hands * about_seat
+	var about_seat: Transform3D = Transform3D(pitch, seat - pitch * seat)
+	var turn: Basis = Basis(Vector3.FORWARD, -rock * COUNTER_ROCK)
+	var about_hands: Transform3D = Transform3D(turn, _hands - turn * _hands)
+	var over_cranks: Transform3D = Transform3D(
+		Basis.IDENTITY, Vector3(0.0, lift, -STAND_FORWARD * standing)
+	)
+	return about_hands * over_cranks * about_seat
 
 
-## The largest tilt (up to `STAND_TILT`) at which, standing, both legs reach their pedals all
-## round the stroke: found by bisection, every 10° of the crank.
+## The largest hip rise (up to `STAND_RISE`) at which both legs reach their pedals all round
+## the standing stroke: found by bisection, every 10° of the crank.
 func _standing_reach() -> float:
 	var low: float = 0.0
-	var high: float = STAND_TILT
+	var high: float = STAND_RISE
 	for _halving: int in range(10):
 		var middle: float = (low + high) / 2.0
 		var reaches: bool = true
@@ -373,7 +408,8 @@ func _dress(mesh_instance: MeshInstance3D) -> void:
 
 ## The material for a material name.
 func _material(kind: String) -> StandardMaterial3D:
-	var accented: bool = accent.a > 0.0 and ACCENTED.has(kind)
+	var color_kind: String = WINTER_COLORS.get(kind, kind)
+	var accented: bool = accent.a > 0.0 and ACCENTED.has(color_kind)
 	var key: String = "%s/%s/%s" % [rider, kind, accent.to_html() if accented else ""]
 	if not _materials.has(key):
 		var material: StandardMaterial3D = StandardMaterial3D.new()
@@ -382,8 +418,26 @@ func _material(kind: String) -> StandardMaterial3D:
 		elif BIKE_PARTS.has(kind):
 			material.albedo_color = Palette.color("bike." + kind)
 		else:
-			material.albedo_color = Palette.color("rider_" + rider + "." + kind)
+			material.albedo_color = Palette.color("rider_" + rider + "." + color_kind)
 		material.roughness = 0.45 if kind in ["rim", "metal", "frame", "helmet"] else 0.85
+		match kind:
+			"hair":
+				if rider == "female":
+					material.roughness = 0.6
+					material.metallic_specular = 0.35
+			"frame":
+				# Painted composite reflects through a clear lacquer, without a metal base.
+				material.roughness = 0.28
+				material.clearcoat_enabled = true
+				material.clearcoat = 0.7
+				material.clearcoat_roughness = 0.18
+			"rim", "carbon":
+				material.roughness = 0.38
+			"metal", "alloy":
+				material.metallic = 1.0
+				material.roughness = 0.3 if kind == "metal" else 0.4
+			"bottle":
+				material.roughness = 0.5
 		_materials[key] = material
 	return _materials[key]
 

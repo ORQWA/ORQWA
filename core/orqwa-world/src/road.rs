@@ -20,6 +20,52 @@ const BEVEL_DROP: f64 = 0.25;
 const SKIRT_DEPTH: f64 = 1.2;
 const SKIRT_REACH: f64 = 0.8;
 
+/// The narrowest the road is drawn where buildings stand closer to it than its width: a
+/// village lane, room for a car or riders two abreast.
+pub(crate) const NARROWEST: f64 = 3.0;
+/// Walls stand this far off the road's edge, beyond the bevel's lip.
+const WALL_CLEARANCE: f64 = 0.3;
+/// The road moves at most this far off the map's line into the room the buildings leave: as
+/// far as streets' lines in the map lie off the street its buildings line...
+pub(crate) const MAX_SHIFT: f64 = 1.5;
+/// ...and keeps the line this far inside its edge, so that the map's ways of the road ridden
+/// are still seen to be it.
+const ON_LINE: f64 = 0.5;
+/// Widths and shifts change by at most this much per metre along the road (a width change of
+/// 0.2 m per metre, as `set_appearances` eases).
+const EASE: f64 = 0.1;
+
+/// The half width and the shift right of the line a road of `half` width takes in the `room`
+/// (to the nearest wall left and right of the line): as wide as it is, where the walls leave
+/// room, as near the line as they let it, and narrower between walls on both sides.
+fn fit(half: f64, (left, right): (f64, f64)) -> (f64, f64) {
+    let (left, right) = (left - WALL_CLEARANCE, right - WALL_CLEARANCE);
+    let width = (2.0 * half).min(left + right).max(NARROWEST);
+    // The shifts keeping both edges off the walls, if any do.
+    let (low, high) = (width / 2.0 - left, right - width / 2.0);
+    let shift = if low <= high {
+        0.0_f64.clamp(low, high)
+    } else {
+        f64::midpoint(low, high)
+    };
+    (width / 2.0, shift)
+}
+
+/// The cells of an index of segments: those of both ends of each.
+fn cells_of(segments: &[Segment]) -> HashMap<(i64, i64), Vec<usize>> {
+    let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (index, segment) in segments.iter().enumerate() {
+        // Segments are a few metres long, far shorter than a cell: both end cells cover them.
+        for point in [segment.a, segment.b] {
+            let list = cells.entry(cell_of(point.0, point.1)).or_default();
+            if list.last() != Some(&index) {
+                list.push(index);
+            }
+        }
+    }
+    cells
+}
+
 /// Vertices across the road: skirt, bevel and edge on either side.
 pub(crate) const RING: usize = 6;
 /// Where the road turns more than this at a point (radians), it turns in a fan of rings this
@@ -173,6 +219,272 @@ impl RoadIndex {
         self.appearance_at(east, north).width / 2.0
     }
 
+    /// Lays the road on the ground in the room the buildings beside it leave. Its width is mostly
+    /// estimated from its class and its line is the map's, which in villages often runs a metre
+    /// or two off the middle of the street its buildings line: the buildings show where the
+    /// street really is. Each side keeps `WALL_CLEARANCE` off the `walls` (closed rings) on
+    /// it: the road moves away from walls on one side, by at most `MAX_SHIFT` and never so far
+    /// that the map's line leaves it, and narrows between walls on both, down to `NARROWEST`.
+    /// Through a building, as through a gate, it is `NARROWEST` throughout; narrower places
+    /// are left to the buildings ([`crate::buildings::passage`]). Shifts and widths ease in
+    /// and out over the distance other width changes take; bridges and tunnels stay as they
+    /// are.
+    pub(crate) fn fit_between<'a>(&mut self, walls: impl Iterator<Item = &'a [(f64, f64)]>) {
+        let count = self.segments.len();
+        // The nearest wall on each side of every segment: left, right of travel.
+        let mut room = vec![(f64::INFINITY, f64::INFINITY); count];
+        let mut through = vec![false; count];
+        for wall in walls {
+            // Most buildings stand far from the road.
+            let Some(&(east, north)) = wall.first() else {
+                continue;
+            };
+            if self.on_ground_near(east, north).next().is_none() {
+                continue;
+            }
+            for (east, north) in crate::drape::densify(wall, 1.0) {
+                for index in self.on_ground_near(east, north) {
+                    let segment = &self.segments[index];
+                    let (de, dn) = (segment.b.0 - segment.a.0, segment.b.1 - segment.a.1);
+                    let length = de.hypot(dn);
+                    if length < 1e-6 {
+                        continue;
+                    }
+                    // Walls beside the segment bound it; those ahead or behind bound others.
+                    let along = (de * (east - segment.a.0) + dn * (north - segment.a.1)) / length;
+                    if !(0.0..=length).contains(&along) {
+                        continue;
+                    }
+                    let left = (de * (north - segment.a.1) - dn * (east - segment.a.0)) / length;
+                    if left.abs() < WALL_CLEARANCE {
+                        // A wall across the road: it runs into a building here.
+                        through[index] = true;
+                    } else if left > 0.0 {
+                        room[index].0 = room[index].0.min(left);
+                    } else {
+                        room[index].1 = room[index].1.min(-left);
+                    }
+                    let middle = (
+                        f64::midpoint(segment.a.0, segment.b.0),
+                        f64::midpoint(segment.a.1, segment.b.1),
+                    );
+                    through[index] |= crate::buildings::contains(wall, middle);
+                }
+            }
+        }
+        // Where each segment would lie: its half width and its shift right of the line.
+        let mut halves = Vec::with_capacity(count);
+        let mut shifts = Vec::with_capacity(count);
+        for (i, segment) in self.segments.iter().enumerate() {
+            let half = segment.appearance.map_or(0.0, |a| a.width / 2.0);
+            let fixed = segment.surface != Surface::Ground || segment.repeat;
+            let (half, shift) = if fixed {
+                (half, 0.0)
+            } else if through[i] {
+                (half.min(NARROWEST / 2.0), 0.0)
+            } else {
+                fit(half, room[i])
+            };
+            halves.push(half);
+            shifts.push(shift);
+        }
+        self.ease_shifts(&mut shifts, &halves, (&room, &through));
+        for (i, half) in halves.iter_mut().enumerate() {
+            // Shifted less than wanted, the road narrows to keep off the walls.
+            let (left, right) = room[i];
+            let fits = (left - WALL_CLEARANCE + shifts[i]).min(right - WALL_CLEARANCE - shifts[i]);
+            if !through[i] && self.segments[i].surface == Surface::Ground {
+                *half = half.min(fits.max(NARROWEST / 2.0));
+            }
+        }
+        self.ease_narrowing(&mut halves);
+        for (segment, half) in self.segments.iter_mut().zip(&halves) {
+            if let Some(look) = segment.appearance.as_mut() {
+                look.width = look.width.min(2.0 * half);
+            }
+        }
+        self.shift(&shifts);
+    }
+
+    /// Spreads each segment's shift to the segments before and after it, fading by the rate
+    /// width changes ease at, so the road bends into a shift and out of it; each keeps within
+    /// what its own walls, its width and its surface allow.
+    fn ease_shifts(
+        &self,
+        shifts: &mut [f64],
+        halves: &[f64],
+        (room, through): (&[(f64, f64)], &[bool]),
+    ) {
+        let step = |i: usize| {
+            let segment = &self.segments[i];
+            (segment.distance_b - segment.distance_a).max(0.0) * EASE
+        };
+        for line in &self.lines {
+            for reverse in [false, true] {
+                let indices: Vec<_> = if reverse {
+                    line.clone().rev().collect()
+                } else {
+                    line.clone().collect()
+                };
+                // The furthest shift either way carried along, fading.
+                let (mut right, mut left) = (0.0_f64, 0.0_f64);
+                for i in indices {
+                    right = (right - step(i)).max(0.0).max(shifts[i]);
+                    left = (left + step(i)).min(0.0).min(shifts[i]);
+                    let carried = if right > -left { right } else { left };
+                    if carried.abs() > shifts[i].abs() {
+                        shifts[i] = carried;
+                    }
+                }
+            }
+        }
+        // Bridges, tunnels and the way through a building stay; the road bends away from them
+        // gradually.
+        let mut bound: Vec<f64> = self
+            .segments
+            .iter()
+            .zip(halves)
+            .zip(through)
+            .map(|((s, half), &through)| {
+                if s.surface == Surface::Ground && !s.repeat && !through {
+                    MAX_SHIFT.min(half - ON_LINE).max(0.0)
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        for line in &self.lines {
+            for reverse in [false, true] {
+                let indices: Vec<_> = if reverse {
+                    line.clone().rev().collect()
+                } else {
+                    line.clone().collect()
+                };
+                let mut previous: Option<f64> = None;
+                for i in indices {
+                    if let Some(limit) = previous {
+                        bound[i] = bound[i].min(limit + step(i));
+                    }
+                    previous = Some(bound[i]);
+                }
+            }
+        }
+        for (i, shift) in shifts.iter_mut().enumerate() {
+            // A shift carried along stops short of this segment's own walls, where they leave
+            // room for it.
+            let (left, right) = room[i];
+            let (low, high) = (
+                halves[i] - (left - WALL_CLEARANCE),
+                right - WALL_CLEARANCE - halves[i],
+            );
+            if low <= high {
+                *shift = shift.clamp(low, high);
+            }
+            *shift = shift.clamp(-bound[i], bound[i]);
+        }
+    }
+
+    /// Eases every narrowing in and out over the distance other width changes take.
+    fn ease_narrowing(&self, halves: &mut [f64]) {
+        for line in &self.lines {
+            for reverse in [false, true] {
+                let indices: Vec<_> = if reverse {
+                    line.clone().rev().collect()
+                } else {
+                    line.clone().collect()
+                };
+                let mut previous: Option<f64> = None;
+                for i in indices {
+                    let segment = &self.segments[i];
+                    let step = (segment.distance_b - segment.distance_a).max(0.0) * EASE;
+                    if let Some(half) = previous {
+                        halves[i] = halves[i].min(half + step);
+                    }
+                    previous = Some(halves[i]);
+                }
+            }
+        }
+    }
+
+    /// Moves the road's line right of travel by each segment's shift: its corners by the mean
+    /// of the segments meeting there, square to them.
+    fn shift(&mut self, shifts: &[f64]) {
+        if shifts.iter().all(|s| s.abs() < 1e-9) {
+            return;
+        }
+        let right = |s: &Segment| {
+            let (de, dn) = direction(s);
+            (dn, -de)
+        };
+        for line in self.lines.clone() {
+            let range: Vec<usize> = line.collect();
+            // Each corner: the start of every segment, and the end of the last.
+            let mut corners = Vec::with_capacity(range.len() + 1);
+            for (k, &i) in range.iter().enumerate() {
+                let before = k.checked_sub(1).map(|k| range[k]);
+                let (shift, normal) = match before {
+                    Some(j) => {
+                        let (a, b) = (right(&self.segments[j]), right(&self.segments[i]));
+                        let sum = (a.0 + b.0, a.1 + b.1);
+                        let length = sum.0.hypot(sum.1);
+                        let normal = if length > 1e-6 {
+                            (sum.0 / length, sum.1 / length)
+                        } else {
+                            b
+                        };
+                        (f64::midpoint(shifts[j], shifts[i]), normal)
+                    }
+                    None => (shifts[i], right(&self.segments[i])),
+                };
+                let at = self.segments[i].a;
+                corners.push((at.0 + normal.0 * shift, at.1 + normal.1 * shift));
+            }
+            if let Some(&last) = range.last() {
+                let (normal, at) = (right(&self.segments[last]), self.segments[last].b);
+                corners.push((
+                    at.0 + normal.0 * shifts[last],
+                    at.1 + normal.1 * shifts[last],
+                ));
+            }
+            for (k, &i) in range.iter().enumerate() {
+                self.segments[i].a = corners[k];
+                self.segments[i].b = corners[k + 1];
+            }
+        }
+        self.cells = cells_of(&self.segments);
+    }
+
+    /// The segments of road on the ground whose cells lie around a point, ridden the first
+    /// time.
+    fn on_ground_near(&self, east: f64, north: f64) -> impl Iterator<Item = usize> + '_ {
+        let (ce, cn) = cell_of(east, north);
+        (ce - 1..=ce + 1)
+            .flat_map(move |x| (cn - 1..=cn + 1).map(move |y| (x, y)))
+            .flat_map(|cell| self.cells.get(&cell).into_iter().flatten())
+            .copied()
+            .filter(|&i| self.segments[i].surface == Surface::Ground && !self.segments[i].repeat)
+    }
+
+    /// The road's carriageway around a point, which buildings keep clear of: each stretch's
+    /// ends, half width and whether it is a bridge. Tunnels are left out, as buildings may
+    /// stand above them, and so is the road ridden again, which is drawn once.
+    pub(crate) fn carriageway_near(
+        &self,
+        east: f64,
+        north: f64,
+    ) -> impl Iterator<Item = ((f64, f64), (f64, f64), f64, bool)> + '_ {
+        let (ce, cn) = cell_of(east, north);
+        (ce - 1..=ce + 1)
+            .flat_map(move |x| (cn - 1..=cn + 1).map(move |y| (x, y)))
+            .flat_map(|cell| self.cells.get(&cell).into_iter().flatten())
+            .map(|&i| &self.segments[i])
+            .filter(|s| s.surface != Surface::Tunnel && !s.repeat)
+            .map(|s| {
+                let half = s.appearance.unwrap_or_default().width / 2.0;
+                (s.a, s.b, half, s.surface == Surface::Bridge)
+            })
+    }
+
     pub(crate) fn edge_distance(&self, east: f64, north: f64) -> f64 {
         self.near_shaped(east, north, 30.0)
             .iter()
@@ -285,21 +597,10 @@ impl RoadIndex {
                 ranges.push(start..segments.len());
             }
         }
-        let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-        for (index, segment) in segments.iter().enumerate() {
-            // Segments are a few metres long, far shorter than a cell: both end cells cover
-            // them.
-            for point in [segment.a, segment.b] {
-                let list = cells.entry(cell_of(point.0, point.1)).or_default();
-                if list.last() != Some(&index) {
-                    list.push(index);
-                }
-            }
-        }
         Self {
+            cells: cells_of(&segments),
             segments,
             lines: ranges,
-            cells,
             source_cells: HashMap::new(),
         }
     }
@@ -1078,6 +1379,7 @@ fn line_mesh(segments: &[Segment], half_width: f64, mouths: &[Mouth]) -> MeshDat
             .any(|&(along, at, half)| at * side > 0.0 && (along - distance).abs() <= half + 1.0)
     };
     let mut rings: u32 = 0;
+    let mut travel: Vec<(f64, f64)> = Vec::new();
     for (index, &((east, north), elevation, distance)) in centres.iter().enumerate() {
         // Across the road square to the curve: halfway between the pieces either side. Sharp
         // corners get a fan of rings turning from the one piece to the other, so they are
@@ -1113,13 +1415,89 @@ fn line_mesh(segments: &[Segment], half_width: f64, mouths: &[Mouth]) -> MeshDat
                 (joined(distance, -1.0), joined(distance, 1.0)),
                 before.surface == Surface::Bridge || after.surface == Surface::Bridge,
             );
+            travel.push((de, dn));
             if let Some(appearance) = after.appearance {
                 mesh.colors.extend([appearance.color(); RING]);
             }
             rings += 1;
         }
     }
+    untangle(&mut mesh, &travel);
     mesh
+}
+
+/// On the inside of a turn's fan of rings, and wherever the road bends tighter than it is wide
+/// (a planner's zigzag through a forecourt), the ribbon runs back against the travel, `travel`
+/// (each ring's direction), and the triangles there fold over, upside down. Each line of
+/// vertices along the road is cut where it crosses itself instead, as an offset curve is: the
+/// stretch that ran back gathers in the crossing, at the height there, and the inside of the
+/// bend closes in a corner. Where the line does not cross itself (a turn back onto a parallel
+/// road), the stretch stays where it turned back, at its height there.
+fn untangle(mesh: &mut MeshData, travel: &[(f64, f64)]) {
+    // Rings ahead and behind searched for the crossing: wider than any fan at a turn back.
+    const REACH: usize = 24;
+    for lane in 0..RING {
+        // East and north of the lane's vertex at ring `i`; vertices are east, up and south.
+        let at = |mesh: &MeshData, i: usize| {
+            let v = mesh.vertices[i * RING + lane];
+            (f64::from(v[0]), -f64::from(v[2]))
+        };
+        let height = |mesh: &MeshData, i: usize| mesh.vertices[i * RING + lane][1];
+        let back = |mesh: &MeshData, i: usize| {
+            let ((e0, n0), (e1, n1)) = (at(mesh, i - 1), at(mesh, i));
+            (e1 - e0) * travel[i].0 + (n1 - n0) * travel[i].1 < 0.0
+        };
+        let mut i = 1;
+        while i < travel.len() {
+            if !back(mesh, i) {
+                i += 1;
+                continue;
+            }
+            let mut last = i;
+            while last + 1 < travel.len() && back(mesh, last + 1) {
+                last += 1;
+            }
+            let crossing = (1..i)
+                .rev()
+                .take(REACH)
+                .flat_map(|a| (last + 1..travel.len()).take(REACH).map(move |b| (a, b)))
+                .find_map(|(a, b)| {
+                    crossing(
+                        (at(mesh, a - 1), at(mesh, a)),
+                        (at(mesh, b - 1), at(mesh, b)),
+                    )
+                    .map(|(point, along)| {
+                        let (h0, h1) = (height(mesh, a - 1), height(mesh, a));
+                        #[allow(clippy::cast_possible_truncation)] // a fraction
+                        (a, b, point, h0 + (h1 - h0) * along as f32)
+                    })
+                });
+            let (from, to, (east, north), up) =
+                crossing.unwrap_or((i, last + 1, at(mesh, i - 1), height(mesh, i - 1)));
+            #[allow(clippy::cast_possible_truncation)] // geometry is stored as f32 for the GPU
+            for k in from..to {
+                mesh.vertices[k * RING + lane] = [east as f32, up, -north as f32];
+            }
+            i = to.max(i + 1);
+        }
+    }
+}
+
+/// Where segments `(a0, a1)` and `(b0, b1)` cross, if they do, and how far along the first.
+fn crossing(
+    ((ae0, an0), (ae1, an1)): ((f64, f64), (f64, f64)),
+    ((be0, bn0), (be1, bn1)): ((f64, f64), (f64, f64)),
+) -> Option<((f64, f64), f64)> {
+    let (ae, an, be, bn) = (ae1 - ae0, an1 - an0, be1 - be0, bn1 - bn0);
+    let denominator = ae * bn - an * be;
+    if denominator.abs() < 1e-12 {
+        return None;
+    }
+    let (de, dn) = (be0 - ae0, bn0 - an0);
+    let s = (de * bn - dn * be) / denominator;
+    let u = (de * an - dn * ae) / denominator;
+    ((0.0..=1.0).contains(&s) && (0.0..=1.0).contains(&u))
+        .then_some(((ae0 + s * ae, an0 + s * an), s))
 }
 
 /// Ring `index` of vertices across the road at a centre point (its position, elevation and
@@ -1367,5 +1745,110 @@ mod ownership_tests {
             1,
             "mismatched return tags must not create short extra decks or fences at the roundabout entry"
         );
+    }
+}
+
+#[cfg(test)]
+mod bend_tests {
+    use super::*;
+
+    /// The road through `corners` (metres east/north), rising by `grade`, drawn as the route's
+    /// is.
+    fn road(corners: &[(f64, f64)], grade: f64) -> MeshData {
+        let mut distance = 0.0;
+        let points: Vec<Centre> = corners
+            .iter()
+            .enumerate()
+            .map(|(i, &position)| {
+                if i > 0 {
+                    distance += super::distance(corners[i - 1], position);
+                }
+                Centre {
+                    position,
+                    elevation: 100.0 + grade * distance,
+                    distance,
+                    surface: Surface::Ground,
+                    mapped: true,
+                }
+            })
+            .collect();
+        let mesh = RoadIndex::from_lines(&[smooth_curve(&points)]).mesh(3.0, &[]);
+        assert!(mesh.indices.len() > RING, "the road is drawn");
+        mesh
+    }
+
+    /// A planner's route through a forecourt: legs of 10–15 m turning by 120° and more, as at
+    /// the start of Wada – Ōtarumi Pass.
+    fn zigzag() -> Vec<(f64, f64)> {
+        vec![
+            (0.0, 0.0),
+            (-2.1, -2.4),
+            (-16.3, 9.6),
+            (-3.9, 16.5),
+            (-1.1, 16.7),
+            (-2.0, 21.7),
+            (-3.0, 25.4),
+            (-5.1, 24.1),
+            (-20.1, 15.9),
+            (-40.0, 15.0),
+        ]
+    }
+
+    /// Triangles of the level road through `corners` that face down: folded over, seen from
+    /// above as dark fans. Only those of the asphalt between the road's edges if `asphalt`, not
+    /// its bevels and skirts.
+    fn folds(corners: &[(f64, f64)], asphalt: bool) -> usize {
+        let mesh = road(corners, 0.0);
+        mesh.indices
+            .chunks(3)
+            // A quad's triangles start at its vertex on the left.
+            .filter(|t| !asphalt || t[0] as usize % RING == RING / 2 - 1)
+            .filter(|t| {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|k| mesh.vertices[k as usize]);
+                // The ribbon's triangles wind clockwise seen from above (east, up, south).
+                (b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0]) < -1e-4
+            })
+            .count()
+    }
+
+    #[test]
+    fn a_hairpin_or_a_turn_onto_the_road_alongside_closes_its_inside_without_folding() {
+        let hairpin = [(0.0, -40.0), (0.0, 0.0), (-2.0, 1.0), (-40.0, 1.0)];
+        let alongside = [(0.0, -40.0), (0.0, 0.0), (-8.0, 0.0), (-8.0, -40.0)];
+        assert_eq!(folds(&hairpin, false), 0, "hairpin");
+        assert_eq!(folds(&alongside, false), 0, "turn onto the road alongside");
+    }
+
+    #[test]
+    fn the_asphalt_never_lies_upside_down_where_the_road_bends_tighter_than_it_is_wide() {
+        let mut tight = vec![(0.0, -40.0), (0.0, 0.0)];
+        for k in 1..12 {
+            let angle = f64::from(k) * 0.5;
+            tight.push((-3.0 + 3.0 * angle.cos(), 3.0 * angle.sin()));
+        }
+        tight.push((-40.0, 0.0));
+        assert_eq!(folds(&tight, true), 0, "loop of 3 m radius");
+        assert_eq!(folds(&zigzag(), true), 0, "zigzag");
+    }
+
+    #[test]
+    fn the_inside_of_a_tight_bend_on_a_slope_closes_without_a_step() {
+        // The zigzag rising 10 %: where the inside of a bend gathers in one point, it is one
+        // point in height too, not a step or fin standing up from the road.
+        let mesh = road(&zigzag(), 0.1);
+        let gathered = |p: [f32; 3], q: [f32; 3]| (p[0] - q[0]).hypot(p[2] - q[2]) < 1e-3;
+        let mut points = 0;
+        for k in RING..mesh.vertices.len() {
+            let (p, q) = (mesh.vertices[k - RING], mesh.vertices[k]);
+            if gathered(p, q) {
+                points += 1;
+                assert!(
+                    (p[1] - q[1]).abs() < 1e-3,
+                    "{} m apart in height: {p:?} {q:?}",
+                    p[1] - q[1]
+                );
+            }
+        }
+        assert!(points > 0, "the inside of a bend gathers somewhere");
     }
 }

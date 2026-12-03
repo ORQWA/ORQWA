@@ -140,6 +140,19 @@ No per-frame instance filtering or buffer copying is needed. Medium through Ultr
 Low retains chunk-sized batches to protect its CPU/draw-call budget. Density and view-distance
 controls retain their independent meanings. Neither generator nor stored format changes.
 
+*Amended 2026-11-16 (#542):* Low uses 160 m batches too, and takes trees' coarser levels
+sooner (tree LOD bias 0.5). On the Galaxy Tab S7, the weakest target and GPU-bound, chunk-sized
+batches kept every tree near the route at full detail; the far levels' fewer, larger cards
+saved 7–14 ms of GPU time per frame for about 1 ms of render CPU
+([tablet frame rate](../benchmarks/tablet-frame-rate.md#trees-in-160-m-cells-on-low)).
+
+*Amended 2026-11-16 (#542):* bushes, ferns and rocks use the same 160 m batches as trees on
+every preset. They have no coarser levels, but on the Galaxy Tab S7 ferns in cells saved about
+2–3 ms of GPU time per frame in forest (nothing in open country) at the same range. The grid
+runs from the chunk's centre, so a chunk has 4 × 4 batches with 80 m outer ones; nine whole
+cells per chunk made far trees take their coarser levels later and cancelled the gain
+([tablet frame rate](../benchmarks/tablet-frame-rate.md#small-plants-in-160-m-cells)).
+
 Evaluate this against the same native GPU, course, camera and pixel dimensions; compare Low
 as well as dense forests. Smaller batches alone did not improve the tested valley scene,
 so a batch-only optimization is insufficient. The base M1 target still needs its own GPU test.
@@ -271,3 +284,39 @@ maps, keeping clearings and water and excluding ridden tunnels. Pointed leaf sil
 edge-biased drifts, physical scale, rain response and subpixel filtering live in the road
 material. No texture download, stored data or generated geometry changes; season selection
 remains reversible and has no effect on resistance or grip.
+
+### Nearby Ultra buildings (2026-11-07, R256)
+
+Separate close model appearances and Rust-derived façade additions are selected only by
+Ultra, within 160 m with a 20 m fade. View distance remains independent. Only the
+appearance going away fades; the one replacing it is drawn opaque beneath it beforehand, so a
+building is never see-through between appearances. Low–High upload
+their existing geometry; all presets share neutralized scanned plaster/roof materials and
+regional palette tints. The benchmark follows the same upload path.
+
+Extra window geometry and simulated interiors use opaque materials, avoiding transparent
+room meshes. Shell frames, sills and trim are derived from the existing saved surface
+contract and grouped on a 64 m grid. Quality changes refresh presentation, including kept
+courses; the generated world, ordinary model names, placement manifest and stored format
+do not change. Preserving material names when styling imported resources allows repeated
+Ultra/lighter preset switches without losing the glass treatment.
+
+Façade buffers are requested only around the camera, refreshed after 64 m of movement and
+released outside a 308 m loading margin. A refresh adds only the 64 m cells newly in reach and
+drops those left behind; each chunk's façade panels are read from the world once while the
+camera is near it, not on every refresh. Preparation includes the nearby additions; background
+uploads never build close façades for every course chunk. A visibility range alone bounded
+draw cost but retained millions of unnecessary triangles in the first native town review.
+
+Native frame-rate acceptance remains separate from software-rendered appearance and unit
+checks. See [building detail](../building-realism-study.md) for authoring and review.
+
+### Seasonal rider clothing (2026-11-15, R245)
+
+Autumn and Winter use alternate rider assets with fitted thermal caps, full-finger gloves,
+long tights, long sleeves and zipped gilets. The Blender build keeps the skeleton, bike and
+fit metadata identical to short kit and checks the metadata when generating winter assets.
+The gilet inherits the torso's skin weights and has closed hems; the cap fits under the
+existing helmet. Presentation swaps the local rider, ghost and group avatars with the local
+season, retaining their identifying colours and visibility. Neither world versions nor the
+group protocol changes. The existing Season control is sufficient.

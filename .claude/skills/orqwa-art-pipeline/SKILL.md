@@ -113,6 +113,14 @@ scripts/art.sh blender --background --factory-startup --python art/textures/buil
 Coordinates: metres, x along the model, y across, z up, origin at the footprint centre on the
 ground; walls reach 3 m below ground for slopes. glTF/Godot turn Blender's y into −z.
 
+## Parts of assembled buildings
+
+`art/buildings/parts.py` exports `parts/window.glb` and `parts/door.glb` (ADR 0041, step 7). Their
+openings must match the casing the generated walls draw (1.48 m wide, 0.95–2.44 m over the
+storey's floor); change `lay_parts` in `core/orqwa-world/src/buildings`, the shader's window
+grid and the parts together. Parts are instances named `parts/<name>` in a cell's `models`,
+beside the building's walls in the cell's `walls`.
+
 ## Contracts — change both sides together
 
 - **Material names → looks.** Files carry no textures; every face has a material *name* and the
@@ -151,6 +159,17 @@ all maps, normal-map import on normals, and keep these six textures with their s
 
 ## Regional buildings
 
+Nearby Ultra building variants (R256) are authored with
+`art/buildings/build.py -- --detail`, into `app/assets/models/buildings/detail/`. Retain the
+ordinary GLBs, manifest, model names and dimensions. `details.py` adds normalized panes with
+stable second-UV seeds, glazing bars and main-roof drainage. Tall French city blocks keep
+their geometry budget and only add the interior treatment. Use
+`art/textures/building_scans.py` for the archived plaster/roof scans; neutral albedo preserves
+regional hues. Review Low/Medium as well as Ultra, and preset changes on a loaded course.
+Generated shell detail is derived in Rust on nearby Ultra requests, rather than stored or built
+in GDScript. Stream and release it with camera movement; never allocate façade buffers for the
+whole course. See `docs/building-realism-study.md` for the production fixture and range rules.
+
 Asian buildings (`art/buildings/japanese.py`, R164) use the existing named materials and
 `japanese_house` / `japanese_castle` catalogue kinds. Keep the palette and gallery's regional
 wall/roof colours aligned with Rust placement. Castle model tiers, first eave height and
@@ -172,6 +191,11 @@ volumes, ground origins and material names; retain fan palms' fans and banana le
 Godot's `TreeLodMesh` combines these with the unchanged close geometry. Changing rendering
 LODs needs no world regeneration. Keep their `.import` files and compare native GPU views
 and frame rates; disconnected leaf cards need authored simplification beyond automatic LOD.
+Conifers share `conifer_leader` between nearby and distant geometry: sparse upper whorls
+meet a short terminal shoot whose needle planes taper to one apex on the trunk axis.
+Retain that upper branching in LODs; long steep cards turn it into a spike. Keep the shoot
+slender: a large dense spray above sparse branches reads as a second crown. Separate
+splayed upright sprays create competing treetops.
 
 ## Woodland ferns
 
@@ -219,12 +243,64 @@ refresh their model gallery and a woodland close-up after shape or placement cha
   faces near each limb) and choose materials by position; decimating after dressing makes
   the edges ragged. Unlinked appended objects have no computed world matrix: read `location`.
 - Fit to a real rider on the hoods (a race photo, 1.76 m): sit bones 9 cm below the hip joints
-  (the standing body's lowest point between the hips is the inner thighs, far lower), hoods
-  8 cm below the saddle and 0.57 m ahead of the bottom bracket, the back bending mostly at the
-  pelvis. Solve the arm's reach to the wrist, not the hood. Check side views against a photo.
+  (the standing body's lowest point between the hips is the inner thighs, far lower), the back
+  bending mostly at the pelvis. Choose road-frame dimensions first (`bike_fit.py`, published
+  Aethos 49/54 proportions); pose the torso and arms to its fixed hoods. Solve the arm's reach
+  to the wrist. Check the whole silhouette against a bike photo, seated and standing.
+  Saddle rail adjustments move the hip-fit line too; solve height for the same knee extension
+  before refitting the arms. `bike_fit.SADDLE_FORWARD` is the shared 20 mm forward adjustment.
 - The bike's shaped parts are `Faces.sweep` sections along `path` curves; chainrings and
   rotors are rings (`annulus`) — solid discs read as pale plates.
+- Painted tube intersections are welded at 3 mm, smoothed and reduced to 1,800 triangles
+  before joining the untouched hardware. Keep the frame's holes and fork clearance open.
+  `sidewall`, `carbon`, `alloy` and `bottle` are styled by `RiderAvatar` from the `bike`
+  palette; painted composite gets clear coat, only bare/anodized metal gets metallic shading.
+  A complete bike is about 18k triangles. `VIEWS="bike-side bike-drive bike-front bike-cockpit"`
+  in the rider runner shows the bike without a body under the app's sky and tone mapping.
 - Male and female riders share node and material names; each has their own bike, sized to them.
+- Autumn/Winter assets (`rider_<sex>_winter.glb`, R245) add `winter_kit.py`'s thermal cap,
+  full-finger gloves, tights, long sleeves and zipped gilet. Keep the same skeleton and fit;
+  the build validates `riders.json` against each cold-weather fit. `KIT=winter`/`summer`
+  limits rebuilding (default: both). New fabric names map to existing kit palette entries
+  in `RiderAvatar`; preserve accent colours on gilets. Render with `SEASON=Winter` and
+  check the cap, wrists, knees, closed vest hems and all standing crank quarters on both fits.
+  Preserve the waist plane after conforming the shell, keep leg-bone influence out of the
+  winter torso above it and blend below the waist. Bound the zip to the front of the torso
+  as well as its facing normal; rear hem triangles can otherwise take its pale material.
+- Female hair lives in `art/riders/hair.py`: a fitted scalp cap and curved ponytail volumes,
+  with a continuous lateral frame and broad tress relief. Preserve the `hair_shape` vertex
+  group through body thinning; check the ends clear the shoulders seated and standing.
+  Keep the existing `hair` material name and head-bone attachment.
+- Keep stack, reach, head-tube length, fork offset and stem dimensions together. A round
+  headset, modest rising stem, compact drop bar and upright shifter horns must read as one
+  plausible steering assembly. Join the fork after welding the frame to retain its lower
+  bearing joint. `bike-clearance` and `bike-saddle` are dedicated review views. Both saddles
+  have 21 cm shells and matching rails; regenerate fit metadata when contact points change.
+- The road-racing helmet (R225–R226, `art/riders/helmet.py`) is a signed distance field: a
+  squarish ovoid fitted round the scalp, vents drawn as polygons on a chart round a long axis
+  tilted from the fit dial down to below the brow (the rear exhausts on a plane behind the
+  head), smooth booleans for rounded edges and recessed braces. Blender's bundled OpenVDB
+  meshes it, a symmetric Decimate thins it, and the triangles are split along the skin
+  contour into `helmet` and `vents`. Vertices and faces are put in a canonical order after
+  meshing and thinning, so exports stay byte-identical. OpenVDB winds faces outwards; Cycles
+  shades inverted faces without complaint, Godot culls them, so judge in Godot views. Keep the
+  material names, head-bone attachment and strap anchors (`helmet.rim_height`). Compare
+  front, side, top and rear with the Z1 product images linked in `art/README.md` (a scratch
+  Cycles render of the helmet alone from the same angles iterates in a minute), then the
+  `helmet-side`, `helmet-rear`, face and chase views on both riders. Keep it white and
+  unbranded.
+
+## World files (`art/worlds`, ADR 0042)
+
+Worlds authored outside ORQWA (`.oqx`, `docs/world-files.md`) are glTF the app loads at
+runtime with the author's own materials — none of the name-based material contracts above
+apply. `art/worlds/test_world.py` builds the test world; `art/worlds/glb.py` adds
+`ORQWA_terrain_layers` to an exported `.glb`. Blender's axes (x east, y north, z up) export to
+the format's (x east, y up, −z north); place every part relative to its section's centre, build
+roads from the route's own points, and seal with `orqwa-cli world-seal` (it signs and
+validates; `--dev` with the development key while building, ADR 0043). Keep
+textures small: runtime glTF textures are uncompressed in video memory. Sellable worlds (Lake
+Biel) live in the private `ORQWA/orqwa-worlds` repository, never here.
 
 ## Not a model: the remote's clip
 

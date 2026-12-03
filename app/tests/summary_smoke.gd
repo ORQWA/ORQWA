@@ -80,6 +80,29 @@ func _run() -> void:
 		"assisted rides are labelled and keep real power records"
 	)
 	record_ride["assisted"] = false
+	# Segment times (R304), as a card told at the finish may have gone with the ride screen.
+	record_ride["simulated"] = true
+	record_ride["segments"] = [
+		{"name": "Wabern sprint", "time_s": 41.0, "avg_power": 412.4, "record": false},
+		{"name": "Gurten wall", "time_s": 125.0, "avg_power": null, "record": true},
+	]
+	summary.call("_show_ride", record_ride)
+	var segments: VBoxContainer = summary.get("_segments")
+	var rows: Array[String] = []
+	for row: Node in segments.get_children().slice(1):
+		rows.append("%s %s" % [(row.get_child(0) as Label).text, (row.get_child(1) as Label).text])
+	_check(
+		segments.visible and rows == ["Wabern sprint 0:41 · 412 W", "Gurten wall 2:05  ★"],
+		"the ride's segment times and power, its best starred: %s" % [rows]
+	)
+	_check(
+		summary._assisted.visible and summary._assisted.text == "Simulated ride · no records",
+		"simulated rides are labelled"
+	)
+	record_ride["simulated"] = false
+	record_ride["segments"] = []
+	summary.call("_show_ride", record_ride)
+	_check(not segments.visible and not summary._assisted.visible, "no segments, no label")
 	var five_seconds: Label = records.get_child(0)
 	var one_minute: Label = records.get_child(1)
 	_check(
@@ -121,15 +144,17 @@ func _run() -> void:
 	_check(named, "the quick summary keeps the ride's name")
 	orqwa.delete_ride(saved)
 
-	# Manual finishes share the dialog, with the full summary still available.
-	_check(orqwa.start_workout({"kind": "power", "power_w": 180.0}, false, false), "workout")
-	start.ride_started.emit({"workout": {"kind": "power", "power_w": 180.0}})
-	await create_timer(1.2).timeout
-	ride.call("_on_finish_requested")
-	await process_frame
-	await process_frame
+	# Replay #710 from the workout and pause controls.
+	await _pause_and_finish(main, orqwa, start, ride)
 	_check(summary.visible, "Finish & save opens the same dialog")
 	saved = summary.get("_path")
+	_check(
+		(
+			not orqwa.has_unsaved_recording()
+			and orqwa.history().any(func(entry: Dictionary) -> bool: return entry["path"] == saved)
+		),
+		"the finished workout is in History"
+	)
 	summary.custom_action.emit(&"details")
 	_check(not summary.visible and detail.visible, "View details opens charts and uploads")
 	detail.go_back()
@@ -145,17 +170,322 @@ func _run() -> void:
 	confirm.confirmed.emit()
 	_check(not FileAccess.file_exists(saved) and start.visible, "confirmed discard returns home")
 
-	# Aborting has no saved ride and no summary.
-	_check(orqwa.start_workout({"kind": "power", "power_w": 180.0}, false, false), "abort")
-	start.ride_started.emit({"workout": {"kind": "power", "power_w": 180.0}})
-	ride.call("_on_abort_requested")
-	await process_frame
-	_check(start.visible and not summary.visible, "aborted rides show no summary")
+	await _finish_and_abort_from_settings(orqwa, start, ride, summary)
+	await _continuation(main, orqwa, start, ride, summary, path)
 	DirAccess.remove_absolute(path)
+	await _confirm_quit(main, orqwa, start)
 	main.free()
 	if not _failed:
 		print("SUMMARY SMOKE TEST PASSED")
 	quit(1 if _failed else 0)
+
+
+func _pause_and_finish(main: Control, orqwa: OrqwaApp, start: StartPage, ride: RideScreen) -> void:
+	await _record_workout(orqwa, start)
+	_cancel_quit(main, root)
+	_check(not orqwa.is_paused(), "canceling quit leaves a running workout running")
+	var bar: RideBar = ride.get("_bar")
+	var settings: RideSettingsDialog = ride.get("_settings_dialog")
+	var pause_button: Button = bar.get("_pause")
+	var gear: Button = bar.get("_settings")
+	var banner: Control = ride.get_node("%PauseBanner")
+	pause_button.pressed.emit()
+	await process_frame
+	_check(orqwa.is_paused() and banner.is_visible_in_tree(), "pause shows the banner")
+	_check(RemoteNavigation.topmost_window(root) == root, "pausing leaves the controls available")
+	_check(banner.find_children("*", "Button").is_empty(), "the pause banner is status only")
+	_cancel_quit(main, root)
+	_check(orqwa.is_paused() and banner.visible, "canceling quit preserves the paused workout")
+	gear.pressed.emit()
+	await process_frame
+	_check(
+		settings.visible and orqwa.is_paused() and settings._back.text == "Back to ride",
+		"the control bar opens Ride settings on a paused workout"
+	)
+	settings._back.pressed.emit()
+	await process_frame
+	_check(
+		not settings.visible and orqwa.is_paused() and banner.is_visible_in_tree(),
+		"Back to ride keeps the workout paused"
+	)
+	pause_button.pressed.emit()
+	_check(not orqwa.is_paused() and not banner.visible, "the control bar still resumes a ride")
+	var was_folded: bool = bar.folded
+	bar.folded = true
+	var key: InputEventKey = InputEventKey.new()
+	key.keycode = KEY_P
+	key.pressed = true
+	root.push_input(key)
+	_check(orqwa.is_paused() and banner.visible, "P pauses with the bar folded")
+	bar.folded = was_folded
+	ride.set_overlay(true)
+	ride._overlay_hud.pause_requested.emit()
+	_check(not orqwa.is_paused(), "the compact overlay resumes the workout")
+	ride._overlay_hud.pause_requested.emit()
+	_check(orqwa.is_paused() and not banner.is_visible_in_tree(), "the overlay pauses in place")
+	ride.set_overlay(false)
+	await process_frame
+	_check(
+		orqwa.is_paused() and banner.is_visible_in_tree(), "Full view restores the paused banner"
+	)
+	_check(RemoteNavigation.topmost_window(root) == root, "Full view leaves the controls available")
+	gear.pressed.emit()
+	settings._finish.pressed.emit()
+	await process_frame
+	await process_frame
+
+
+func _cancel_quit(main: Control, owner: Window) -> void:
+	main.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var dialog: AcceptDialog = main.get("_quit_dialog")
+	_check(dialog != null and dialog.visible, "window close asks about the unsaved workout")
+	if dialog == null:
+		return
+	_check(dialog.get_parent() == owner, "quit confirmation opens over the current window")
+	_check(dialog.get_ok_button().has_focus(), "quit confirmation focuses Cancel")
+	main.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var same_dialog: AcceptDialog = main.get("_quit_dialog")
+	_check(same_dialog == dialog, "a second close keeps the same confirmation")
+	dialog.get_ok_button().pressed.emit()
+	var quitting: bool = main.get("_quitting")
+	_check(not dialog.visible and not quitting, "Cancel closes only the confirmation")
+
+
+func _finish_and_abort_from_settings(
+	orqwa: OrqwaApp, start: StartPage, ride: RideScreen, summary: RideSummaryDialog
+) -> void:
+	var gear: Button = ride._bar._settings
+	var settings: RideSettingsDialog = ride._settings_dialog
+	await _record_workout(orqwa, start)
+	gear.pressed.emit()
+	await process_frame
+	_check(settings.visible and not orqwa.is_paused(), "gear opens settings while riding")
+	_check(settings._back.has_focus(), "Back stays focused in ride settings")
+	_check(
+		settings._tabs.get_global_rect().end.x <= settings._back.get_global_rect().position.x,
+		"ride actions have their own column beside the settings"
+	)
+	_check(
+		settings._abort.position.y < settings._back.position.y,
+		"Back stays separate from the actions that end the ride"
+	)
+	var abort_ring: StyleBoxFlat = settings._abort.get_theme_stylebox("focus") as StyleBoxFlat
+	_check(abort_ring.border_color == UiTheme.DANGER, "Abort uses a matching red focus ring")
+	var finish_ring: StyleBoxFlat = settings._finish.get_theme_stylebox("focus") as StyleBoxFlat
+	_check(finish_ring.border_color == UiTheme.SUCCESS, "Finish uses a matching green focus ring")
+	settings._finish.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(summary.visible and not settings.visible, "Finish & save from settings opens summary")
+	if summary.visible:
+		var saved: String = summary.get("_path")
+		_check(FileAccess.file_exists(saved), "settings save writes the workout")
+		summary.get_ok_button().pressed.emit()
+		orqwa.delete_ride(saved)
+
+	await _record_workout(orqwa, start)
+	var saved_count: int = orqwa.history().size()
+	gear.pressed.emit()
+	settings._abort.pressed.emit()
+	var confirm: RideDiscardDialog = settings.get("_confirm_discard")
+	_check(confirm.visible and orqwa.has_unsaved_recording(), "Abort asks before discarding")
+	_check(confirm.get_ok_button().has_focus(), "Cancel is focused in confirmation")
+	confirm.get_ok_button().pressed.emit()
+	_check(settings.visible and not confirm.visible, "Cancel returns to ride settings")
+	_check(not orqwa.is_paused() and orqwa.has_unsaved_recording(), "Cancel keeps recording")
+	settings._abort.pressed.emit()
+	var discard: Button = _footer_button(confirm, "Discard ride")
+	if discard == null:
+		return
+	discard.pressed.emit()
+	await process_frame
+	_check(
+		start.visible and not settings.visible and not confirm.visible and not summary.visible,
+		"confirmed abort closes both dialogs and returns home"
+	)
+	_check(
+		not orqwa.has_unsaved_recording() and orqwa.history().size() == saved_count,
+		"confirmed abort drops the recording without saving"
+	)
+
+
+func _footer_button(dialog: AcceptDialog, label: String) -> Button:
+	for child: Node in dialog.get_ok_button().get_parent().get_children():
+		var button: Button = child as Button
+		if button != null and button.text == label:
+			return button
+	_check(false, "dialog is missing " + label)
+	return null
+
+
+func _record_workout(orqwa: OrqwaApp, start: StartPage) -> void:
+	var workout: Dictionary = {"kind": "power", "power_w": 180.0}
+	_check(orqwa.start_workout(workout, false, false), "constant-power workout starts")
+	start.ride_started.emit({"workout": workout})
+	await create_timer(1.2).timeout
+	_check(orqwa.has_unsaved_recording(), "the workout has unsaved samples")
+
+
+func _confirm_quit(main: Control, orqwa: OrqwaApp, start: StartPage) -> void:
+	await _record_workout(orqwa, start)
+	var saved_count: int = orqwa.history().size()
+	main.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var dialog: AcceptDialog = main.get("_quit_dialog")
+	_check(dialog != null and dialog.visible, "quit asks before discarding the last workout")
+	if dialog == null:
+		return
+	dialog.custom_action.emit(&"quit")
+	var quitting: bool = main.get("_quitting")
+	_check(
+		quitting and not orqwa.has_unsaved_recording() and orqwa.history().size() == saved_count,
+		"Quit without saving drops the recording and starts shutdown"
+	)
+
+
+func _continuation(
+	main: Control,
+	orqwa: OrqwaApp,
+	start: StartPage,
+	ride: RideScreen,
+	summary: RideSummaryDialog,
+	path: String
+) -> void:
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(
+		(
+			'<gpx><trk><name>Continue test</name><trkseg><trkpt lat="46" lon="7">'
+			+ '<ele>500</ele></trkpt><trkpt lat="46.004" lon="7"><ele>500</ele></trkpt>'
+			+ "</trkseg></trk></gpx>"
+		)
+	)
+	file.close()
+	orqwa.load_route(path, true)
+	await orqwa.course_added
+	orqwa.reset_continuation()
+	_check(orqwa.start_ride(50.0, false, {"kind": "none"}), "unfinished course starts")
+	start.ride_started.emit(start.ride_options())
+	await create_timer(1.3).timeout
+	ride.call("_on_finish_requested")
+	await process_frame
+	var question: ContinuationDialog = ride.get("_continuation_dialog")
+	_check(question.visible and ride.visible, "continuation question opens over the course")
+	_check(
+		(
+			question.title == "Continue another day?"
+			and question._save_point.text == "Yes"
+			and question._not_now.text == "No"
+		),
+		"the question uses plain language with Yes and No"
+	)
+	var yes_style: StyleBoxFlat = question._save_point.get_theme_stylebox("normal")
+	var no_style: StyleBoxFlat = question._not_now.get_theme_stylebox("normal")
+	_check(
+		(
+			Color(yes_style.bg_color, 1.0).is_equal_approx(UiTheme.ACCENT)
+			and Color(no_style.bg_color, 1.0).is_equal_approx(UiTheme.DANGER)
+		),
+		"Yes is blue and No is red"
+	)
+	_check(not start.visible and not summary.visible, "question comes before summary and home")
+	_check(orqwa.is_paused(), "question pauses the ride")
+	var stopped: float = orqwa.ride_state()["position_m"]
+	await create_timer(0.2).timeout
+	var still_stopped: float = orqwa.ride_state()["position_m"]
+	_check(is_equal_approx(still_stopped, stopped), "position stays still")
+	_check(
+		question._save_point.size.is_equal_approx(question._not_now.size),
+		(
+			"question actions have equal dimensions: %s / %s"
+			% [question._save_point.size, question._not_now.size]
+		)
+	)
+	question._save_point.pressed.emit()
+	await process_frame
+	_check(summary.visible and not question.visible, "Yes proceeds to the summary")
+	var first: String = summary.get("_path")
+	var point: Dictionary = orqwa.continuation_point()
+	_check(not point.is_empty(), "Yes saves your place")
+	var progressing: Dictionary = orqwa.course_library({"in_progress": true})
+	var groups: Array = progressing["groups"]
+	_check(groups.size() == 1, "In progress returns the course with a saved point")
+	var filtered_courses: Array = groups[0]["courses"] if not groups.is_empty() else []
+	_check(filtered_courses.size() == 1, "In progress excludes courses without saved points")
+	summary.confirmed.emit()
+	var course: Dictionary = {}
+	for entry: Dictionary in orqwa.courses():
+		if entry["path"] == orqwa.loaded_course():
+			course = entry
+	var in_progress: bool = course.get("in_progress", false)
+	_check(in_progress, "gallery marks the course in progress")
+	start.call("_open_course", course)
+	var page: CourseDetail = start.get("_detail")
+	for locale: String in ["en", "de"]:
+		TranslationServer.set_locale(locale)
+		page.refresh_records()
+		await process_frame
+		await process_frame
+		var primary: Button = page.get("_continue_button")
+		var from_start: Button = page.get("_from_start")
+		var reset: Button = page.get("_reset_progress")
+		_check(
+			(
+				primary.size.is_equal_approx(from_start.size)
+				and primary.size.is_equal_approx(reset.size)
+			),
+			"equal continuation actions in " + locale
+		)
+		var profile: ElevationProfile = page.get("_profile")
+		var marker: float = profile.get("_rider_distance")
+		_check(is_equal_approx(marker, stopped), "profile marks saved point")
+		var map: PathCard = page.get("_path_card")
+		var saved_position: Dictionary = map.get("_marker")
+		var expected: Dictionary = orqwa.course_position(stopped)
+		_check(saved_position == expected, "map and profile mark the same saved course position")
+		_check(map._marker_screen_position().is_finite(), "the saved map marker is visible")
+	TranslationServer.set_locale("en")
+	_check(orqwa.continue_ride(50.0, false, {"kind": "none"}), "Continue ride starts")
+	var state: Dictionary = orqwa.ride_state()
+	var position: float = state["position_m"]
+	var metrics: Dictionary = state["metrics"]
+	var distance: float = metrics["distance"]
+	var elapsed: float = state["elapsed_s"]
+	_check(is_equal_approx(position, stopped), "continued course starts at saved point")
+	_check(distance == 0.0 and elapsed == 0.0, "today starts from zero")
+	start.ride_started.emit(start.ride_options())
+	await create_timer(1.3).timeout
+	ride.call("_on_finish_requested")
+	await process_frame
+	question._not_now.grab_focus()
+	for pressed: bool in [true, false]:
+		var key: InputEventKey = InputEventKey.new()
+		key.keycode = KEY_ENTER
+		key.pressed = pressed
+		question.push_input(key)
+	await process_frame
+	_check(
+		summary.visible and orqwa.continuation_point() == point,
+		"Enter on No preserves the old point"
+	)
+	var second: String = summary.get("_path")
+	summary.confirmed.emit()
+	page.call("_on_reset_progress")
+	_check(orqwa.continuation_point().is_empty(), "Reset progress clears the point")
+	var map: PathCard = page.get("_path_card")
+	var cleared_marker: Dictionary = map.get("_marker")
+	_check(cleared_marker.is_empty(), "Reset progress clears the map marker")
+	progressing = orqwa.course_library({"in_progress": true})
+	groups = progressing["groups"]
+	_check(groups.is_empty(), "reset removes the course from the In progress filter")
+	_check(
+		FileAccess.file_exists(first) and FileAccess.file_exists(second), "reset keeps activities"
+	)
+	_check(orqwa.start_ride(50.0, false, {"kind": "none"}), "From start starts")
+	var start_position: float = orqwa.ride_state()["position_m"]
+	_check(start_position == 0.0, "From start starts at the beginning")
+	orqwa.abort_ride()
+	orqwa.delete_ride(first)
+	orqwa.delete_ride(second)
+	main.call("_back_home")
 
 
 func _check(condition: bool, what: String) -> void:
