@@ -38,8 +38,6 @@ var _orqwa: OrqwaApp
 var _world: RideWorld
 var _settings_dialog: RideSettingsDialog = RideSettingsDialog.new()
 var _continuation_dialog: ContinuationDialog = ContinuationDialog.new()
-## The pause opened the ride settings: going on closes them again.
-var _settings_for_pause: bool = false
 ## The ride options in effect (`RideOptions.options()`).
 var _options: Dictionary = {}
 var _sound: RideSound = RideSound.new()
@@ -99,6 +97,7 @@ var _layout_pending: bool = false
 @onready var _minimap: Minimap = %Minimap
 @onready var _profile: ElevationProfile = %Profile
 @onready var _profile_info: Label = %ProfileInfo
+@onready var _pause_banner: Control = %PauseBanner
 @onready var _toast: PanelContainer = %Toast
 @onready var _toast_label: Label = %ToastLabel
 
@@ -189,6 +188,8 @@ func begin(options: Dictionary) -> void:
 
 
 func _ready() -> void:
+	_pause_banner.add_theme_stylebox_override("panel", UiTheme.pause_banner())
+	(%PauseStatus as Label).add_theme_color_override("font_color", UiTheme.WARNING)
 	add_child(_sound)
 	# The map panel clips the map to its rounded shape; it must be opaque, as the clip mask
 	# also takes its transparency.
@@ -214,11 +215,10 @@ func _ready() -> void:
 	_settings_dialog.hud_changed.connect(_on_hud_changed)
 	_settings_dialog.profile_changed.connect(_on_profile_changed)
 	_settings_dialog.finish_requested.connect(_on_finish_requested)
-	_settings_dialog.abort_requested.connect(_on_abort_requested)
+	_settings_dialog.discard_requested.connect(_on_abort_requested)
 	_continuation_dialog.confirmed.connect(func() -> void: _finish_ride(true))
 	_continuation_dialog.canceled.connect(_finish_ride)
 	add_child(_continuation_dialog)
-	# The controls in one bar at the bottom left (#189); the keys work with it folded too.
 	_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
 	_bar.grow_horizontal = Control.GROW_DIRECTION_END
 	_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -309,7 +309,6 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _orqwa != null:
 		_show_group(_orqwa.group_status())
-	if _orqwa != null:
 		_sound.update(_orqwa, visible and not _finished)
 	if _toast_left > 0.0:
 		_toast_left -= delta
@@ -391,12 +390,10 @@ func _show_assistance(state: Dictionary) -> void:
 		card.position.x = minf(left, size.x - card.size.x - 24.0)
 
 
-## Whether the screen shows as the overlay.
 func is_overlay() -> bool:
 	return _overlay_hud.visible
 
 
-## Shows only the HUD and the workout, for the overlay window (R55), or the whole screen again.
 func set_overlay(on: bool) -> void:
 	if on == is_overlay():
 		return
@@ -413,9 +410,7 @@ func set_overlay(on: bool) -> void:
 	else:
 		_overlay_hud.hide()
 		for control: Control in _hidden_by_overlay:
-			# A message whose time ran out meanwhile stays gone.
-			if control != _toast or _toast_left > 0.0:
-				control.show()
+			control.show()
 		_hidden_by_overlay.clear()
 	_show_assistance(_orqwa.ride_state())
 
@@ -430,7 +425,6 @@ func overlay_outline() -> PackedVector2Array:
 	return _overlay_hud.clickable_outline()
 
 
-## Tells the rider of a shift (R9).
 func _show_gear(gear: Variant) -> void:
 	if gear == null:
 		return
@@ -449,8 +443,6 @@ func _open_settings() -> void:
 	_settings_dialog.edit(_options, _orqwa.hud_layout(not _workout.is_empty()), _imperial, world)
 
 
-## Applies changed ride options at once: camera, conditions and sound in the world, difficulty
-## and descents on the trainer.
 func _on_options_changed(options: Dictionary) -> void:
 	for key: String in ["workout", "on_course"]:
 		if _options.has(key):
@@ -551,19 +543,20 @@ func _on_profile_changed(profile: Dictionary) -> void:
 func _on_finish_requested() -> void:
 	if _finished or _continuation_dialog.visible:
 		return
+	_settings_dialog.dismiss()
+	_orqwa.set_paused(true)
 	if _orqwa.can_save_continuation():
 		overlay_requested.emit(false)
-		_settings_dialog.hide()
-		_orqwa.set_paused(true)
+		_show_paused(true)
 		UiScale.popup(_continuation_dialog, Vector2i(600, 150))
 		return
 	_finish_ride()
 
 
 func _on_abort_requested() -> void:
+	_orqwa.set_paused(true)
 	_orqwa.abort_ride()
-	_finished = true
-	_bar.show_pause(false)
+	stop_presentation()
 	closed.emit()
 
 
@@ -839,7 +832,6 @@ func _step_time_scale(step: int) -> void:
 	_show_toast(tr("Simulation: %d×") % roundi(_time_scale))
 
 
-## A shifter or phone remote button asked for a ride control.
 func _on_control_requested(control: String) -> void:
 	if not visible:
 		return
@@ -901,38 +893,20 @@ func _control_music(music: Array) -> void:
 	_show_toast(tr(message))
 
 
-## Pauses the ride, or goes on with it: the clock, the road and the trainer wait (P).
 func _toggle_pause() -> void:
-	if _continuation_dialog.visible:
+	if _finished or _continuation_dialog.visible:
 		return
-	if _finished:
-		return
-	_show_paused(true if _jumps.take_pause() else _orqwa.set_paused(not _orqwa.is_paused()))
+	_show_paused(_jumps.take_pause() or _orqwa.set_paused(not _orqwa.is_paused()))
 
 
-## Paused, the ride settings open, to change what the pause was for (R98); the overlay has no
-## room for them.
 func _show_paused(paused: bool) -> void:
+	_pause_banner.visible = paused
 	_bar.show_paused(paused)
 	_overlay_hud.show_paused(paused)
-	if paused:
-		_show_toast(tr("Paused"))
-		_toast_left = INF
-		if not is_overlay() and not _settings_dialog.visible:
-			_open_settings()
-			_settings_for_pause = true
-		return
-	if _toast_left == INF:
-		_toast_left = 0.0
-		_toast.hide()
-	if _settings_for_pause:
-		_settings_for_pause = false
-		_settings_dialog.hide()
 
 
 func _show_toast(message: String) -> void:
 	_toast_label.text = message
-	# The overlay has no room for messages.
 	if not is_overlay():
 		_toast.show()
 	_toast_left = TOAST_SECONDS
@@ -947,7 +921,6 @@ func _on_device_disconnected(device_name: String) -> void:
 	_show_toast(tr("%s disconnected. Reconnecting…") % tr(device_name))
 
 
-## A reconnect from the ride settings (R69) did not find some devices.
 func _on_remembered_missing(names: PackedStringArray) -> void:
 	if visible:
 		_show_toast(tr("%s not found") % ", ".join(names))
@@ -961,7 +934,8 @@ func _on_ride_finished() -> void:
 ## Close activity controls when finishing or returning the saved group to its lobby.
 func stop_presentation() -> void:
 	_finished = true
-	_settings_dialog.hide()
+	_pause_banner.hide()
+	_settings_dialog.dismiss()
 	_continuation_dialog.hide()
 	_group_window.hide()
 	_assistance.show_feedback({})
@@ -990,7 +964,6 @@ func _on_ride_saved(path: String) -> void:
 
 func _on_failed(message: String) -> void:
 	if visible:
-		if _orqwa.world_failed():
-			_bar.show_paused(true)
-			_overlay_hud.show_paused(true)
+		if not _finished and _orqwa.world_blocks_resume():
+			_show_paused(true)
 		_show_toast(message)

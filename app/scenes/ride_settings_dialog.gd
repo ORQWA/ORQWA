@@ -3,8 +3,7 @@ extends AcceptDialog
 ## Everything that can be changed during a ride, in one place (R48): the workout (R56), the
 ## ride options (camera, difficulty, descents, time of day, weather), the rider's HUD and
 ## profile (R98), applied as they change; the devices, to reconnect them (R69); group voice's
-## volume beside the ride's sounds (R194); plus finishing and saving, or aborting without
-## saving after a confirmation (R49).
+## volume beside the ride's sounds (R194).
 
 signal options_changed(options: Dictionary)
 signal workout_changed(workout: Dictionary)
@@ -12,7 +11,7 @@ signal hud_changed(layout: PackedStringArray)
 ## The rider changed their profile (R98): all of it, shaped like `OrqwaApp.profile()`.
 signal profile_changed(profile: Dictionary)
 signal finish_requested
-signal abort_requested
+signal discard_requested
 
 var _tabs: TabContainer = TabContainer.new()
 var _workout: WorkoutOptions = WorkoutOptions.new()
@@ -22,17 +21,23 @@ var _hud_page: VBoxContainer = VBoxContainer.new()
 var _hud_context: Label = Label.new()
 var _profile: RideProfile = RideProfile.new()
 var _devices: RideDevices = RideDevices.new()
+var _back: Button = Button.new()
+var _finish: Button = Button.new()
+var _abort: Button = Button.new()
+var _confirm_discard: RideDiscardDialog = RideDiscardDialog.new()
 var _orqwa: OrqwaApp
 ## The units the HUD editor shows its figures in, to follow the rider's.
 var _imperial: bool = false
-var _confirm_abort: ConfirmationDialog = ConfirmationDialog.new()
 
 
 func _ready() -> void:
 	theme = UiTheme.build()
 	title = tr("Ride settings")
-	ok_button_text = tr("Done")
-	min_size = Vector2i(860, 480)
+	get_ok_button().hide()
+	min_size = Vector2i(860, 270)
+	_build_actions()
+	_confirm_discard.discard_requested.connect(discard_requested.emit)
+	add_child(_confirm_discard)
 	_workout.name = tr("Workout")
 	_tabs.add_child(_workout)
 	_options.name = tr("Ride", "ride_tab")
@@ -46,7 +51,6 @@ func _ready() -> void:
 	_tabs.add_child(profile_page)
 	_devices.name = tr("Devices")
 	_tabs.add_child(_devices)
-	add_child(_tabs)
 	_translate_ride_tab()
 	_workout.changed.connect(_on_workout_changed)
 	_options.changed.connect(func() -> void: options_changed.emit(_options.options()))
@@ -57,15 +61,6 @@ func _ready() -> void:
 	)
 	_hud.layout_changed.connect(func(layout: PackedStringArray) -> void: hud_changed.emit(layout))
 	_profile.changed.connect(_on_profile_changed)
-	add_button(tr("Abort without saving"), true, "abort")
-	add_button(tr("Finish & save"), false, "finish")
-	custom_action.connect(_on_action)
-	_confirm_abort.theme = theme
-	_confirm_abort.title = tr("Abort ride?")
-	_confirm_abort.dialog_text = tr("The ride ends and nothing is saved.")
-	_confirm_abort.ok_button_text = tr("Abort ride")
-	_confirm_abort.confirmed.connect(func() -> void: abort_requested.emit())
-	add_child(_confirm_abort)
 
 
 func _notification(what: int) -> void:
@@ -76,6 +71,40 @@ func _notification(what: int) -> void:
 func _translate_ride_tab() -> void:
 	if is_instance_valid(_options) and _options.get_parent() == _tabs:
 		_tabs.set_tab_title(_options.get_index(), tr("Ride", "ride_tab"))
+
+
+## Closes any nested confirmation when the ride ends through another control.
+func dismiss() -> void:
+	_confirm_discard.hide()
+	hide()
+
+
+func _build_actions() -> void:
+	var body: HBoxContainer = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 18)
+	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(_tabs)
+	body.add_child(UiTheme.vertical_divider())
+	var actions: VBoxContainer = VBoxContainer.new()
+	actions.custom_minimum_size.x = 218.0
+	actions.add_theme_constant_override("separation", 10)
+	_back.text = tr("Back to ride")
+	UiTheme.navigation_button(_back)
+	_back.pressed.connect(hide)
+	_finish.text = tr("Finish & save")
+	UiTheme.success_button(_finish)
+	_finish.pressed.connect(finish_requested.emit)
+	_abort.text = tr("Abort without saving")
+	UiTheme.danger_button(_abort)
+	_abort.pressed.connect(_confirm_discard.ask)
+	for button: Button in [_back, _finish, _abort]:
+		button.custom_minimum_size.y = 48.0
+	actions.add_child(_finish)
+	actions.add_child(_abort)
+	actions.add_spacer(false)
+	actions.add_child(_back)
+	body.add_child(actions)
+	add_child(body)
 
 
 ## Shows the devices of `orqwa` and reconnects them (R69), and shows its rider's profile.
@@ -126,7 +155,9 @@ func edit(
 	if _orqwa != null:
 		_profile.edit(_orqwa.profile())
 	_devices.refresh()
-	UiScale.popup(self, Vector2i(960, 600))
+	var workout_only: bool = not workout.is_empty() and not on_course and not shared
+	UiScale.popup(self, Vector2i(920, 320) if workout_only else Vector2i(960, 600))
+	_back.grab_focus()
 
 
 func _on_workout_changed() -> void:
@@ -142,11 +173,3 @@ func _on_profile_changed(profile: Dictionary) -> void:
 		_imperial = imperial
 		_hud.edit(_hud.layout(), imperial)
 	profile_changed.emit(profile)
-
-
-func _on_action(action: StringName) -> void:
-	hide()
-	if action == &"finish":
-		finish_requested.emit()
-	elif action == &"abort":
-		_confirm_abort.popup_centered()

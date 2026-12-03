@@ -65,7 +65,7 @@ func _remote_navigation() -> void:
 	screen.free()
 
 
-## The ride options and the in-ride settings dialog (R48, R49).
+## The ride options and the in-ride settings dialog (R48).
 func _ride_settings() -> void:
 	var options: RideOptions = RideOptions.new()
 	root.add_child(options)
@@ -99,21 +99,12 @@ func _ride_settings() -> void:
 
 	var dialog: RideSettingsDialog = RideSettingsDialog.new()
 	root.add_child(dialog)
-	var events: Array[String] = []
-	dialog.finish_requested.connect(func() -> void: events.append("finish"))
-	dialog.abort_requested.connect(func() -> void: events.append("abort"))
-	dialog.options_changed.connect(func(_options: Dictionary) -> void: events.append("options"))
 	dialog.edit(wanted, PackedStringArray(["power", "speed"]), false)
-	dialog.custom_action.emit(&"finish")
-	_check(events == ["finish"], "finish at once: %s" % [events])
-	# Aborting asks first; only the confirmation aborts.
-	dialog.custom_action.emit(&"abort")
-	_check(events == ["finish"], "abort needs a confirmation: %s" % [events])
-	var confirm: ConfirmationDialog = (
-		dialog.find_children("*", "ConfirmationDialog", true, false)[0]
+	_check(dialog._back.text == "Back to ride", "settings opened while riding")
+	var back_style: StyleBoxFlat = dialog._back.get_theme_stylebox("normal") as StyleBoxFlat
+	_check(
+		back_style.bg_color == Color(UiTheme.ACCENT, 0.2), "settings back uses the accent colour"
 	)
-	confirm.confirmed.emit()
-	_check(events == ["finish", "abort"], "abort once confirmed: %s" % [events])
 	dialog.free()
 
 

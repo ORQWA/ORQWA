@@ -350,8 +350,7 @@ Built in rideable steps:
   - [x] Virtual gears by default (R98): a new rider starts on a single cog (50 × 14), so a
     connected Click shifts from the first ride; the whole profile also changes during a ride
     (ride settings → Profile), kept in the profile and followed by the ride at once: weight,
-    drivetrain, FTP of a structured workout, zones, units, map, language; pausing opens the
-    ride settings
+    drivetrain, FTP of a structured workout, zones, units, map, language
   - [x] The remote (R86, #228, ADR 0019): a page on the local network (`orqwa-remote`)
     that a phone's or tablet's browser opens from a QR code, its ten buttons (two big) doing what the
     rider gave them behind a pen like a shifter's, showing the gear and the pause under the
@@ -455,6 +454,9 @@ Built in rideable steps:
   - [x] Automatic quick summary dialog over the finished ride, shared with Finish & save:
     essential figures, power PR badges (R62), rename, Done, confirmed discard and View details
     (R113); no redundant finish flag in the bottom controls.
+  - [x] A yellow banner shows when the ride is paused. Finish and abort from the action
+    column in Ride settings. Confirm before discarding or quitting with unsaved samples
+    (R313, #714).
 - [x] Auto-reconnect last-used devices (R41)
 - [x] Devices that drop come back by themselves, also after a pause: the driver looks the
   device up again (macOS forgets it at once) instead of retrying its stale link; the in-ride
@@ -1308,8 +1310,9 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [x] ADR 0042 and the format specification (`.oqx`, format 1)
 - [x] Reader and validator in `orqwa-storage`, with a fuzz target and `orqwa-cli world-check`
 - [x] Routes from a world's points (`Route::from_world`), in the world's own metres
-- [x] Library and app: `worlds/`, one entry per route, opening without building or fetching;
+- [x] Library and app: `worlds/`, routes opening without building or fetching;
   rides without positions for worlds not on Earth; no renaming, saving or group rides
+- [x] One summary card per world with combined figures and a page to choose any of its routes (R312)
 - [x] Godot: runtime glTF sections and assets, levels of detail, terrain layers, the world's
   light and credits; textures mipmapped (GPU compression needs KTX2/Basis, not yet tested)
 - [x] A test world made by a script; the usage guide in the wiki
@@ -1320,6 +1323,7 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [x] Linked horizon section backgrounds replace loaded ground without overlap or buried cliffs (R289)
 - [x] World cards use standard country codes and names on hover; GPX-sized covers fill the same card bounds (R290–R291)
 - [x] Optional close authored scenery loads only on Ultra, fades per object and releases on movement/downgrade (R292)
+- [x] Opt-in ground cover fades by distance and preloads ahead of its cutoff (R314)
 - [x] Authored rider and ghost lanes follow the continuous route through hairpins without a coarse road-index correction (R293)
 - [x] Sequential authored and GPX rides prepare the new entry; scene workers finish before their owner exits (R294)
 - [x] ADR 0043: signed world files, sold as downloads without activation (R295–R298)

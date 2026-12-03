@@ -370,7 +370,10 @@ impl Part {
 pub use serde_json::Value;
 
 /// The world extensions this ORQWA knows; an optional one it does not know is ignored.
-pub const KNOWN_EXTENSIONS: &[&str] = &[MAP_EXTENSION];
+pub const KNOWN_EXTENSIONS: &[&str] = &[ASSET_FADE, MAP_EXTENSION];
+
+/// Optional distance fades for sets of authored cutout instances.
+pub const ASSET_FADE: &str = "ORQWA_asset_fade";
 /// The world's own map for the minimap and the course's picture (`docs/world-files.md`,
 /// `ORQWA_map`).
 pub const MAP_EXTENSION: &str = "ORQWA_map";

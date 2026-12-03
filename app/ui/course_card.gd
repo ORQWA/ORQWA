@@ -18,12 +18,15 @@ var _title: Label = Label.new()
 var _press_attempt: bool = false
 
 
-func _init(course: Dictionary, imperial: bool) -> void:
+func _init(course: Dictionary, imperial: bool, interactive: bool = true) -> void:
 	custom_minimum_size = Vector2(WIDTH, 0)
-	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	focus_mode = Control.FOCUS_ALL
-	focus_entered.connect(queue_redraw)
-	focus_exited.connect(queue_redraw)
+	if interactive:
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		focus_mode = Control.FOCUS_ALL
+		focus_entered.connect(queue_redraw)
+		focus_exited.connect(queue_redraw)
+	else:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var rows: VBoxContainer = VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 12)
 	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -63,15 +66,23 @@ func _init(course: Dictionary, imperial: bool) -> void:
 	heading.add_child(_title)
 	var world: Dictionary = course.get("world", {})
 	if not world.is_empty():
-		heading.add_child(_type_badge(TranslationServer.translate("World")))
+		heading.add_child(type_badge(TranslationServer.translate("World")))
 	elif not str(course.get("video", "")).is_empty():
-		heading.add_child(_type_badge(TranslationServer.translate("Video")))
+		heading.add_child(type_badge(TranslationServer.translate("Video")))
+	heading.visible = interactive
 	rows.add_child(heading)
-	var grid: GridContainer = figure_rows(course, imperial)
-	# From the profile the course file keeps (R67); the course page rides the whole route.
+	var routes: Array = course.get("routes", [])
+	var is_world: bool = not routes.is_empty()
+	var grid: GridContainer = (
+		_world_figures(course, imperial, routes.size())
+		if is_world
+		else figure_rows(course, imperial)
+	)
+	# The whole route from its profile (R67), or the sum of the world's routes.
 	if course.get("estimated_s") != null:
 		var seconds: float = course["estimated_s"]
-		add_figure(grid, TranslationServer.translate("Time estimate"), estimate(seconds))
+		var caption: String = tr("Estimated total time") if is_world else tr("Time estimate")
+		add_figure(grid, caption, estimate(seconds))
 	var countries: Array = course.get("countries", [])
 	_add_countries(grid, countries)
 	rows.add_child(grid)
@@ -103,7 +114,7 @@ func name_tooltip() -> String:
 
 
 ## Both course types share the same pill so their marks have equal weight in the gallery.
-static func _type_badge(text: String) -> PanelContainer:
+static func type_badge(text: String) -> PanelContainer:
 	var badge: PanelContainer = PanelContainer.new()
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -118,12 +129,27 @@ static func _type_badge(text: String) -> PanelContainer:
 ## The key figures, one per row: caption on the left, value on the right, in the rider's units.
 static func figure_rows(course: Dictionary, imperial: bool) -> GridContainer:
 	var grid: GridContainer = GridContainer.new()
+	_setup_grid(grid)
+	for figure: PackedStringArray in figures(course, imperial):
+		add_figure(grid, TranslationServer.translate(figure[0]), figure[1])
+	return grid
+
+
+static func _setup_grid(grid: GridContainer) -> void:
 	grid.columns = 2
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 6)
-	for figure: PackedStringArray in figures(course, imperial):
-		add_figure(grid, TranslationServer.translate(figure[0]), figure[1])
+
+
+static func _world_figures(course: Dictionary, imperial: bool, count: int) -> GridContainer:
+	var grid: GridContainer = GridContainer.new()
+	_setup_grid(grid)
+	var length_m: float = course["length_m"]
+	var gain_m: float = course["elevation_gain_m"]
+	add_figure(grid, TranslationServer.translate("Routes"), str(count))
+	add_figure(grid, TranslationServer.translate("Total distance"), distance(length_m, imperial))
+	add_figure(grid, TranslationServer.translate("Total ascent"), ascent(gain_m, imperial))
 	return grid
 
 
@@ -177,22 +203,27 @@ static func estimate(seconds: float) -> String:
 
 ## `[caption, value]` pairs: length, climbing and steepest gradient, in the rider's units.
 static func figures(course: Dictionary, imperial: bool) -> Array[PackedStringArray]:
-	var length_km: float = course["length_m"] / 1000.0
+	var length_m: float = course["length_m"]
 	var gain_m: float = course["elevation_gain_m"]
 	var max_grade: float = course["max_grade"]
-	var distance: String = (
-		"%.1f mi" % (length_km / HudPanel.KM_PER_MILE) if imperial else "%.1f km" % length_km
-	)
-	var climbing: String = (
-		"%d ft" % roundi(gain_m / HudPanel.METERS_PER_FOOT) if imperial else "%d m" % roundi(gain_m)
-	)
 	# i18n-begin
 	return [
-		PackedStringArray(["Length", distance]),
-		PackedStringArray(["Climbing", climbing]),
+		PackedStringArray(["Length", distance(length_m, imperial)]),
+		PackedStringArray(["Climbing", ascent(gain_m, imperial)]),
 		PackedStringArray(["Steepest", "%d %%" % roundi(max_grade)]),
 	]
 	# i18n-end
+
+
+static func distance(length_m: float, imperial: bool) -> String:
+	var km: float = length_m / 1000.0
+	return "%.1f mi" % (km / HudPanel.KM_PER_MILE) if imperial else "%.1f km" % km
+
+
+static func ascent(gain_m: float, imperial: bool) -> String:
+	return (
+		"%d ft" % roundi(gain_m / HudPanel.METERS_PER_FOOT) if imperial else "%d m" % roundi(gain_m)
+	)
 
 
 func _gui_input(event: InputEvent) -> void:
