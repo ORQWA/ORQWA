@@ -37,3 +37,10 @@ does not share the application's PR lifecycle.
   against the corresponding application checkout before publication.
 
 Setup and recovery are in [Development](../development.md#usage-wiki).
+
+## Amendment 2026-12-03: name the wiki branch, don't pin it
+
+Pinned pointers made every two PRs with usage changes conflict. An application PR now names its
+prepared wiki branch in its description (`Wiki: docs/<change>`) and leaves the pointer alone;
+the Wiki workflow checks that branch on the PR and publishes it after the merge. The pointer
+moves only through the reconciliation PR. See [ADR 0046](0046-conflict-free-prs.md).
