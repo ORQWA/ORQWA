@@ -166,7 +166,7 @@ new format, the way glTF does:
 
 The minimap and the course's picture draw a course's land from map data around its route
 (R70). A world is ridden offline (R282), so ORQWA fetches none for it: with this extension the
-world brings its own (R315). Optional, never required: an ORQWA without it, or a world whose map
+world brings its own (R319). Optional, never required: an ORQWA without it, or a world whose map
 cannot be read, shows the route alone.
 
 ```json

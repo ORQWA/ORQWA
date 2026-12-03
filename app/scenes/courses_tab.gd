@@ -101,6 +101,9 @@ var _import_button: Button = Button.new()
 var _loading: HBoxContainer = HBoxContainer.new()
 var _loading_bar: ProgressBar = ProgressBar.new()
 var _loading_label: Label = Label.new()
+## Pedals through the import, also where its count stands still (the route fitted to the map
+## after its elevations, say).
+var _loading_logo: LogoSpinner = LogoSpinner.new(36.0)
 ## Gives up on an import that takes too long or hangs (#219); what was downloaded is kept.
 var _cancel_button: Button = Button.new()
 var _status: Label = Label.new()
@@ -240,6 +243,8 @@ func _init() -> void:
 	add_child(header)
 
 	_loading.add_theme_constant_override("separation", 16)
+	_loading_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_loading.add_child(_loading_logo)
 	_loading_bar.custom_minimum_size = Vector2(360, 20)
 	_loading_bar.max_value = 1.0
 	_loading_bar.show_percentage = false

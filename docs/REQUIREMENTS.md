@@ -893,9 +893,15 @@ residency even when generation finishes the whole course before riding.
 |---|---|
 | R314 | Refines R284 and R299 (2026-12-01). Authored worlds can opt individual cutout assets into a continuous per-copy distance fade. ORQWA loads them ahead of the fade and ramps in late arrivals. Graphics presets scale the fade with the distance cutoff. Earlier app versions draw the same assets at their authored cutoff. |
 
+## Loading that keeps moving
+
+| ID | Requirement |
+|---|---|
+| R315 | Refines R40 and R223 (2026-12-03). A long preparation never looks frozen. While a route is imported, and while a course page opens its route, builds its world or prepares its scene, ORQWA's mark pedals beside the progress: its crank turns round the chainring, also where no count moves, such as after the last elevation is corrected. Until a step has counted anything, its progress bar slides instead of standing empty. A world file's loading page counts the sections around the start as they load. |
+
 ## World maps
 
 | ID | Requirement |
 |---|---|
-| R315 | Extends R70 and R282 (2026-12-02): a world file can carry **its own map** (the optional `ORQWA_map` extension, [world-files.md](world-files.md)): land cover, water, buildings, roads, railways, streams and place names in the world's own metres. Riding one of its routes, the minimap shows that land around the whole route and the route's corridor in detail, in the rider's map style, colored or dark, as for courses; offline, nothing is downloaded. A world without the map, one not on Earth, or one whose map cannot be read shows its route alone, as before, and is still ridden. |
-| R317 | Extends R282 and R315 (2026-12-03): a world's routes can each carry **a picture of their own** (the optional `ORQWA_route_previews` extension, [world-files.md](world-files.md)). The world's card and its page keep the world's cover with all its routes; a route's page and the group-ride picker show the route's own picture, of only the route ridden. A route without one, or whose picture cannot be read, shows the world's cover, as before. |
+| R319 | Extends R70 and R282 (2026-12-02): a world file can carry **its own map** (the optional `ORQWA_map` extension, [world-files.md](world-files.md)): land cover, water, buildings, roads, railways, streams and place names in the world's own metres. Riding one of its routes, the minimap shows that land around the whole route and the route's corridor in detail, in the rider's map style, colored or dark, as for courses; offline, nothing is downloaded. A world without the map, one not on Earth, or one whose map cannot be read shows its route alone, as before, and is still ridden. |
+| R317 | Extends R282 and R319 (2026-12-03): a world's routes can each carry **a picture of their own** (the optional `ORQWA_route_previews` extension, [world-files.md](world-files.md)). The world's card and its page keep the world's cover with all its routes; a route's page and the group-ride picker show the route's own picture, of only the route ridden. A route without one, or whose picture cannot be read, shows the world's cover, as before. |
