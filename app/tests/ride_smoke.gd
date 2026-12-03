@@ -342,7 +342,8 @@ func _workout() -> void:
 	_check(state.get("heart_rate") != null, "the fake rider's heart beats: %s" % state)
 	var chart: Dictionary = _orqwa.ride_chart(100)
 	var power: PackedVector2Array = chart["power"]
-	_check(not power.is_empty(), "live chart: %s" % chart)
+	var cadence: PackedVector2Array = chart["cadence"]
+	_check(not power.is_empty() and not cadence.is_empty(), "live chart: %s" % chart)
 	_saved_path = ""
 	_orqwa.finish_ride()
 	_check(_saved_path.ends_with(".fit"), "workout saved")

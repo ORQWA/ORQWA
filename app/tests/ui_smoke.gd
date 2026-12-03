@@ -21,6 +21,7 @@ func _run() -> void:
 	await _ride_bar()
 	await _summary_icons()
 	await _chart_legend()
+	await _live_chart_legend()
 	_profile_icons()
 	await _map_preview()
 	_video_view()
@@ -629,6 +630,39 @@ func _chart_legend() -> void:
 	main.free()
 
 
+## A workout on its own charts power, heart rate and cadence live, and clicking a key of its
+## legend hides that line and clicking again brings it back; keys of what no sensor measures
+## yet are left out (R319). The notices over the chart, such as "Waiting for the trainer…",
+## let the clicks through.
+func _live_chart_legend() -> void:
+	var main: Control = (load(MAIN_SCENE) as PackedScene).instantiate()
+	root.add_child(main)
+	await process_frame
+	(main.get_node("StartPage") as Control).hide()
+	var ride: RideScreen = main.get_node("RideScreen")
+	ride.begin({"workout": {"kind": "zone", "zone": 3}, "on_course": false})
+	ride.show()
+	var legend: Dictionary[String, Button] = ride.get("_legend")
+	var chart: RideChart = ride.get("_chart")
+	_check(legend["power"].visible, "power has a key from the start")
+	_check(
+		not legend["heart_rate"].visible and not legend["cadence"].visible,
+		"no heart rate or cadence key before a sensor measures them"
+	)
+	var one: PackedVector2Array = PackedVector2Array([Vector2(0.0, 1.0)])
+	ride.call("_show_legend", one, one)
+	for i: int in range(2):
+		await process_frame
+	var cadence: Button = legend["cadence"]
+	_check(cadence.is_visible_in_tree() and legend["heart_rate"].visible, "keys once measured")
+	_click(cadence.get_global_rect().get_center())
+	_check(not chart.is_shown("cadence"), "clicking cadence hides it")
+	_check(chart.is_shown("power") and chart.is_shown("heart_rate"), "the others stay")
+	_click(cadence.get_global_rect().get_center())
+	_check(chart.is_shown("cadence"), "clicking again shows it")
+	main.free()
+
+
 ## The Profile tab lists the riders as cards (#191, #194): the active one marked, the others
 ## with a way to use them, each unfolding to the whole setup in three columns: the settings
 ## (the HUD only as default or custom), the power zones and the heart-rate zones.
@@ -922,6 +956,17 @@ func _clouds() -> void:
 
 
 ## Presses and releases `key` as the rider would.
+## A left click at `position`, as the mouse sends it through the window.
+func _click(position: Vector2) -> void:
+	for pressed: bool in [true, false]:
+		var click: InputEventMouseButton = InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = position
+		click.global_position = position
+		click.pressed = pressed
+		root.push_input(click)
+
+
 func _press(key: Key) -> void:
 	for pressed: bool in [true, false]:
 		var event: InputEventKey = InputEventKey.new()

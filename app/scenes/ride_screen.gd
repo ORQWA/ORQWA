@@ -79,6 +79,8 @@ var _workout_panel: WorkoutPanel = WorkoutPanel.new()
 var _backdrop: ColorRect = ColorRect.new()
 var _chart_panel: PanelContainer = PanelContainer.new()
 var _chart: RideChart = RideChart.new()
+## The live chart's legend by series, each key showing or hiding its line (R319).
+var _legend: Dictionary[String, Button] = {}
 var _chart_left: float = 0.0
 ## A structured workout's steps above the chart, the part done dimmed.
 var _plan_chart: WorkoutChart = WorkoutChart.new()
@@ -143,6 +145,7 @@ func begin(options: Dictionary) -> void:
 	_cameras.begin(not on_its_own and not _orqwa.riding_along_video())
 	_chart_panel.visible = on_its_own
 	_chart.set_series(PackedVector2Array(), PackedVector2Array(), PackedVector2Array())
+	_show_legend(PackedVector2Array(), PackedVector2Array())
 	_chart_left = 0.0
 	# Heart-rate zones span half the maximum to the maximum: the chart shows all of them.
 	var max_heart_rate: float = _orqwa.profile().get("max_heart_rate_bpm", 185.0)
@@ -345,7 +348,9 @@ func _process(delta: float) -> void:
 			var chart: Dictionary = _orqwa.ride_chart(600)
 			var power: PackedVector2Array = chart["power"]
 			var heart_rate: PackedVector2Array = chart["heart_rate"]
-			_chart.set_series(PackedVector2Array(), power, heart_rate)
+			var cadence: PackedVector2Array = chart["cadence"]
+			_chart.set_series(PackedVector2Array(), power, heart_rate, cadence)
+			_show_legend(heart_rate, cadence)
 	if not state.has("x"):
 		return
 	var grade: float = state["grade"]
@@ -580,13 +585,19 @@ func _build_backdrop() -> void:
 	var legend: HBoxContainer = HBoxContainer.new()
 	legend.add_theme_constant_override("separation", 16)
 	# i18n-begin
-	for entry: Array in [["Power", UiTheme.POWER_COLOR], ["Heart rate", UiTheme.HEART_RATE_COLOR]]:
+	for entry: Array in [
+		["power", "Power", UiTheme.POWER_COLOR],
+		["heart_rate", "Heart rate", UiTheme.HEART_RATE_COLOR],
+		["cadence", "Cadence", UiTheme.CADENCE_COLOR],
+	]:
 		# i18n-end
-		var text: String = entry[0]
-		var color: Color = entry[1]
-		var caption: Label = UiTheme.caption(text)
-		caption.add_theme_color_override("font_color", color)
-		legend.add_child(caption)
+		var series: String = entry[0]
+		var key_name: String = entry[1]
+		var key_color: Color = entry[2]
+		# The choice holds for later rides until ORQWA closes.
+		var key: Button = _chart.legend_key(series, key_name, key_color)
+		_legend[series] = key
+		legend.add_child(key)
 	rows.add_child(legend)
 	# A structured workout's steps lie behind the power and heart rate, on the same scales.
 	var area: Control = Control.new()
@@ -601,6 +612,12 @@ func _build_backdrop() -> void:
 	_chart_panel.hide()
 	add_child(_chart_panel)
 	move_child(_chart_panel, 1)
+
+
+## Keys only for what a sensor measures so far; power always comes from the trainer.
+func _show_legend(heart_rate: PackedVector2Array, cadence: PackedVector2Array) -> void:
+	_legend["heart_rate"].visible = not heart_rate.is_empty()
+	_legend["cadence"].visible = not cadence.is_empty()
 
 
 ## On a course the right column holds the map, profile, climb and riders: the workout follows
