@@ -204,13 +204,20 @@ static func estimate(seconds: float) -> String:
 ## `[caption, value]` pairs: length, climbing and steepest gradient, in the rider's units.
 static func figures(course: Dictionary, imperial: bool) -> Array[PackedStringArray]:
 	var length_m: float = course["length_m"]
-	var gain_m: float = course["elevation_gain_m"]
-	var max_grade: float = course["max_grade"]
+	# Null until known: a course turned round has its own (R316), once its route is in.
+	var climbing: String = "…"
+	if course["elevation_gain_m"] != null:
+		var gain_m: float = course["elevation_gain_m"]
+		climbing = ascent(gain_m, imperial)
+	var steepest: String = "…"
+	if course["max_grade"] != null:
+		var max_grade: float = course["max_grade"]
+		steepest = "%d %%" % roundi(max_grade)
 	# i18n-begin
 	return [
 		PackedStringArray(["Length", distance(length_m, imperial)]),
-		PackedStringArray(["Climbing", ascent(gain_m, imperial)]),
-		PackedStringArray(["Steepest", "%d %%" % roundi(max_grade)]),
+		PackedStringArray(["Climbing", climbing]),
+		PackedStringArray(["Steepest", steepest]),
 	]
 	# i18n-end
 

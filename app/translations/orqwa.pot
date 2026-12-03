@@ -1427,6 +1427,10 @@ msgstr ""
 msgid "Devices"
 msgstr ""
 
+#: app/ui/ride_options.gd
+msgid "Direction"
+msgstr ""
+
 #: app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd app/ui/ride_discard_dialog.gd
 msgid "Discard ride"
 msgstr ""
@@ -1837,6 +1841,10 @@ msgstr ""
 
 #: app/scenes/analysis_tab.gd
 msgid "Form is fitness minus fatigue: fresh above zero, tired below it."
+msgstr ""
+
+#: app/ui/ride_options.gd
+msgid "Forward"
 msgstr ""
 
 #: app/scenes/devices_tab.gd
@@ -3259,6 +3267,10 @@ msgstr ""
 msgid "Retry download"
 msgstr ""
 
+#: app/ui/ride_options.gd
+msgid "Reverse"
+msgstr ""
+
 #: app/scenes/profile_dialog.gd app/scenes/profile_tab.gd app/scenes/ride_settings_dialog.gd
 msgid "Ride HUD"
 msgstr ""
@@ -3269,6 +3281,14 @@ msgstr ""
 
 #: app/ui/ride_options.gd
 msgid "Ride descents like flat roads"
+msgstr ""
+
+#: app/ui/ride_options.gd
+msgid "Ride from its finish to its start"
+msgstr ""
+
+#: app/ui/ride_options.gd
+msgid "Ride from its start to its finish"
 msgstr ""
 
 #: app/scenes/profile_tab.gd app/ui/profile_form.gd

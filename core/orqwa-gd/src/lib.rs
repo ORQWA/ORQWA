@@ -872,6 +872,22 @@ impl OrqwaApp {
         }
     }
 
+    /// Opens a course as `open_course` does, `reversed` to ride it the other way, from its end to
+    /// its start (R313). A video course is never reversed.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn open_course_reversed(&mut self, path: GString, reversed: bool) {
+        if let Some(app) = self.app.as_mut() {
+            app.open_course_reversed(PathBuf::from(path.to_string()), reversed);
+        }
+    }
+
+    /// Whether the loaded course is ridden the other way (R313).
+    #[func]
+    fn loaded_reversed(&self) -> bool {
+        self.app.as_ref().is_some_and(App::loaded_reversed)
+    }
+
     /// Builds the opened course's 3D world, for riding it from its start or, `continuing`, from
     /// where the rider left it (R220). Emits `world_ready` once the chunks within `radius`
     /// metres of there are finished (`INF` waits for all), then `world_grew` as the rest is
@@ -4396,6 +4412,25 @@ impl OrqwaApp {
     #[func]
     fn track(&self, max_points: i64) -> PackedVector2Array {
         self.points(max_points, view::track)
+    }
+
+    /// The loaded route's figures `{length_m, elevation_gain_m, max_grade}`, as it is ridden or,
+    /// with `other_way`, ridden from its finish to its start (R316); empty without a route.
+    #[func]
+    fn route_figures(&self, other_way: bool) -> VarDictionary {
+        let Some(route) = self.app.as_ref().and_then(|app| app.route()) else {
+            return VarDictionary::new();
+        };
+        let (gain, grade) = if other_way {
+            (route.elevation_loss(), route.max_descent_grade())
+        } else {
+            (route.elevation_gain(), route.max_grade())
+        };
+        vdict! {
+            "length_m" => route.length().0,
+            "elevation_gain_m" => gain.0,
+            "max_grade" => grade.0,
+        }
     }
 
     /// A loaded course position for its map marker: `{position, frame}` in metres east/north

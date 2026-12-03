@@ -171,7 +171,7 @@ impl App {
         match (on, &self.world, &self.chunks, &self.course) {
             // A world still being built is kept once complete.
             (true, Some(_), Some(chunks), Some(_)) if !chunks.complete() => {}
-            (true, Some(world), Some(chunks), Some(course)) => {
+            (true, Some(world), Some(chunks), Some(course)) if !self.reversed => {
                 self.keep_world(course.clone(), Arc::clone(world), Arc::clone(chunks));
             }
             _ => self.tidy_kept_worlds(),

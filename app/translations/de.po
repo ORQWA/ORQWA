@@ -3642,3 +3642,18 @@ msgstr "Kamera näher heranholen"
 
 msgid "Camera further away"
 msgstr "Kamera weiter weg bewegen"
+
+msgid "Reverse"
+msgstr "Rückwärts"
+
+msgid "Forward"
+msgstr "Vorwärts"
+
+msgid "Ride from its start to its finish"
+msgstr "Vom Start zum Ziel fahren"
+
+msgid "Ride from its finish to its start"
+msgstr "Vom Ziel zum Start fahren"
+
+msgid "Direction"
+msgstr "Richtung"

@@ -6,12 +6,15 @@ extends GridContainer
 ## the in-ride settings, so options are set the same way in both places. On video courses
 ## the video is the view, so camera, time, weather and season are hidden (R17) and the video's
 ## sound can be switched instead (R26). In group voice, its volume sits with the other sounds
-## (R194).
+## (R194). On the course page they start with the direction the course is ridden in (R316).
 
 ## The rider changed an option; read them with `options()`.
 signal changed
 ## The rider changed group voice's volume, a percentage with zero to mute (R194).
 signal voice_volume_changed(volume: float)
+## The rider chose to ride the course from its finish to its start, or back the way it was made
+## (R316). Only on the course page: a ride keeps its direction.
+signal direction_changed(reversed: bool)
 
 ## Captions and the extra third column get these widths, so grids above each other line up.
 const CAPTION_WIDTH: float = 170.0
@@ -21,6 +24,12 @@ const EXTRA_WIDTH: float = 120.0
 const FIELD_WIDTH: float = 180.0
 
 var _orqwa: OrqwaApp
+## Side by side, or one under the other where a translation leaves no room in a small window
+## (R94).
+var _direction: HFlowContainer = HFlowContainer.new()
+var _forward: Button = UiTheme.toggle_chip(tr("Forward"))
+var _reverse: Button = UiTheme.toggle_chip(tr("Reverse"))
+var _direction_row: Array[Control] = []
 var _camera: OptionButton = OptionButton.new()
 var _camera_angle: OptionButton = OptionButton.new()
 var _difficulty: HSlider = HSlider.new()
@@ -70,7 +79,22 @@ func _init() -> void:
 		_weather.add_item(weather)
 	for season: String in OrqwaApp.seasons():
 		_season.add_item(season)
+	var directions: ButtonGroup = ButtonGroup.new()
+	_forward.tooltip_text = tr("Ride from its start to its finish")
+	_reverse.tooltip_text = tr("Ride from its finish to its start")
+	for chip: Button in [_forward, _reverse]:
+		# Body size, as the other options; reachable from the keyboard and the remote.
+		chip.remove_theme_font_size_override("font_size")
+		chip.focus_mode = Control.FOCUS_ALL
+		chip.button_group = directions
+		_direction.add_child(chip)
+	_forward.button_pressed = true
+	_forward.pressed.connect(_choose_direction.bind(false))
+	_reverse.pressed.connect(_choose_direction.bind(true))
+	_direction.add_theme_constant_override("h_separation", 6)
+	_direction.add_theme_constant_override("v_separation", 6)
 	# i18n-begin
+	_row("Direction", _direction, null)
 	_row("Camera", _camera, null, true)
 	_row("Camera angle", _camera_angle, null, true)
 	_row("Trainer difficulty", _difficulty, _difficulty_label, false, false, true)
@@ -85,6 +109,8 @@ func _init() -> void:
 	_row("Sound", _video_sound, null, false, true)
 	# i18n-end
 	_voice_row.assign(get_children().slice(-6, -3))
+	_direction_row.assign(get_children().slice(0, 3))
+	show_direction(false)
 	for slider: HSlider in [_wind_volume, _bike_volume]:
 		slider.min_value = 0.0
 		slider.max_value = 100.0
@@ -193,6 +219,26 @@ func set_options(options: Dictionary) -> void:
 	_update_labels()
 
 
+## Shows the choice of the course's direction (R316), or hides it: in a ride and on a video
+## course.
+func show_direction(shown: bool) -> void:
+	for control: Control in _direction_row:
+		control.visible = shown
+
+
+## Shows the course ridden from its finish to its start, or the way it was made, without
+## emitting `direction_changed`.
+func set_reversed(reversed: bool) -> void:
+	_forward.set_pressed_no_signal(not reversed)
+	_reverse.set_pressed_no_signal(reversed)
+
+
+## While a world is built for one direction, the other cannot be chosen.
+func set_direction_disabled(disabled: bool) -> void:
+	for chip: Button in [_forward, _reverse]:
+		chip.disabled = disabled
+
+
 ## Shows group voice's volume (`volume`, a percentage) beside the other sounds while the rider
 ## is in voice, without emitting `voice_volume_changed`; hidden otherwise.
 func show_voice(shown: bool, volume: float) -> void:
@@ -214,6 +260,10 @@ func show_option_groups(world: bool, video: bool, trainer: bool = true) -> void:
 	var authored: bool = _orqwa != null and _orqwa.is_authored_world()
 	for control: Control in _condition_rows:
 		control.visible = world and not authored
+
+
+func _choose_direction(reversed: bool) -> void:
+	direction_changed.emit(reversed)
 
 
 func _changed() -> void:

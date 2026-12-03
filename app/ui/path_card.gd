@@ -34,6 +34,9 @@ var _segments: Array[PackedVector2Array] = []
 ## Each segment's `[id, name]`, beside [member _segments].
 var _segment_names: Array[Array] = []
 var _frame: Rect2 = Rect2()
+## Places the track's ends over those the map picture was drawn with, empty to keep the
+## picture's: see [method mark_ends].
+var _ends_frame: Rect2 = Rect2()
 ## The segment shown above the others, `""` for none.
 var _highlight: String = ""
 var _hovered: String = ""
@@ -80,6 +83,16 @@ func has_map() -> bool:
 func set_track(track: PackedVector2Array) -> void:
 	_track = track
 	_marker = {}
+	_ends_frame = Rect2()
+	_lines.queue_redraw()
+
+
+## Marks the track's start and finish over the map picture's, placed by `frame`
+## (`OrqwaApp.course_position()`'s): for a course ridden the other way (R316), whose picture
+## shows it the way it was made. Set after [method set_track]; an empty frame keeps the
+## picture's own.
+func mark_ends(frame: Rect2) -> void:
+	_ends_frame = frame
 	_lines.queue_redraw()
 
 
@@ -130,6 +143,8 @@ func _draw_lines() -> void:
 		_draw_track(Rect2(Vector2(PADDING, PADDING), size - Vector2(PADDING * 2.0, PADDING * 2.0)))
 	elif not _segments.is_empty() and _track.size() >= 2:
 		_veil_map_track()
+	elif _ends_frame.has_area() and _track.size() >= 2:
+		_mark_map_ends()
 	# The highlighted segment last, so it lies over any it crosses.
 	var order: Array[int] = []
 	for i: int in range(_segments.size()):
@@ -229,13 +244,30 @@ func _veil_map_track() -> void:
 		points.append(_card_position(point, _frame))
 	if not points[0].is_finite():
 		return
-	var picture: Vector2 = _map.texture.get_size()
-	var fitted: float = picture.x * minf(size.x / picture.x, size.y / picture.y)
-	var unit: float = fitted / MapPreview.BASE_WIDTH
+	var unit: float = _map_unit()
 	_lines.draw_polyline(points, ROUTE_VEIL, 7.0 * unit, true)
 	# Start and finish keep their full colour over the veil.
 	_lines.draw_circle(points[points.size() - 1], MapPreview.MARKER_RADIUS * unit, FINISH)
 	_lines.draw_circle(points[0], MapPreview.MARKER_RADIUS * unit, START)
+
+
+## The ends of a turned course over the picture's: each covers the other's mark, a little larger
+## so none of the picture's shows round it.
+func _mark_map_ends() -> void:
+	var start: Vector2 = _card_position(_track[0], _ends_frame)
+	var finish: Vector2 = _card_position(_track[_track.size() - 1], _ends_frame)
+	if not (start.is_finite() and finish.is_finite()):
+		return
+	var radius: float = MapPreview.MARKER_RADIUS * _map_unit() + 1.0
+	_lines.draw_circle(finish, radius, FINISH)
+	_lines.draw_circle(start, radius, START)
+
+
+## The map picture's drawing unit as shown on the card: lines and marks scale with it.
+func _map_unit() -> float:
+	var picture: Vector2 = _map.texture.get_size()
+	var fitted: float = picture.x * minf(size.x / picture.x, size.y / picture.y)
+	return fitted / MapPreview.BASE_WIDTH
 
 
 func _draw_track(area: Rect2) -> void:

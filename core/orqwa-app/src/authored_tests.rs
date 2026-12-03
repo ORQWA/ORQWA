@@ -393,6 +393,42 @@ fn a_world_route_path_names_its_file_and_route() {
 }
 
 #[test]
+fn a_worlds_route_is_ridden_the_other_way_from_its_end() {
+    let dir = temp_dir("world-reversed");
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    app.import_course(world(&dir, "Hill", "1.0", true));
+    added(&mut app).unwrap();
+    let climb = app
+        .courses()
+        .into_iter()
+        .find(|c| c.manifest.name.ends_with("Up the hill"))
+        .unwrap();
+    app.open_course(climb.path.clone());
+    run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+    let forward_key = app.route().unwrap().key();
+    let name = app.route().unwrap().name().map(ToOwned::to_owned);
+
+    app.open_course_reversed(climb.path.clone(), true);
+    run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+    let route = app.route().unwrap();
+    // Down the authored 4 % from the route's top, as authored otherwise (R283, R316).
+    assert!((route.grade_at(Meters(200.0)).0 + 4.0).abs() < 1e-6);
+    let start = route.position(Meters(0.0));
+    let (east, north) =
+        orqwa_routes::LocalProjection::for_route(route).project(start.lat, start.lon);
+    // The route's end, 400 m north: where it now starts.
+    assert!(
+        (east - 2000.0).abs() < 1e-3 && (north - 400.0).abs() < 1e-3,
+        "{east} {north}"
+    );
+    assert_eq!(route.name().map(ToOwned::to_owned), name);
+    assert_ne!(route.key(), forward_key);
+    assert!(app.loaded_reversed());
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_worlds_own_map_is_its_routes_minimap_offline() {
     // A lake west of the routes, a road beside them and woods to the east, in the world's metres.
     let map = json!({
