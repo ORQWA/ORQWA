@@ -632,7 +632,7 @@ func _chart_legend() -> void:
 
 ## A workout on its own charts power, heart rate and cadence live, and clicking a key of its
 ## legend hides that line and clicking again brings it back; keys of what no sensor measures
-## yet are left out (R319). The notices over the chart, such as "Waiting for the trainer…",
+## yet are left out (R322). The notices over the chart, such as "Waiting for the trainer…",
 ## let the clicks through.
 func _live_chart_legend() -> void:
 	var main: Control = (load(MAIN_SCENE) as PackedScene).instantiate()
