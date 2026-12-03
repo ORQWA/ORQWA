@@ -34,7 +34,8 @@ core/                      Rust workspace (tokio + tracing)
                            a ShiftInput
                            (ADR 0019)
   orqwa-update/            a newer release on GitHub, its Windows installer downloaded and
-                           started over ORQWA (ADR 0023)
+                           started over ORQWA, its Linux tarball put in place of ORQWA's
+                           folder (ADR 0023)
   orqwa-app/               application layer: commands + update() per frame for front ends,
                            the analysis across a rider's rides
   orqwa-gd/                gdext bindings (OrqwaApp node), the sample course (R95)
@@ -89,8 +90,9 @@ scripts/                   container helpers: checks, builds (GDExtension, FFmpe
   map, so a shared or synced course is rebuilt offline anywhere without downloading the region
   again; video courses refer to their video instead of embedding it.
 - **3D world generation**: a 1.5 km corridor around the route, coarse land beyond it out to
-  12 km; DEM → chunked heightmap meshes, finer near the road; the road shaped into the ground
-  along the route snapped to the map; streets, railways, bridges and tunnels from the map;
+  12 km and under it, standing in for the corridor's chunks where they are not drawn; DEM →
+  chunked heightmap meshes, finer near the road; the road shaped into the ground along the
+  route snapped to the map; streets, railways, bridges and tunnels from the map;
   buildings as Blender models fitted to the mapped outlines (simple shells further out and for
   odd outlines); MultiMesh vegetation by land cover; water in channels. Built when a ride
   starts, terrain chunks on all cores.
@@ -129,10 +131,23 @@ scripts/                   container helpers: checks, builds (GDExtension, FFmpe
 - [x] Windows installer and updates (R99, ADR 0023):
   - [x] `ORQWA-windows-x86_64.msi` (WiX v7) on every release: Program Files, Start menu,
     uninstall, upgrade in place; installed and uninstalled once in CI, installed by hand
+  - [x] **Launch ORQWA** is selected by default when interactive Windows setup finishes (R311)
   - [x] Update check at start-up in released builds (Settings → About turns it off and checks
     now), offered on the start page or after the ride; Windows downloads and installs the new
     MSI and restarts, elsewhere the release page opens; the real GitHub check tried by hand,
     the download and install wait for the first release carrying the MSI
+- [ ] Linux updates in place (R268, ADR 0023 amendment 2026-11-20):
+  - [x] The release's tarball for this processor downloaded, unpacked beside ORQWA's folder with
+    the system's `tar`, checked, swapped in under the folder's name and started once the old
+    ORQWA has quit; a broken download leaves ORQWA as it was, and the next start removes the
+    old release
+  - [x] A folder ORQWA may not change gets the release page; tested as an ordinary user too,
+    since root ignores the permissions
+  - [x] A real x86_64 export updated itself end to end in the dev container, against a stand-in
+    for GitHub with its own trusted certificate: offered, downloaded, swapped in under the
+    rider's folder name, started again and the old release removed; run as an ordinary user
+    from a folder only root may change, it offered the release page
+  - [ ] Updated by hand from the first release carrying it to the next one, on x86_64 and arm64
 - **Exit:** macOS CI artifact runs on M1 and calls into Rust
 
 ### Phase 1 — Devices
@@ -175,7 +190,8 @@ Built in rideable steps:
 - **Exit:** ride a real GPX on the KICKR in 3D at 60 fps and save a FIT
 
 ### Phase 3c — Course files (R32–R35, [ADR 0007](adr/0007-course-files.md))
-- [x] `.oqc` (ORQWA course, #501), with a removable startup migration of legacy library files
+- [x] `.oqc` (ORQWA course, #501); the startup migration of legacy `.tqc` library files ran
+  from v0.6.1 to v0.6.4 and has been retired (#515)
 - [x] `.oqc` format 1: manifest, GPX and the downloaded inputs, with format and generator
   versions (ADR 0007 amendment)
 - [x] Course library in the data directory; list, import, save-as-course in the app
@@ -230,6 +246,29 @@ Built in rideable steps:
 - [x] The history index of ADR 0002 (R79, #262): SQLite in the cache directory, built from
   the ride files and following them, so hundreds of rides cost one read
 - [x] Climbs (auto-detected, categorised) and personal records per route and climb
+  - [x] Find the steeper part of a GPX rise when a gentle approach or finish brings its
+    overall grade below the climb cutoff (R300)
+  - [x] The rider's own segments (R304): marked on a course's page by typed or clicked ends,
+    or from a GPX track matched forward along the course (`orqwa_routes::segments`); stored per
+    rider and route; timed like climbs with a HUD panel from 500 m ahead, moments, records
+    against the rider's best and the history's times (in the rider's units); marked on the
+    profile, the course page's map and the ride's minimap; no banners in the world (R44/R89);
+    `SCREENSHOT_SEGMENTS_ONLY=1 scripts/screenshots.sh` renders them all
+  - [x] A card with the chime about 15 s before a segment starts, at the rider's speed and
+    between 500 m and 50 m ahead, showing the distance (R305)
+  - [x] Segments marked by dragging across the profile; the quick summary lists the ride's
+    segment times, which simulated and assisted rides keep without setting records (R306)
+  - [x] The marked stretch stays on the profile, its ends and middle draggable until saved;
+    segments in a light tint of the accent blue (R307)
+  - [x] Segments follow the elevation profile instead of a box; on the course page's map the
+    route dims under them and their ends are marked (R309)
+  - [x] A segment pointed at in the list, on the profile or on the map shows in all three
+    (R310)
+  - [x] Segment times in their own versioned file beside each ride, which releases before them
+    leave alone, synced and deleted with the ride, and reported if not saved (ADR 0044)
+  - [x] Segment definitions one file each with a stable id and the prepared route's revision;
+    a course prepared differently asks the rider to check a segment's ends, keeping its
+    times (R308, ADR 0044)
 - [x] Ghosts & pacers: own best, power / W/kg pacers, recorded GPX/FIT activities (R20)
 - [x] Audio (R26, R114): music app control, original video sound (Phase 5), and continuous
   ambient riding sound (#259, ADR 0029): CC0 wind and bicycle textures, irregular gusts and
@@ -239,6 +278,9 @@ Built in rideable steps:
   - [x] Rain sound (R153, #377): bundled CC0 rainfall in the Rain preset, fading with live
     weather changes and audible while stationary; controlled by Wind volume, with a
     weather-only listening preview and the existing playback boundaries.
+  - [x] Default volumes (R244, #619): **Settings → Sound** sets the wind and bicycle volumes
+    every course, workout and group ride starts with; a ride's own options change them for it
+    alone.
   - [x] Recorded gear changes (R116): one-shot on each accepted virtual shift through
     keyboard, BLE or remote, sharing bicycle volume; limit/no-change presses stay quiet,
     rapid shifts overlap with bounded voices and paused requests are never replayed.
@@ -308,13 +350,13 @@ Built in rideable steps:
   - [x] Virtual gears by default (R98): a new rider starts on a single cog (50 × 14), so a
     connected Click shifts from the first ride; the whole profile also changes during a ride
     (ride settings → Profile), kept in the profile and followed by the ride at once: weight,
-    drivetrain, FTP of a structured workout, zones, units, map, language; pausing opens the
-    ride settings
+    drivetrain, FTP of a structured workout, zones, units, map, language
   - [x] The remote (R86, #228, ADR 0019): a page on the local network (`orqwa-remote`)
     that a phone's or tablet's browser opens from a QR code, its ten buttons (two big) doing what the
     rider gave them behind a pen like a shifter's, showing the gear and the pause under the
     ORQWA logo; off until turned on under Devices, a secret token in its address, a new
     address to lock out those paired before; **not yet tried on a real phone or tablet**
+  - [x] Assign camera orbit and distance to remote buttons for 3D rides (R301, #684).
   - [x] A TV remote between rides (R87): a pad of arrows, OK and Back goes through ORQWA's
     screens to start a course or workout, a held Finish & save ends a ride, and a focus ring
     shows where keyboard and remote are (Escape goes back too)
@@ -370,7 +412,13 @@ Built in rideable steps:
 - [x] Implement the [ride layout](ride-layout-review.md) (R236): compact map/profile,
   climb before Riders, Rust-calculated remaining climb ascent and aligned effort/gap
   columns without scrolling; adaptive HUD columns and workout targets on the left.
+- [x] Let the ride map grow to 300 px on small screens when the visible sidebar panels
+  leave room, adapting as riders, climbs and ghosts appear or disappear (R247, #617).
+- [x] A workout on its own shows its targets at the top of the right column, where the map
+  would be; on a course they stay below the metrics on the left (R253).
 - [x] Start page with top tabs (Courses, History, Profile, Devices); ride view separated
+- [x] Returning to Courses from another tab keeps the selected course, its options and loading
+  progress; Back or another click on the active Courses tab returns to the gallery (R246, #569)
 - [x] Path card: route in `#2EB0FF` on black (elevation profile on the course page only); since
   #192 on the course's own map, drawn when the course is prepared and kept in the `.oqc`; since
   #203 the land around the whole route, black and white, with the names of its towns
@@ -406,6 +454,9 @@ Built in rideable steps:
   - [x] Automatic quick summary dialog over the finished ride, shared with Finish & save:
     essential figures, power PR badges (R62), rename, Done, confirmed discard and View details
     (R113); no redundant finish flag in the bottom controls.
+  - [x] A yellow banner shows when the ride is paused. Finish and abort from the action
+    column in Ride settings. Confirm before discarding or quitting with unsaved samples
+    (R313, #714).
 - [x] Auto-reconnect last-used devices (R41)
 - [x] Devices that drop come back by themselves, also after a pause: the driver looks the
   device up again (macOS forgets it at once) instead of retrying its stale link; the in-ride
@@ -432,6 +483,10 @@ Built in rideable steps:
   the choice is kept and ORQWA starts that way
 - [x] Full-screen button beside Overlay in the ride control bar (R150, #376), with an
   icon and tooltip that follow the window when switched by the keyboard or settings too
+- [x] Chase and drone from eight sides, 45° apart, near, normal or far (R276): Shift + left and
+  right go round the rider, Shift + up and down nearer and further; small buttons above the
+  ride bar do the same, and the side is a ride option; first person looks round, up and down
+  with them; the free camera keeps Shift + arrows
 - [x] Escape leaves full screen first on every page, then goes back; the remote's Back keeps
   full screen (R177, #439)
 - [x] Hide the mouse pointer after three idle seconds during rides and workouts showing a
@@ -523,6 +578,47 @@ physically based materials and light, restyled group by group.
   six-storey Haussmann-inspired city houses and three château-inspired stone keeps for
   metropolitan France and Corsica. [Assets and validation](regional-buildings.md).
 - [ ] More locally distinct architecture sets and house/landmark types across Asia.
+- [x] Standalone [building realism study](building-realism-study.md): fixed-camera house and
+  town-façade comparisons, scanned plaster/roof materials, glazing bars, curtains, drainage,
+  cornices and open balcony railings; application assets and generation unchanged.
+- [x] Integrate the reviewed building detail into nearby models and generated façades (R256):
+  extra geometry and window interiors only on Ultra within 160 m; shared scanned materials,
+  unchanged kept-world data and no additional geometry on Low–High.
+- [x] Record native M5 Pro town samples for R256, including movement-bound façade allocation
+  and identical Medium primitive/draw-call counts. [Evidence](building-realism-study.md#native-measurement-2026-11-08).
+- [x] No see-through buildings while appearances swap (ordinary/close and model/shell): only
+  the outgoing appearance dithers over an opaque replacement. Shop windows show a lit sales
+  floor instead of curtains, and fewer home windows have curtains or blinds (R256).
+- [x] Close façades stream with ADR 0040's chunk residency: chunks let go of release their
+  additions, which are read through the chunk store.
+- [x] Close façade refreshes add only the 64 m cells newly in reach and keep the rest uploaded;
+  each chunk's façades are read once while near, not on every 64 m of movement.
+- [ ] Native check of the swap on the Mac (software renders show it fixed; see the study).
+- Buildings from map data ([ADR 0041](adr/0041-building-shape.md)):
+  - [x] Step 1 — measure what OpenStreetMap says of buildings beyond their outline
+    (`orqwa-cli building-census`): about one building in ten in Switzerland and Germany
+  - [x] Step 2 — buildings on slopes stand as built, with a lower storey instead of a blank
+    plinth (#554, R257)
+  - [x] Step 3 — the heights the tiles carry, for fitted models too; buildings mapped in
+    parts drawn as their parts (`hide_3d`, `render_min_height`, R258)
+  - [x] Step 4 — walls along the mapped outline and a roof computed over it, every building
+    (R259)
+  - [x] Step 5 — the kind of every building (`building=*`) in the map detail extract (R260)
+  - [x] Step 6 — roof shapes, levels, colours and materials from the extract (R261)
+  - [x] Step 7 — buildings assembled on their outlines from Blender parts (R262): windows and
+    doors on homes of the general region
+  - [x] No building left out by the road (R263): the road lies in the street its buildings
+    line, and what still stands on it or a street is cut along it, with passages over them
+  - [x] Roofs like the neighbours' (R264): a building without a mapped roof takes the roofs
+    mapped around it, those of buildings its size first
+  - [x] No flat-roofed chalets (R265): a building under a flat roof, mapped or like the
+    neighbours', is a house of its region, never a chalet or a Bernese farmhouse
+  - [ ] Storeys like the neighbours': from the buildings around that map their levels
+  - [ ] Regional parts (Nordic, French, Japanese windows), parts on gables and lower storeys
+  - [ ] ~~National data (GWR, swissBUILDINGS3D, lidar surface models) where the map is thin~~ —
+    dropped 2026-11-19: buildings come from the map and our rules (ADR 0041)
+- [ ] Complete Medium/M1 and long-course frame-rate acceptance for R256; M5 samples do not
+  verify the target hardware.
 - [x] Quality presets Low–Ultra in settings, frame-time budget per preset (60 fps; a lower
   preset is suggested when a ride stays below)
 - [x] **Benchmark graphics** in Settings → Graphics (R151, #353): offline calibration with
@@ -544,6 +640,12 @@ physically based materials and light, restyled group by group.
   verify native FPS and Low's rendering cost without changing kept worlds.
   - [x] Tall and broad conifers have one short, slender leader, blended into upper whorls at
     every detail level, with front, side, rear and elevated model renders for silhouette review.
+- [x] Distant land under the corridor too (R266, #560): the coarse land stands in for every
+  chunk of the detailed ground that is not drawn, so the sky no longer shows through mountains
+  where the route runs on into the distance; the edges of the detailed ground and of the land
+  hang below each other, so no crack opens where the two meet
+- [x] Lakes cover all the detailed ground they reach, also where map tiles cut them into
+  pieces, and the clouds show no seam (R267, #560)
 - [ ] Distant woods read as dense forest (R146, [measurements](benchmarks/distant-forest.md)):
   - [x] Forest ground turns into a baked canopy of crowns with distance, nearer the fewer trees
     are drawn, out to the horizon; tracks and paths end at 1 km
@@ -559,6 +661,9 @@ physically based materials and light, restyled group by group.
 - [x] Autumn red, orange and gold broadleaf foliage (#350, R156), with the distant mixed
   canopy following it; conifers and tropical lowlands retain their green.
 - [x] Autumn has grass instead of meadow flowers and no flower-box blooms (R159).
+- [x] Autumn and winter rider clothing (R245): thermal caps below helmets, full-finger gloves,
+  long tights and long-sleeved tops with gilets on both fits, ghosts and group riders;
+  changing season restores the matching kit during a ride.
 - [x] Autumn has stronger orange/russet distant woodland collections and fallen leaves on
   forest streets, with open clearings, tropical lowlands and ridden tunnels excluded (R162).
 - [x] Winter snow where the route's climate and elevation allow it (#350, R157), on ground,
@@ -727,6 +832,9 @@ physically based materials and light, restyled group by group.
     - [x] Parallel tracks under one bridge or in one tunnel (#99), at one height
     - [x] The same road ridden twice is one road at one height (#101), drawn once, and sharp
       turns are round, not pointed
+    - [x] Bends tighter than the road is wide (a planner's zigzag through a forecourt, as at
+      the start of Wada – Ōtarumi Pass) close their inside in a corner instead of folding over
+      into dark fans (`GENERATOR` 42)
     - [x] Turns in place taken out for riding in 3D (#101): a track running a few dozen
       metres into a side road or past a junction and straight back rides on; longer turns back
       and turns at roundabouts stay; video courses keep their track
@@ -941,6 +1049,79 @@ summary ([ADR 0014](adr/0014-ride-analysis-data.md)). One step per analysis:
   - [x] the folder, the move and the wiki
   - [ ] tried on the Tab S7: the move, and rides and courses synced both ways with a computer
   - [x] synced course videos on Android 16: **Allow videos** asks for Photos and videos (R149)
+- [ ] G — long, densely mapped courses within a tablet's memory: on the Tab S7 Android ended
+  ORQWA for low memory at 2.5 GB while building a 57 km course in Japan, whose whole world is
+  kept in memory, in the core and again in Godot
+  ([measurements](benchmarks/world-memory.md))
+  - [x] the same world for less: room meshes grew into while built given back, and the pavement
+    barriers are checked against gathered only where they stand; peak 6.3 → 5.2 GB, the world
+    unchanged
+  - [x] the whole-route preparation holds the streets once: its indexes keep their numbers, not
+    copies of their centre lines; Wada's preparation 1.07 → 0.79 GB, the world unchanged
+  - [x] the sidewalks held compactly: patch corners inline, the cut polygons in one store;
+    Wada's preparation 555 → 472 MB live, the tablet's peak 1.48 → 1.42 GB, the world unchanged
+  - [ ] only the chunks near the rider kept, in the core and in Godot (an ADR); tried on the Tab S7
+    - [x] built chunk by chunk: each finished once its neighbours are built and handed on, only
+      those around the ones being built held; the world unchanged
+    - [x] every world built into a store in the cache, packed into the kept world by raw copy
+      - [x] worlds to keep: each chunk written as finished, copied into the kept world as it
+        is; Wada 20 MB per km, packed in 2 s, the world unchanged
+      - [x] every world, once the core reads chunks from the store
+    - [x] the core reads chunks from the store while riding
+      - [x] chunks read one at a time from the store or the kept world, indexed by their
+        centres; held in memory only where no store can be written
+      - [x] the winter ground's mask made from every chunk read once, when first asked for
+      - [x] on Android, **Ride** stops before building when free storage is short and says how
+        much the course needs (20 MB per km measured on Wada, 25 to be safe), asked of Java's
+        `File.getUsableSpace`; a kept world needs none
+      - [x] Android requires a writable store independently of the free-space estimate:
+        creation or chunk-write errors stop generation; a ride already started stays paused
+        with trainer resistance released and its recording available to save (R254)
+      - [x] Android checks current available system memory against estimated course preparation
+        and resident scene needs, preserving system headroom; generation and scene uploads
+        recheck headroom and stop with a local pause and saveable recording when short (R255)
+        - [x] bound the estimate by circular chunk residency and current batch sizes; count
+          additional allocations, separate Android's reserve in GB, and verify Wada's Low
+          estimate against the reported 3.59 GB snapshot without generating its world
+      - [ ] verify memory admission and pressure recovery on the Galaxy S25 Ultra and Tab S7
+      - [x] a ride's store safe from tidying: this ORQWA's stores are never tidied, also when
+        keeping is turned off; others' go by age
+    - [x] Godot frees far chunks
+      - [x] chunks uploaded within the upload radius, freed only beyond it plus 240 m and a
+        chunk, and read and uploaded again when the rider comes back
+      - [x] measured from the rider, or from the free camera while it flies
+      - [x] a simulated ride's jump, or the camera's return from the free camera, waits, clock
+        included, until the rider's surroundings are uploaded, and goes on by itself
+    - [ ] generated ahead of the rider (#237)
+      - [x] a course's ride starts once the chunks within the upload radius of where it is
+        entered (its start, or where it is continued) are finished, with the bridges over them;
+        the rest is built in the background, ahead of the rider first, then behind
+      - [x] the scene uploads chunks as they are finished, and bridges as they are built
+      - [x] a rider riding alone who catches up with the world being built waits, clock
+        included, and goes on by itself
+      - [x] a world is kept, and its winter ground's mask made, once complete
+      - [x] background building gives way to the ride: half the cores at low priority, all
+        of them while its lead over the rider is short; the world is handed over when the ride
+        can start, not copied
+      - [ ] the throttle measured on the tablet while riding (frame time, R240)
+      - [x] group rides: **Ready** once the group's start is built; a late joiner's entry
+        point first: the build turns to the organizer on **Join ride now** and the rider
+        enters once the chunks around the entry point are finished
+      - [x] leaving a ride before its world is complete: a kept course's world built on in
+        the background and kept once complete; opening the course again (also from a group
+        lobby) takes the build over, turned to where the ride enters; continuing a course
+        turns its build to the continuation point
+      - [x] builds stopped before their world is complete (another world built, a ride
+        started, **Cancel**, or another course opened with keeping off) keep their store, and
+        the course's next build takes it up: only the chunks not yet written are finished,
+        the world comes out the same
+      - [x] a replacement build and ride start wait asynchronously for every stopped
+        generation task to release its buffers, including builds without resumable stores;
+        cancellation is checked between batches even with fully cached elevations (R254)
+  - [x] far streets and their ground in coarser pieces: paved roads beyond 120 m of the ride
+    on 5.3 m pieces instead of 2.7 m (`GENERATOR` 41, with review renders)
+  - [x] chunks' ground, water and building shells in Godot's compressed vertex format (20 bytes
+    instead of 28); streets, tracks and sidewalks keep full precision for their UVs in metres
 - **Exit:** a real ride on the tablet: course imported there, KICKR and Click, saved and uploaded
 
 ### Phase 13 — Group rides (R159–R169, [ADR 0035](adr/0035-group-rides.md))
@@ -1063,6 +1244,12 @@ main. Each step has its own PR and preserves the security limits in ADR 0035.
   downloading it; organizers share their own copy, renamed or not (R185, #435)
 - [x] A rider whose connection is lost keeps their seat for five minutes and reconnects by
   themselves, without new codes (R186, #434)
+- [x] A friend whose connection has ended joins again with the same invitation and a fresh
+  reply, also mid-ride: the ride goes on and is taken up where it is when the group still
+  rides it (R248, #536)
+- [x] Dropped and restored group connections told on the moments' card, red and green (R249)
+- [x] A changed network noticed within seconds; Join again while reconnecting, in the same seat;
+  a fallback whose own connection dropped does not take over (R250, R251)
 - [x] A fallback organizer stands by while riding and takes over if the organizer is lost; the
   next one is chosen at once, and the old organizer rejoins as a rider (R187, #426)
 - [x] Voice restarts (reconnect, takeover, handover, device change) keep the microphone as it
@@ -1089,6 +1276,8 @@ main. Each step has its own PR and preserves the security limits in ADR 0035.
 - [x] The organizer chooses where everyone rides for the whole group: the invitation carries it,
   friends join without a question, and one home network warns nobody about reachability and
   lets anyone stand in as fallback organizer (R197)
+- [x] Replies wait ten minutes to be added; the organizer names a friend whose connection never
+  arrived, and the joiner reads why theirs failed, with links to the usage guide (R243, #574)
 - [x] Countdown keeps the course map, elevation and workout preview in place for organizer
   and friends; choices and shared rules lock without switching preview layouts (R204)
 - [x] Joiners see the shared activity's name while its files arrive, including after the ride
@@ -1100,6 +1289,8 @@ main. Each step has its own PR and preserves the security limits in ADR 0035.
 - [x] Organizer setup in the lobby (R238): show the fallback choice before Start, remember a
   connected friend's consent immediately, retain it across rides, explain the solo case, and replace Start
   with Cancel in the same action slot during countdown
+- [x] Withdraw a shared course or workout before the start (R252, #556): Cancel beside Start
+  stops friends' downloads and world building and returns the group to the lobby
 - [x] Automatically choose and ask a fallback in the lobby (R239), try another after a decline,
   timeout or departure, retain manual override and consent across rides, and still replace the
   fallback during a ride after the original organizer is lost
@@ -1110,6 +1301,51 @@ main. Each step has its own PR and preserves the security limits in ADR 0035.
   that cannot connect without a relay without weakening the resource or trust limits
 - **Exit:** riders behind separate routers join deliberately, ride together and continue alone
   after dropout; tests demonstrate bounded resources and complete lifecycle cleanup
+
+### Phase 14 — Authored worlds (R282–R299, #433, [ADR 0042](adr/0042-world-files.md), [ADR 0043](adr/0043-signed-licensed-worlds.md))
+
+Worlds built outside ORQWA, ridden as they are ([world-files.md](world-files.md)). Stage 1 is
+the format and riding it; the realistic Lake Biel world is built in a private repository.
+
+- [x] ADR 0042 and the format specification (`.oqx`, format 1)
+- [x] Reader and validator in `orqwa-storage`, with a fuzz target and `orqwa-cli world-check`
+- [x] Routes from a world's points (`Route::from_world`), in the world's own metres
+- [x] Library and app: `worlds/`, routes opening without building or fetching;
+  rides without positions for worlds not on Earth; no renaming, saving or group rides
+- [x] One summary card per world with combined figures and a page to choose any of its routes (R312)
+- [x] Godot: runtime glTF sections and assets, levels of detail, terrain layers, the world's
+  light and credits; textures mipmapped (GPU compression needs KTX2/Basis, not yet tested)
+- [x] A test world made by a script; the usage guide in the wiki
+- [x] World type filter and grouping; author-supplied countries per route for offline cards,
+  country search and filtering; rounded covers at any aspect ratio (R286)
+- [x] World pill beside the course name, matching the Video pill (R287)
+- [x] Explicit diffuse-only materials for dry surfaces, including terrain layers (R288)
+- [x] Linked horizon section backgrounds replace loaded ground without overlap or buried cliffs (R289)
+- [x] World cards use standard country codes and names on hover; GPX-sized covers fill the same card bounds (R290–R291)
+- [x] Optional close authored scenery loads only on Ultra, fades per object and releases on movement/downgrade (R292)
+- [x] Opt-in ground cover fades by distance and preloads ahead of its cutoff (R314)
+- [x] Authored rider and ghost lanes follow the continuous route through hairpins without a coarse road-index correction (R293)
+- [x] Sequential authored and GPX rides prepare the new entry; scene workers finish before their owner exits (R294)
+- [x] ADR 0043: signed world files, sold as downloads without activation (R295–R298)
+- [x] `orqwa-licence`: hybrid Ed25519 + ML-DSA-65 keys, root certificates, withdrawals in
+  `revocations.json` with each release; aws-lc-rs 1.19 as a direct dependency
+- [x] Signature, sizes and hashes checked in `orqwa_storage::world` before parts are read; the
+  fuzzer reaches the parsers behind the signature
+- [x] `orqwa-cli` `key-new`, `key-certify`, `world-seal` (streaming); the
+  test world sealed with the development key; `orqwa-gd` and `orqwa-cli` refuse dev keys in
+  release builds, which name them beside their version otherwise; tags need a release root
+- [x] World extensions in `world.json`, as in glTF: unknown optional ones ignored, unknown
+  required ones ask for an update (R299)
+- [x] The maintainers' roots made offline and built in (`RELEASE_ROOTS`) before a release
+- [ ] The shop page: paid worlds as downloads under their licence
+- [ ] Premium video courses in world files (R298): FFmpeg reading stored, seekable entries
+- [ ] Demo world (ADR 0043): the free-to-share, signed, unencrypted Twann – Chasseral world,
+  linked from the website and release pages for riders to download and import; no code in
+  ORQWA. The usage guide says where to get it once it is published
+- [ ] Stage 2 (private repository): Twann – Chasseral from swisstopo data, the demo world above;
+  the private repository's Lake Biel world is renamed to Twann – Chasseral (owner)
+- [ ] Stage 3: an editor; `.oqc` courses as a starting point
+- **Exit:** a rider imports a world file and rides each of its routes offline, as authored
 
 ### The name ORQWA (R102, [ADR 0026](adr/0026-the-name-orqwa.md))
 The project is named ORQWA (orca, torque and watt).

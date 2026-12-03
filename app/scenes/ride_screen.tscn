@@ -97,10 +97,9 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 58)
 layout_mode = 2
 script = ExtResource("3_profile")
+shows_progress = true
 
-[node name="Toast" type="PanelContainer" parent="."]
-unique_name_in_owner = true
-visible = false
+[node name="RideNotices" type="VBoxContainer" parent="."]
 layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
@@ -108,10 +107,29 @@ anchor_right = 0.5
 offset_left = -220.0
 offset_top = 24.0
 offset_right = 220.0
-offset_bottom = 64.0
 grow_horizontal = 2
+mouse_filter = 2
+theme_override_constants/separation = 8
 
-[node name="ToastLabel" type="Label" parent="Toast"]
+[node name="PauseBanner" type="PanelContainer" parent="RideNotices"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+
+[node name="PauseStatus" type="Label" parent="RideNotices/PauseBanner"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Paused"
+
+[node name="Toast" type="PanelContainer" parent="RideNotices"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="ToastLabel" type="Label" parent="RideNotices/Toast"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 14

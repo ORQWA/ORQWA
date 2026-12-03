@@ -4,6 +4,7 @@ use orqwa_devices::fake::FakeRider;
 use orqwa_domain::profile::Avatar;
 use orqwa_domain::units::{Kilograms, Rpm, Watts};
 use orqwa_net::code::{ConnectionMode, Setup};
+use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -153,7 +154,17 @@ fn independent_failures_keep_retry_state_and_each_occurrence_is_reported_once() 
 }
 #[track_caller]
 fn wait(host: &mut App, peer: &mut App, condition: impl Fn(&App, &App) -> bool) {
-    let until = Instant::now() + Duration::from_secs(20);
+    wait_up_to(Duration::from_secs(20), host, peer, condition);
+}
+
+/// [`wait`] for up to `limit`.
+fn wait_up_to(
+    limit: Duration,
+    host: &mut App,
+    peer: &mut App,
+    condition: impl Fn(&App, &App) -> bool,
+) {
+    let until = Instant::now() + limit;
     while Instant::now() < until {
         host.update(Duration::from_millis(16));
         peer.update(Duration::from_millis(16));
@@ -261,11 +272,12 @@ fn buffered_group_positions_never_replace_live_telemetry_recording_or_assistance
 }
 
 #[test]
-fn pasted_replies_add_friends_or_say_why_not_and_a_late_reply_runs_out_quietly() {
+fn pasted_replies_add_friends_or_say_why_not_and_an_unreached_friend_is_named() {
     let (one, two, three) = (Directory::new(), Directory::new(), Directory::new());
     let (mut host, mut peer, mut late) = (one.app(), two.app(), three.app());
     let mut quick = options();
     quick.window = Duration::from_secs(1);
+    quick.reply = Duration::from_secs(1);
     host.group_open(None, quick.clone()).unwrap();
     wait(&mut host, &mut peer, |host, _| {
         !host.group().invite.is_empty()
@@ -297,7 +309,8 @@ fn pasted_replies_add_friends_or_say_why_not_and_a_late_reply_runs_out_quietly()
     wait(&mut host, &mut peer, |host, _| {
         host.group().refusal == Refusal::Again
     });
-    // A friend whose computer never connects runs out after the reply's minute, here one second.
+    // A friend whose computer never connects once added is named, after the organizer's
+    // connection window, here one second (#574).
     late.group_open(Some(host.group().invite), options())
         .unwrap();
     wait(&mut host, &mut late, |_, late| {
@@ -307,17 +320,22 @@ fn pasted_replies_add_friends_or_say_why_not_and_a_late_reply_runs_out_quietly()
     late.group_leave();
     host.group_admit(&gone).unwrap();
     wait(&mut host, &mut late, |host, _| {
-        host.group().refusal == Refusal::Late
+        host.group().refusal == Refusal::Unreached
     });
+    assert_eq!(host.group().refused, "Rider", "the reply names whom");
     assert_eq!(host.group().admitting, 0);
     assert_eq!(host.group().error, "");
-    // The joiner not added in time is told so, without a failure, and may make a new reply.
+    // The joiner not added in time is told why, without a failure, and may make a new reply.
     late.group_open(Some(host.group().invite), quick).unwrap();
     wait(&mut host, &mut late, |_, late| {
         late.group().phase == Phase::Failed
     });
     assert!(late.group().reply_expired);
-    assert!(late.group().error.is_empty(), "{}", late.group().error);
+    assert!(
+        !late.group().error.is_empty(),
+        "the reason is kept beside it"
+    );
+    assert!(late.group().failure.is_none(), "not raised as a failure");
 }
 
 #[test]
@@ -424,6 +442,10 @@ fn late_workout_entry_is_explicit_and_records_only_the_riders_own_effort() {
 }
 
 fn start_shared_workout(host: &mut App, peer: &mut App) {
+    start_shared_workout_with(host, peer, options());
+}
+
+fn start_shared_workout_with(host: &mut App, peer: &mut App, organizer: ConnectOptions) {
     for app in [&mut *host, &mut *peer] {
         app.connect_trainer(TrainerChoice::Fake(FakeRider {
             power: Watts(180.0),
@@ -432,7 +454,7 @@ fn start_shared_workout(host: &mut App, peer: &mut App) {
         }))
         .unwrap();
     }
-    host.group_open(None, options()).unwrap();
+    host.group_open(None, organizer).unwrap();
     wait(host, peer, |host, _| !host.group().invite.is_empty());
     peer.group_open(Some(host.group().invite), options())
         .unwrap();
@@ -590,6 +612,192 @@ fn a_rider_whose_connection_is_lost_rejoins_by_themselves_and_takes_up_the_group
     host.group_leave();
 }
 
+/// Ends the peer's connection to the group mid-ride, as when its seat is given up after
+/// five minutes without a connection, and has the peer join again with a fresh reply.
+/// Returns the seat it had.
+fn join_again(host: &mut App, peer: &mut App) -> u8 {
+    assert!(
+        !peer.group_can_rejoin(),
+        "a connected friend has nothing to join again"
+    );
+    let seat = peer.group().me;
+    peer.group_command(Command::EndConnection).unwrap();
+    wait(host, peer, |_, p| p.group().phase == Phase::Ended);
+    assert!(peer.group_can_rejoin());
+    assert!(
+        !host.group_can_rejoin(),
+        "the organizer has no invitation to join with"
+    );
+    assert!(peer.ride.is_some(), "the ride goes on alone");
+    peer.group_rejoin().unwrap();
+    wait(host, peer, |_, p| !p.group().reply.is_empty());
+    assert!(peer.group_rides_alone(), "{}", peer.group().phase.key());
+    host.group_admit(&peer.group().reply).unwrap();
+    seat
+}
+
+#[test]
+fn a_friend_whose_connection_ended_joins_again_and_rides_on_where_they_are() {
+    let from = Directory::new();
+    let to = Directory::new();
+    let mut host = from.app();
+    let mut peer = to.app();
+    start_shared_workout(&mut host, &mut peer);
+    wait(&mut host, &mut peer, |h, p| {
+        p.group().phase == Phase::Riding && h.group_view().riders.len() == 1
+    });
+    let seat = join_again(&mut host, &mut peer);
+    let alone = peer.ride_state().unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        !p.group_rides_alone()
+            && h.group_view().riders.len() == 1
+            && p.group_view().riders.len() == 1
+    });
+    assert_eq!(peer.group().me, seat, "the friend has their old seat back");
+    let state = peer.ride_state().unwrap();
+    assert!(
+        state.elapsed > alone.elapsed && state.distance.0 >= alone.distance.0,
+        "the ride was taken up, not started again"
+    );
+    assert!(!peer.group_waits_for_ride());
+    // The group's workout clock holds the ride again: the organizer pauses for everyone.
+    host.group_workout_pause(true).unwrap();
+    wait(&mut host, &mut peer, |_, p| {
+        p.ride_state().unwrap().workout.unwrap().paused
+    });
+    peer.group_leave();
+    host.group_leave();
+}
+
+#[test]
+fn a_removed_friend_or_one_whose_organizer_ended_the_group_cannot_join_again() {
+    for removed in [true, false] {
+        let from = Directory::new();
+        let to = Directory::new();
+        let mut host = from.app();
+        let mut peer = to.app();
+        start_shared_workout(&mut host, &mut peer);
+        wait(&mut host, &mut peer, |_, p| {
+            p.group().phase == Phase::Riding
+        });
+        let seat = usize::from(peer.group().me);
+        if removed {
+            host.group_remove(peer.group().me).unwrap();
+        } else {
+            host.group_leave();
+        }
+        wait(&mut host, &mut peer, |h, p| {
+            p.group().phase == Phase::Ended && (!removed || h.group().roster[seat].is_none())
+        });
+        // #536: the friend reads why, and only a lost connection offers Join again.
+        let ending = if removed {
+            Ending::Removed
+        } else {
+            Ending::Ended
+        };
+        assert_eq!(peer.group().ending, ending);
+        assert_eq!(peer.group().error, "", "the ending says it all (#700)");
+        if removed {
+            assert_eq!(host.group().error, "", "removing a rider is no error");
+        }
+        assert!(!peer.group_can_rejoin());
+        assert!(peer.group_rejoin().is_err());
+        assert!(peer.ride.is_some(), "the ride goes on alone");
+        peer.group_leave();
+        host.group_leave();
+    }
+}
+
+#[test]
+fn a_friend_whose_network_changed_joins_again_while_reconnecting_and_keeps_their_seat() {
+    let from = Directory::new();
+    let to = Directory::new();
+    let mut host = from.app();
+    let mut peer = to.app();
+    start_shared_workout(&mut host, &mut peer);
+    wait(&mut host, &mut peer, |_, p| {
+        p.group().phase == Phase::Riding
+    });
+    let seat = peer.group().me;
+    assert!(
+        !peer.group_can_rejoin(),
+        "a connected friend has nothing to join again"
+    );
+    // #536: reconnecting from sockets whose network is gone cannot work; a new reply can.
+    peer.group_command(Command::MoveNetwork).unwrap();
+    // Everyone sees how long the friend is away, from the update after the drop.
+    wait(&mut host, &mut peer, |h, p| {
+        p.group().moved && p.group_can_rejoin() && h.group_away_for(usize::from(seat)).is_some()
+    });
+    peer.group_rejoin().unwrap();
+    // Where the organizer's network lets the new address in, as here, the friend is back in
+    // the held seat before the organizer adds anything; otherwise the reply gets them in.
+    wait(&mut host, &mut peer, |_, p| {
+        !p.group().reply.is_empty() || !p.group_rides_alone()
+    });
+    if peer.group_rides_alone() {
+        host.group_admit(&peer.group().reply).unwrap();
+    }
+    wait(&mut host, &mut peer, |h, p| {
+        !p.group_rides_alone() && !h.group().away[usize::from(seat)]
+    });
+    assert_eq!(peer.group().me, seat, "the friend keeps their seat");
+    assert_eq!(
+        host.group().admitting,
+        0,
+        "they came back to it, not as someone new"
+    );
+    assert_eq!(host.group_away_for(usize::from(seat)), None);
+    peer.group_leave();
+    host.group_leave();
+}
+
+#[test]
+fn a_friend_joining_again_while_the_group_rides_something_else_rides_on_alone() {
+    let from = Directory::new();
+    let to = Directory::new();
+    let mut host = from.app();
+    let mut peer = to.app();
+    start_shared_workout(&mut host, &mut peer);
+    wait(&mut host, &mut peer, |_, p| {
+        p.group().phase == Phase::Riding
+    });
+    peer.group_command(Command::EndConnection).unwrap();
+    wait(&mut host, &mut peer, |_, p| p.group().phase == Phase::Ended);
+    // Meanwhile the group ends its workout and chooses another one.
+    host.group_end_activity().unwrap();
+    wait(&mut host, &mut peer, |h, _| {
+        h.ride.is_none() && h.group().phase == Phase::Waiting
+    });
+    host.group_select(None, Some("builtin:sweet-spot-3x10"))
+        .unwrap();
+    wait(&mut host, &mut peer, |h, _| h.group().prepared);
+    let workout = peer.ride_state().unwrap().workout.unwrap();
+    peer.group_rejoin().unwrap();
+    wait(&mut host, &mut peer, |_, p| !p.group().reply.is_empty());
+    host.group_admit(&peer.group().reply).unwrap();
+    wait(&mut host, &mut peer, |_, p| p.group_waits_for_ride());
+    for _ in 0..30 {
+        host.update(Duration::from_millis(16));
+        peer.update(Duration::from_millis(16));
+    }
+    let state = peer.ride_state().expect("the ride goes on");
+    assert!(peer.group_rides_alone() && peer.group_waits_for_ride());
+    assert!(
+        !peer.group().prepared,
+        "nothing is prepared while the ride goes on"
+    );
+    // Recovery ramps gently; the group's sweet spot plan would set another step's power.
+    let own = state.workout.unwrap();
+    assert_eq!(own.progress.unwrap().step, workout.progress.unwrap().step);
+    assert!(
+        (own.target_power.unwrap().0 - workout.target_power.unwrap().0).abs() < 2.0,
+        "the ride keeps its own workout"
+    );
+    peer.group_leave();
+    host.group_leave();
+}
+
 #[test]
 fn changing_devices_restarts_voice_with_the_microphone_as_it_was() {
     let from = Directory::new();
@@ -650,11 +858,49 @@ fn a_rider_reconnecting_keeps_the_start_and_an_organizer_change_waiting() {
     let mut riding = Snapshot {
         phase: Phase::Riding,
         start: Some(Instant::now()),
+        workout_clock: Some(orqwa_net::lobby::WorkoutClock {
+            revision: 1,
+            sequence: 1,
+            elapsed: Duration::ZERO,
+            at: Instant::now(),
+            paused: false,
+        }),
         ..lobby.clone()
     };
     assert!(!riding.can_handover());
     riding.away[1] = false;
     assert!(riding.can_handover());
+    // R302, #699: a friend whose reply was added connects to this organizer only.
+    riding.admitting = 1;
+    assert!(!riding.can_handover());
+    riding.admitting = 0;
+    assert!(riding.can_handover());
+}
+
+#[test]
+fn an_organizer_change_waits_while_an_added_friend_is_still_connecting() {
+    // R302, #699: the friend's reply admits them at this organizer only.
+    let (one, two, three) = (Directory::new(), Directory::new(), Directory::new());
+    let (mut host, mut peer, mut late) = (one.app(), two.app(), three.app());
+    let mut organizer = options();
+    organizer.window = Duration::from_secs(2);
+    start_shared_workout_with(&mut host, &mut peer, organizer);
+    wait(&mut host, &mut peer, |host, _| host.group().can_handover());
+    late.group_open(Some(host.group().invite), options())
+        .unwrap();
+    wait(&mut host, &mut late, |_, late| {
+        !late.group().reply.is_empty()
+    });
+    let reply = late.group().reply;
+    // Their computer goes away before connecting, as it may at any step of joining.
+    late.group_leave();
+    host.group_admit(&reply).unwrap();
+    wait(&mut host, &mut peer, |host, _| host.group().admitting == 1);
+    assert!(!host.group().can_handover());
+    assert!(host.group_handover(1).is_err(), "the change is refused too");
+    wait(&mut host, &mut peer, |host, _| {
+        host.group().admitting == 0 && host.group().can_handover()
+    });
 }
 
 #[track_caller]
@@ -1053,6 +1299,126 @@ fn when_the_organizer_leaves_the_fallback_takes_over_with_voice_as_it_was() {
     ben.group_leave();
 }
 
+/// Three riders with Anna standing in as fallback on every rider's screen.
+fn ride_in_three_with_anna_standing_by(host: &mut App, anna: &mut App, ben: &mut App) {
+    ride_in_three(host, anna, ben);
+    wait3([&mut *host, &mut *anna, &mut *ben], |_, a, _| {
+        a.group().standby_offer
+    });
+    anna.group_handover_answer(true).unwrap();
+    let fallback = anna.group().me;
+    wait3([host, anna, ben], |h, a, b| {
+        [h, a, b]
+            .iter()
+            .all(|app| app.group().fallback == Some(fallback))
+    });
+}
+
+#[test]
+fn a_removed_fallback_is_told_they_were_removed_instead_of_taking_over() {
+    let directories = [Directory::new(), Directory::new(), Directory::new()];
+    let [mut host, mut anna, mut ben] = directories.each_ref().map(Directory::app);
+    ride_in_three_with_anna_standing_by(&mut host, &mut anna, &mut ben);
+    let seat = anna.group().me;
+    host.group_remove(seat).unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |_, a, _| {
+        a.group().phase == Phase::Ended
+    });
+    // #697, R248/R249: removal is not a lost organizer, whoever stands by.
+    assert_eq!(anna.group().ending, Ending::Removed);
+    assert!(!anna.group().host, "a removed rider organizes nothing");
+    assert!(!anna.group_can_rejoin());
+    assert_eq!(anna.group().error, "");
+    assert!(anna.ride.is_some(), "the ride goes on alone");
+    wait3([&mut host, &mut anna, &mut ben], |h, _, b| {
+        [h, b].iter().all(|app| {
+            app.group().organizer == h.group().me
+                && app.group().roster[usize::from(seat)].is_none()
+                && app.group().phase == Phase::Riding
+        })
+    });
+    assert!(!ben.group().host, "the organizer is still there");
+    for app in [&host, &ben] {
+        assert_eq!(app.group().error, "", "removing a rider is no error");
+    }
+    anna.group_leave();
+    ben.group_leave();
+    host.group_leave();
+}
+
+#[test]
+fn a_friend_removed_while_a_fallback_stands_by_reads_only_that_they_were_removed() {
+    let directories = [Directory::new(), Directory::new(), Directory::new()];
+    let [mut host, mut anna, mut ben] = directories.each_ref().map(Directory::app);
+    ride_in_three_with_anna_standing_by(&mut host, &mut anna, &mut ben);
+    let seat = ben.group().me;
+    host.group_remove(seat).unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |h, _, b| {
+        b.group().phase == Phase::Ended && h.group().roster[usize::from(seat)].is_none()
+    });
+    // #700, R249: no error from the standby link the removal ends.
+    assert_eq!(ben.group().ending, Ending::Removed);
+    assert_eq!(ben.group().error, "");
+    assert!(!ben.group().host);
+    assert!(
+        !anna.group().host,
+        "the fallback still only stands by, the organizer is still there"
+    );
+    assert_eq!(host.group().error, "", "removing a rider is no error");
+    ben.group_leave();
+    anna.group_leave();
+    host.group_leave();
+}
+
+#[test]
+fn after_a_takeover_a_friend_joins_the_new_organizer_again_in_their_seat() {
+    let directories = [Directory::new(), Directory::new(), Directory::new()];
+    let [mut host, mut anna, mut ben] = directories.each_ref().map(Directory::app);
+    ride_in_three(&mut host, &mut anna, &mut ben);
+    wait3([&mut host, &mut anna, &mut ben], |_, a, _| {
+        a.group().standby_offer
+    });
+    anna.group_handover_answer(true).unwrap();
+    let fallback = anna.group().me;
+    wait3([&mut host, &mut anna, &mut ben], |h, a, b| {
+        [h, a, b]
+            .iter()
+            .all(|app| app.group().fallback == Some(fallback))
+    });
+    let invitation = ben.group_joined_with();
+    host.group_leave();
+    wait3([&mut host, &mut anna, &mut ben], |_, a, b| {
+        a.group().host && b.group().organizer == fallback && b.group().phase == Phase::Riding
+    });
+    // #536: Ben would join the new organizer again, never the one who left.
+    assert_ne!(ben.group_joined_with(), invitation);
+    assert!(
+        anna.group_joined_with().is_empty(),
+        "the organizer joins nobody"
+    );
+    let seat = ben.group().me;
+    ben.group_command(Command::EndConnection).unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |_, _, b| {
+        b.group().phase == Phase::Ended
+    });
+    assert!(
+        ben.group_can_rejoin(),
+        "the organizer left, but the group went on"
+    );
+    ben.group_rejoin().unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |_, _, b| {
+        !b.group().reply.is_empty()
+    });
+    anna.group_admit(&ben.group().reply).unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |_, a, b| {
+        !b.group_rides_alone() && a.group_view().riders.len() == 1
+    });
+    assert_eq!(ben.group().me, seat, "Ben has his seat back");
+    assert_eq!(anna.group().admitting, 0);
+    anna.group_leave();
+    ben.group_leave();
+}
+
 #[test]
 #[allow(clippy::too_many_lines)] // consent, rollback, two authority changes and late entry share one real group lifecycle
 fn planned_handover_requires_consent_and_preserves_riding_and_workout_authority() {
@@ -1239,7 +1605,9 @@ fn assistance_fixture() -> (Directory, App, Snapshot, Instant) {
         },
         now,
     ));
-    app.group.as_mut().unwrap().effect_at = now;
+    let group = app.group.as_mut().unwrap();
+    group.effect_at = now;
+    group.launched = true;
     (directory, app, snapshot, now)
 }
 
@@ -1469,6 +1837,61 @@ fn a_new_unassisted_group_ride_does_not_inherit_the_previous_rides_effects() {
         host.abort_ride();
         peer.abort_ride();
     }
+}
+
+#[test]
+fn joiners_see_the_organizers_assistance_choices_whenever_they_are_made() {
+    // #557: a joiner's lobby showed "Drafting on · Keep together on" whatever the organizer chose.
+    let (from, to) = (Directory::new(), Directory::new());
+    let (mut host, mut peer) = (from.app(), to.app());
+    let workout = host
+        .save_workout(
+            &orqwa_domain::workout::Plan {
+                name: "Assistance choices".into(),
+                steps: vec![orqwa_domain::workout::Step {
+                    duration: Duration::from_secs(600),
+                    target: orqwa_domain::workout::Target::Free,
+                    cadence: None,
+                }],
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    host.group_open(None, options()).unwrap();
+    wait(&mut host, &mut peer, |h, _| !h.group().invite.is_empty());
+    peer.group_open(Some(host.group().invite), options())
+        .unwrap();
+    wait(&mut host, &mut peer, |_, p| !p.group().reply.is_empty());
+    host.group_admit(&peer.group().reply).unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().roster.iter().flatten().count() == 2 && p.group().phase == Phase::Waiting
+    });
+    let off = Assistance {
+        drafting: false,
+        keep_together: false,
+    };
+    let only_drafting = Assistance {
+        drafting: true,
+        keep_together: false,
+    };
+    // Before anything is selected.
+    host.group_assistance(off.drafting, off.keep_together)
+        .unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().assistance == off && p.group().assistance == off
+    });
+    // Selecting keeps them, and so does a change while the selection is being prepared.
+    host.group_select(None, Some(&workout)).unwrap();
+    host.group_assistance(only_drafting.drafting, only_drafting.keep_together)
+        .unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().prepared
+            && p.group().prepared
+            && [h, p].iter().all(|a| a.group().assistance == only_drafting)
+    });
+    host.group_leave();
+    peer.group_leave();
 }
 
 #[test]
@@ -2017,6 +2440,148 @@ fn library(to: &Directory) -> Vec<PathBuf> {
 }
 
 #[test]
+fn a_rider_is_ready_once_the_surroundings_of_the_groups_start_are_built() {
+    // ADR 0040, 2d: Ready means the whole-route preparation is done and the chunks the scene
+    // draws around the group's start are finished; the rest is built while the group rides.
+    let from = Directory::new();
+    let idle_directory = Directory::new();
+    let mut host = from.app();
+    let mut idle = idle_directory.app();
+    host.set_group_upload_radius(Meters(0.0));
+    host.group_open(None, options()).unwrap();
+    wait(&mut host, &mut idle, |h, _| !h.group().invite.is_empty());
+    host.group_select(Some(sample_course()), None).unwrap();
+    // An unoptimized build of a real course's surroundings, as `run_until` allows for.
+    wait_up_to(Duration::from_secs(120), &mut host, &mut idle, |h, _| {
+        h.group().prepared
+    });
+
+    let chunks = host.world_chunks().expect("ridden from its store");
+    assert!(!chunks.complete(), "the rest is still being built");
+    let (east, north) = host.ride_start_position(false).unwrap();
+    let plan = orqwa_world::chunk_plan(chunks.centres(), Meters(east), Meters(north), Meters(0.0));
+    assert!(plan.nearby > 0);
+    for &index in &plan.indices[..plan.nearby] {
+        assert!(
+            chunks.finished(index),
+            "chunk {index} at the start not finished"
+        );
+    }
+    host.group_leave();
+}
+
+#[test]
+fn a_ride_going_on_alone_keeps_building_its_world_when_the_group_ends_its_activity() {
+    // #536 with ADR 0040, 2d: the group's course is ridden while its world is built, and a
+    // friend who joined again rides it on alone. The group ending what it rides instead must
+    // not take that world away mid-ride.
+    let from = Directory::new();
+    let to = Directory::new();
+    let mut host = from.app();
+    let mut peer = to.app();
+    // 120 km, far more than is built while the test rides it.
+    let mut gpx = String::from("<gpx><trk><name>Alone</name><trkseg>");
+    for i in 0..=12_000_u32 {
+        let lat = 46.0 + f64::from(i) * 10.0 / 111_195.0;
+        let _ = write!(gpx, r#"<trkpt lat="{lat}" lon="7"><ele>500</ele></trkpt>"#);
+    }
+    gpx.push_str("</trkseg></trk></gpx>");
+    let route = from.0.join("alone.gpx");
+    std::fs::write(&route, gpx).unwrap();
+    host.load_route(route, true);
+    // The course file holds the route, not its world: it is saved once the world's start is
+    // built. An import waits for every chunk first, over 2000 here, which an unoptimized
+    // build under a parallel test run does not finish within `run_until`'s limit.
+    host.world_ahead.1 = Meters(0.0);
+    crate::tests::run_until(&mut host, |e| {
+        matches!(e, crate::AppEvent::WorldReady { .. })
+    });
+    host.save_course().unwrap();
+    let events =
+        crate::tests::run_until(&mut host, |e| matches!(e, crate::AppEvent::CourseAdded(_)));
+    let Some(crate::AppEvent::CourseAdded(course)) = events.last() else {
+        unreachable!()
+    };
+    let course = course.clone();
+    for app in [&mut host, &mut peer] {
+        app.connect_trainer(TrainerChoice::Fake(FakeRider {
+            power: Watts(180.0),
+            cadence: Rpm(85.0),
+            heart: None,
+        }))
+        .unwrap();
+        app.set_group_upload_radius(Meters(0.0));
+    }
+    host.group_open(None, options()).unwrap();
+    wait(&mut host, &mut peer, |h, _| !h.group().invite.is_empty());
+    peer.group_open(Some(host.group().invite), options())
+        .unwrap();
+    wait(&mut host, &mut peer, |_, p| !p.group().reply.is_empty());
+    host.group_admit(&peer.group().reply).unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().roster.iter().flatten().count() == 2 && p.group().phase == Phase::Waiting
+    });
+    host.group_select(Some(course), None).unwrap();
+    wait_up_to(Duration::from_secs(120), &mut host, &mut peer, |h, p| {
+        h.group().prepared && p.group().prepared
+    });
+    host.group_ready(true).unwrap();
+    peer.group_ready(true).unwrap();
+    wait(&mut host, &mut peer, |h, _| h.group().can_start());
+    host.group_start().unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.ride_state().is_some() && p.ride_state().is_some()
+    });
+
+    let chunks = std::sync::Arc::clone(peer.chunks.as_ref().expect("the course's world"));
+    assert!(!chunks.complete(), "the rest is still being built");
+    let keeps_its_world = |peer: &App| {
+        assert!(peer.ride.is_some(), "the ride goes on alone");
+        assert!(
+            peer.chunks
+                .as_ref()
+                .is_some_and(|ridden| std::sync::Arc::ptr_eq(ridden, &chunks)),
+            "the ride keeps its world"
+        );
+        assert!(
+            peer.loading.as_ref().is_some_and(|job| !job.is_finished()) || chunks.complete(),
+            "its world goes on being built"
+        );
+    };
+
+    // The friend's connection ends; meanwhile the group leaves the course for a workout.
+    peer.group_command(Command::EndConnection).unwrap();
+    wait(&mut host, &mut peer, |_, p| p.group().phase == Phase::Ended);
+    host.group_end_activity().unwrap();
+    wait(&mut host, &mut peer, |h, _| {
+        h.ride.is_none() && h.group().phase == Phase::Waiting
+    });
+    host.group_select(None, Some("builtin:recovery-30"))
+        .unwrap();
+    wait(&mut host, &mut peer, |h, _| h.group().prepared);
+    host.group_ready(true).unwrap();
+    wait(&mut host, &mut peer, |h, _| h.group().can_start());
+    host.group_start().unwrap();
+    wait(&mut host, &mut peer, |h, _| h.ride_state().is_some());
+    // Joining again, the friend hears of the course's end and rides it on alone.
+    peer.group_rejoin().unwrap();
+    wait(&mut host, &mut peer, |_, p| !p.group().reply.is_empty());
+    host.group_admit(&peer.group().reply).unwrap();
+    wait(&mut host, &mut peer, |_, p| p.group_waits_for_ride());
+    assert!(peer.group_rides_alone());
+    keeps_its_world(&peer);
+
+    // And of the workout's end, too.
+    host.group_end_activity().unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.ride.is_none() && p.group().phase == Phase::Waiting
+    });
+    keeps_its_world(&peer);
+    peer.group_leave();
+    host.group_leave();
+}
+
+#[test]
 fn a_late_lobby_admission_receives_the_already_selected_course_without_a_local_copy() {
     let to = Directory::new();
     let downloaded = course_on_joining(&to, |_| {});
@@ -2025,6 +2590,60 @@ fn a_late_lobby_admission_receives_the_already_selected_course_without_a_local_c
         std::fs::read(sample_course()).unwrap(),
         std::fs::read(downloaded).unwrap()
     );
+}
+
+#[test]
+fn the_organizer_withdraws_a_shared_course_while_friends_still_prepare_it() {
+    // #556: the organizer need not wait for everyone to be ready to change their mind.
+    let from = Directory::new();
+    let to = Directory::new();
+    let mut host = from.app();
+    let mut peer = to.app();
+    host.group_open(None, options()).unwrap();
+    wait(&mut host, &mut peer, |h, _| !h.group().invite.is_empty());
+    peer.group_open(Some(host.group().invite), options())
+        .unwrap();
+    wait(&mut host, &mut peer, |_, p| !p.group().reply.is_empty());
+    host.group_admit(&peer.group().reply).unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().roster.iter().flatten().count() == 2 && p.group().phase == Phase::Waiting
+    });
+    assert!(
+        !host.group().can_cancel_activity(),
+        "nothing is shared to withdraw"
+    );
+    host.group_select(Some(sample_course()), None).unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().can_cancel_activity()
+            && matches!(p.group().phase, Phase::Downloading | Phase::Preparing)
+    });
+    assert!(
+        peer.group_end_activity().is_err(),
+        "only the organizer withdraws the group's course"
+    );
+    host.group_end_activity().unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().phase == Phase::Waiting && p.group().phase == Phase::Waiting
+    });
+    for app in [&host, &peer] {
+        let status = app.group();
+        assert!(status.selection.is_none() && status.course.is_none());
+        assert!(!status.prepared && !status.ready.contains(&true));
+        assert!(app.group.as_ref().unwrap().preparing.is_none());
+        assert_eq!(status.roster.iter().flatten().count(), 2);
+    }
+    // What was withdrawn is not prepared afterwards, and something else can be shared.
+    for _ in 0..60 {
+        host.update(Duration::from_millis(16));
+        peer.update(Duration::from_millis(16));
+        assert!(peer.group().selection.is_none() && peer.world.is_none());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    host.group_select(None, Some("builtin:recovery-30"))
+        .unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().prepared && p.group().prepared && p.group().course.is_none()
+    });
 }
 
 #[test]
@@ -2520,4 +3139,88 @@ fn late_course_entry_saves_only_ridden_distance_and_no_skipped_speed_records() {
             .all(|sample| sample.power == Some(Watts(200.0)))
     );
     assert!((samples.last().unwrap().distance.0 - (full_distance - entry.0)).abs() < 1.0);
+}
+
+/// Stops each app's runtime for `time`, as a frozen process stops: both its workers block, so
+/// nothing of the app runs, its connections included, while the operating system keeps the
+/// packets that arrive.
+fn stall(apps: &[&App], time: Duration) {
+    for app in apps {
+        let both = std::sync::Arc::new(std::sync::Barrier::new(2));
+        for _ in 0..2 {
+            let both = both.clone();
+            drop(app.runtime.spawn(async move {
+                both.wait();
+                std::thread::sleep(time);
+            }));
+        }
+    }
+}
+
+/// #696, R303: the fallback and a friend whose computers stall for ten seconds ride on with
+/// the organizer, who can still reach them, rather than splitting off as a second group.
+#[test]
+fn a_fallback_and_a_friend_whose_computers_stall_stay_with_the_organizer() {
+    ride_through_a_stall(true);
+}
+
+/// #696, R303: a fallback whose computer stalls alone takes nobody over either.
+#[test]
+fn a_fallback_whose_computer_stalls_stays_with_the_organizer() {
+    ride_through_a_stall(false);
+}
+
+/// The organizer, a fallback and Ben ride; the fallback's computer stalls for ten seconds,
+/// Ben's too if `with_ben`. Afterwards everyone rides on with the organizer.
+fn ride_through_a_stall(with_ben: bool) {
+    let directories = [Directory::new(), Directory::new(), Directory::new()];
+    let [mut host, mut anna, mut ben] = directories.each_ref().map(Directory::app);
+    ride_in_three(&mut host, &mut anna, &mut ben);
+    wait3([&mut host, &mut anna, &mut ben], |_, a, _| {
+        a.group().standby_offer
+    });
+    anna.group_handover_answer(true).unwrap();
+    let fallback = anna.group().me;
+    wait3([&mut host, &mut anna, &mut ben], |h, a, b| {
+        [h, a, b]
+            .iter()
+            .all(|app| app.group().fallback == Some(fallback))
+    });
+    let organizer = host.group().me;
+    let stalled = Duration::from_secs(10);
+    if with_ben {
+        stall(&[&anna, &ben], stalled);
+    } else {
+        stall(&[&anna], stalled);
+    }
+    let resumed = Instant::now() + stalled;
+    while Instant::now() < resumed {
+        host.update(Duration::from_millis(16));
+        if !with_ben {
+            ben.update(Duration::from_millis(16));
+        }
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    // Long enough for a takeover, which a standing fallback starts at once.
+    let watched = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < watched {
+        for app in [&mut host, &mut anna, &mut ben] {
+            app.update(Duration::from_millis(16));
+        }
+        for app in [&anna, &ben] {
+            let group = app.group();
+            assert!(
+                !group.host && group.organizer == organizer && group.phase == Phase::Riding,
+                "{} host {} organizer {} error {:?}",
+                group.phase.key(),
+                group.host,
+                group.organizer,
+                group.error
+            );
+        }
+        assert_eq!(host.group().roster.iter().flatten().count(), 3);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    anna.group_leave();
+    ben.group_leave();
 }

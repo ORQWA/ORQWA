@@ -72,6 +72,10 @@ async fn regional_rides_place_houses_and_only_mapped_castles_offline() {
             height: None,
             levels: Some(2.0),
             color: None,
+            min_height: None,
+            in_parts: false,
+            kind: None,
+            shape: None,
         };
         let map = MapData {
             buildings: vec![
@@ -373,6 +377,7 @@ async fn road_profiles_render_fixture() {
                     ramp,
                     oneway: kind == RoadKind::Motorway,
                     roundabout: false,
+                    layer: 0,
                 },
                 line: vec![at(east, -20.0), at(east, 1020.0)],
                 structure: None,
@@ -467,6 +472,12 @@ async fn terrain_surrounds_the_route() {
             x.abs() < 2000.0 && (-2700.0..1700.0).contains(&z),
             "{x}, {z}"
         );
+        // Its ground is its square: what is known of a chunk without reading it (ADR 0040).
+        #[allow(clippy::cast_possible_truncation)] // 240 m
+        let half = (CHUNK_SIZE / 2.0) as f32;
+        for [x, _, z] in &chunk.mesh.vertices {
+            assert!(x.abs() <= half && z.abs() <= half, "{x}, {z}");
+        }
     }
     assert_eq!(world.fallback_samples, 0);
 }
@@ -659,47 +670,92 @@ async fn streets_meeting_the_road_ridden_get_kerbs_at_its_edge() {
 async fn streets_on_a_hillside_are_level_across_the_ground_shaped_around_them() {
     use orqwa_osm::{Road, RoadClass};
 
-    // #116: a street along the hillside, which rises 10 % eastwards. It lay tilted with the
-    // slope, its uphill edge half a metre above its downhill one.
+    // #116: streets along the hillside, which rises 10 % eastwards. They lay tilted with the
+    // slope, their uphill edge half a metre above their downhill one. One lies near the ride,
+    // one far from it, where the ground under its shelf is split more coarsely (ADR 0031).
+    // Both lie off the 16 m grid, so pieces at their edges lean where the ground is coarser.
+    let (near, far) = (87.0_f32, 407.0_f32);
     let world = world(&MapData {
-        roads: vec![Road {
-            class: RoadClass::Street,
-            details: orqwa_osm::RoadDetails::default(),
-            line: vec![at(200.0, 100.0), at(200.0, 900.0)],
-            structure: None,
-        }],
+        roads: [near, far]
+            .map(|street| Road {
+                class: RoadClass::Street,
+                details: orqwa_osm::RoadDetails::default(),
+                line: vec![at(f64::from(street), 100.0), at(f64::from(street), 900.0)],
+                structure: None,
+            })
+            .to_vec(),
         ..MapData::default()
     })
     .await;
 
-    // The natural ground at the street's centre line.
-    let level = 500.0 + 0.1 * 200.0;
-    for north in (200..=800).step_by(50) {
-        let z = -(north as f32);
-        let edge = |x: f32| street_at(&world, x, z).expect("the street");
-        let (west, east) = (edge(200.0 - 2.5), edge(200.0 + 2.5));
+    for street in [near, far] {
+        // The natural ground at the street's centre line.
+        let level = 500.0 + 0.1 * street;
+        // Far off, the 5.3 m pieces under its edges reach past its levelled verge onto the
+        // bank and lean the street by a few centimetres across (#116's was half a metre):
+        // a 1 % cross slope, which nobody sees from 120 m.
+        let tilt = if street == far { 0.05 } else { 0.02 };
+        for north in (200..=800).step_by(50) {
+            let z = -(north as f32);
+            let edge = |x: f32| street_at(&world, x, z).expect("the street");
+            let (west, east) = (edge(street - 2.5), edge(street + 2.5));
+            assert!(
+                (west - east).abs() < tilt,
+                "a tilted street at {street}, {north}: {west} west, {east} east"
+            );
+            assert!((west - level).abs() < 0.15, "the street at {west}");
+            // Near the ride, the ground beside it level with it, then back on the natural slope
+            // a little way out: cut into the hillside above, banked down below. Far off, the
+            // coarser pieces at the shelf's edge may lean.
+            if street == far {
+                continue;
+            }
+            for x in [street - 5.0, street + 5.0] {
+                let ground = ground_at(&world, x, z).expect("ground");
+                assert!(
+                    (ground - level).abs() < 0.05,
+                    "the ground beside the street at {x}, {north}: {ground}"
+                );
+            }
+            for x in [street - 25.0, street + 25.0] {
+                let ground = ground_at(&world, x, z).expect("ground");
+                let natural = 500.0 + 0.1 * x;
+                assert!(
+                    (ground - natural).abs() < 0.05,
+                    "the ground away from the street at {x}, {north}: {ground}, not {natural}"
+                );
+            }
+        }
+    }
+    // The cell 10–24 m west of either street holds none of its carriageway but is still split
+    // for its bank: in the usual pieces near the ride, in the coarser ones only far from it.
+    // (Its rows away from the chunk's edge at 480 m, whose cells keep the usual pieces.)
+    for (street, count) in [(near, crate::SUB), (far, crate::FAR_SUB)] {
+        #[allow(clippy::cast_precision_loss)] // a small count
+        let size = GRID as f32 / count as f32;
+        let legs: Vec<f32> = world
+            .chunks
+            .iter()
+            .flat_map(|c| triangles(&c.mesh).map(move |t| (t, c.center)))
+            .filter_map(|(t, centre)| {
+                let middle = [0, 2].map(|k| t.iter().map(|v| v[k]).sum::<f32>() / 3.0);
+                let (x, north) = (middle[0] + centre[0], -(middle[1] + centre[2]));
+                let inside = x < street - 10.0 && x > street - 24.0;
+                (inside && (500.0..560.0).contains(&north)).then(|| {
+                    (0..3)
+                        .map(|k| {
+                            let (a, b) = (t[k], t[(k + 1) % 3]);
+                            (a[0] - b[0]).hypot(a[2] - b[2])
+                        })
+                        .fold(f32::INFINITY, f32::min)
+                })
+            })
+            .collect();
+        assert!(!legs.is_empty(), "no ground beside the street at {street}");
         assert!(
-            (west - east).abs() < 0.02,
-            "a tilted street at {north}: {west} west, {east} east"
+            legs.iter().all(|&leg| (leg - size).abs() < 0.01),
+            "the bank beside the street at {street} in pieces of {legs:?}, not {size} m"
         );
-        assert!((west - level).abs() < 0.15, "the street at {west}");
-        // The ground beside it level with it, then back on the natural slope a little way out:
-        // cut into the hillside above, banked down below.
-        for x in [200.0 - 5.0, 200.0 + 5.0] {
-            let ground = ground_at(&world, x, z).expect("ground");
-            assert!(
-                (ground - level).abs() < 0.05,
-                "the ground beside the street at {x}, {north}: {ground}"
-            );
-        }
-        for x in [200.0 - 25.0, 200.0 + 25.0] {
-            let ground = ground_at(&world, x, z).expect("ground");
-            let natural = 500.0 + 0.1 * x;
-            assert!(
-                (ground - natural).abs() < 0.05,
-                "the ground away from the street at {x}, {north}: {ground}, not {natural}"
-            );
-        }
     }
 }
 
@@ -809,24 +865,10 @@ async fn the_land_reaches_from_the_detailed_ground_to_the_horizon() {
         }
     }
     let route = route_north(&[]).await;
-    let world = generate(&route, &mut Far, &MapData::default(), &mut |_, _| {}).await;
     let land = horizon(&route, &mut Far).await;
 
     assert_valid(&land.ground);
     assert_valid(&land.water);
-    let detailed = |x: f32, z: f32| {
-        world.chunks.iter().any(|c| {
-            (x - c.center[0]).abs() < CHUNK_SIZE as f32 / 2.0
-                && (z - c.center[2]).abs() < CHUNK_SIZE as f32 / 2.0
-        })
-    };
-    for cell in land.ground.vertices.as_chunks::<4>().0 {
-        let middle = [0, 2].map(|k| cell.iter().map(|v| v[k]).sum::<f32>() / 4.0);
-        assert!(
-            !detailed(middle[0], middle[1]),
-            "land over the detailed ground at {middle:?}"
-        );
-    }
     // Out to the horizon, west and east, at the land's height (a little lower).
     let reach = land
         .ground
@@ -861,24 +903,413 @@ async fn the_land_reaches_from_the_detailed_ground_to_the_horizon() {
 }
 
 #[tokio::test]
+async fn the_land_stands_in_for_the_chunks_not_drawn() {
+    struct Slope;
+    impl ElevationModel for Slope {
+        fn elevation(
+            &mut self,
+            _lat: f64,
+            lon: f64,
+        ) -> impl std::future::Future<Output = Result<f64, String>> + Send {
+            std::future::ready(Ok(500.0 + 1000.0 * (lon - 7.0)))
+        }
+    }
+    let route = route_north(&[]).await;
+    let world = generate(&route, &mut Slope, &MapData::default(), &mut |_, _| {}).await;
+    let land = horizon(&route, &mut Slope).await;
+
+    // Under every chunk of the detailed ground lies land of its own, covering the whole
+    // chunk, to stand in for it where it is not drawn (#560); the rest never overlaps it.
+    let detailed = |x: f32, z: f32| {
+        world.chunks.iter().any(|c| {
+            (x - c.center[0]).abs() < CHUNK_SIZE as f32 / 2.0
+                && (z - c.center[2]).abs() < CHUNK_SIZE as f32 / 2.0
+        })
+    };
+    let parts = HorizonParts::new(&route, &land);
+    for cell in parts.outside.ground.vertices.as_chunks::<4>().0 {
+        let middle = [0, 2].map(|k| cell.iter().map(|v| v[k]).sum::<f32>() / 4.0);
+        assert!(
+            !detailed(middle[0], middle[1]),
+            "always drawn land over the detailed ground at {middle:?}"
+        );
+    }
+    let keys: BTreeSet<(i32, i32)> = world.chunks.iter().map(|c| chunk_key(c.center)).collect();
+    assert_eq!(
+        parts.corridor.keys().copied().collect::<BTreeSet<_>>(),
+        keys
+    );
+    for chunk in &world.chunks {
+        let under = &parts.corridor[&chunk_key(chunk.center)].ground;
+        let (half, [x, _, z]) = (CHUNK_SIZE as f32 / 2.0, chunk.center);
+        let covered: f32 = under
+            .vertices
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|cell| (cell[1][0] - cell[0][0]) * (cell[2][2] - cell[0][2]).abs())
+            .sum();
+        assert!(
+            (covered - (2.0 * half).powi(2)).abs() < 1.0,
+            "{covered} m² of land under the chunk at {:?}",
+            chunk.center
+        );
+        assert!(
+            under
+                .vertices
+                .iter()
+                .all(|v| (v[0] - x).abs() <= half && (v[2] - z).abs() <= half)
+        );
+    }
+    // What is not drawn is filled in, nothing else: drawn chunks and the fill leave no gap.
+    let drawn: BTreeSet<(i32, i32)> = keys.iter().copied().step_by(2).collect();
+    let fill = parts.fill(&drawn);
+    let filled: BTreeSet<(i32, i32)> = fill
+        .ground
+        .vertices
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|cell| {
+            let middle = [0, 1, 2].map(|k| cell.iter().map(|v| v[k]).sum::<f32>() / 4.0);
+            chunk_key(middle)
+        })
+        .collect();
+    assert_eq!(filled, &keys - &drawn);
+    assert_eq!(
+        parts.fill(&BTreeSet::new()).ground.vertices.len(),
+        parts
+            .corridor
+            .values()
+            .map(|p| p.ground.vertices.len())
+            .sum::<usize>()
+    );
+}
+
+/// The coarse land's height at `point` (x and z, in route coordinates): the lowest of its faces
+/// there.
+fn land_height(land: &Horizon, point: [f32; 2]) -> Option<f32> {
+    let mut lowest: Option<f32> = None;
+    for mesh in [&land.ground, &land.water] {
+        for t in mesh.indices.as_chunks::<3>().0 {
+            let [p0, p1, p2] = t.map(|i| mesh.vertices[i as usize]);
+            let (e1, e2) = (
+                [p1[0] - p0[0], p1[2] - p0[2]],
+                [p2[0] - p0[0], p2[2] - p0[2]],
+            );
+            let rel = [point[0] - p0[0], point[1] - p0[2]];
+            let det = e1[0] * e2[1] - e2[0] * e1[1];
+            if det.abs() < 1e-6 {
+                continue;
+            }
+            let along1 = (rel[0] * e2[1] - e2[0] * rel[1]) / det;
+            let along2 = (e1[0] * rel[1] - rel[0] * e1[1]) / det;
+            if along1 < -1e-4 || along2 < -1e-4 || along1 + along2 > 1.0 + 1e-4 {
+                continue;
+            }
+            let height = p0[1] + along1 * (p1[1] - p0[1]) + along2 * (p2[1] - p0[1]);
+            lowest = Some(lowest.map_or(height, |l| l.min(height)));
+        }
+    }
+    lowest
+}
+
+/// A skirt's extent at each place along it: `(x, z)` → its top and bottom.
+fn skirt_extents(skirt: &MeshData) -> Vec<([f32; 2], f32, f32)> {
+    let mut extents: Vec<([f32; 2], f32, f32)> = Vec::new();
+    for v in &skirt.vertices {
+        match extents
+            .iter_mut()
+            .find(|(at, _, _)| (at[0] - v[0]).abs() < 1e-3 && (at[1] - v[2]).abs() < 1e-3)
+        {
+            Some((_, top, bottom)) => {
+                *top = top.max(v[1]);
+                *bottom = bottom.min(v[1]);
+            }
+            None => extents.push(([v[0], v[2]], v[1], v[1])),
+        }
+    }
+    extents
+}
+
+/// The heights an upright `skirt` covers on the vertical line through `point` (x and z, in its
+/// coordinates), from triangles facing `toward` (horizontal): each triangle's span there.
+fn skirt_cover(skirt: &MeshData, point: [f32; 2], toward: [f32; 2]) -> Vec<(f32, f32)> {
+    let mut spans = Vec::new();
+    for t in skirt.indices.as_chunks::<3>().0 {
+        let [p0, p1, p2] = t.map(|i| skirt.vertices[i as usize]);
+        let (to2, to1) = (
+            [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]],
+            [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]],
+        );
+        // Front faces wind clockwise: their normal is (p2 − p0) × (p1 − p0).
+        let normal = [
+            to2[1] * to1[2] - to2[2] * to1[1],
+            to2[0] * to1[1] - to2[1] * to1[0],
+        ];
+        if normal[0] * toward[0] + normal[1] * toward[1] <= 0.0 {
+            continue;
+        }
+        // Where the vertical line meets the triangle's edges.
+        let mut heights = Vec::new();
+        for (from, to) in [(p0, p1), (p1, p2), (p2, p0)] {
+            let along = [to[0] - from[0], to[2] - from[2]];
+            let length = along[0].hypot(along[1]);
+            let off = [point[0] - from[0], point[1] - from[2]];
+            if length < 1e-4 {
+                if off[0].hypot(off[1]) < 1e-2 {
+                    heights.extend([from[1], to[1]]);
+                }
+                continue;
+            }
+            let share = (off[0] * along[0] + off[1] * along[1]) / (length * length);
+            let aside = (off[0] * along[1] - off[1] * along[0]).abs() / length;
+            if aside < 1e-2 && (-1e-4..=1.0 + 1e-4).contains(&share) {
+                heights.push(from[1] + share * (to[1] - from[1]));
+            }
+        }
+        if let (Some(low), Some(high)) = (
+            heights.iter().copied().reduce(f32::min),
+            heights.iter().copied().reduce(f32::max),
+        ) {
+            spans.push((low, high));
+        }
+    }
+    spans
+}
+
+/// Whether `spans` together cover the heights from `low` to `high`.
+fn covers(spans: &[(f32, f32)], low: f32, high: f32) -> bool {
+    let mut reached = low;
+    let mut sorted = spans.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (bottom, top) in sorted {
+        if bottom <= reached + 1e-3 {
+            reached = reached.max(top);
+        }
+    }
+    reached >= high - 1e-3
+}
+
+/// Asserts that the land beside edge vertex `v` of `chunk`, lying at `beside` above it, hangs
+/// a skirt from there down below the edge, facing into the chunk.
+fn assert_land_hangs_below(parts: &HorizonParts, chunk: &TerrainChunk, v: [f32; 3], beside: f32) {
+    let half = CHUNK_SIZE as f32 / 2.0;
+    let key = chunk_key(chunk.center);
+    let [cx, _, cz] = chunk.center;
+    for (axis, out) in [(0, [1.0, 0.0]), (2, [0.0, 1.0])] {
+        if (v[axis].abs() - half).abs() >= 0.01 {
+            continue;
+        }
+        let side = v[axis].signum();
+        let step = side as i32;
+        let neighbour = if axis == 0 {
+            (key.0 + step, key.1)
+        } else {
+            (key.0, key.1 - step)
+        };
+        let land_skirt = if parts.corridor.contains_key(&neighbour) {
+            parts
+                .skirt_under(neighbour)
+                .expect("a skirt under the neighbour")
+        } else {
+            parts.outside_skirt()
+        };
+        let toward = [-out[0] * side, -out[1] * side];
+        let spans = skirt_cover(land_skirt, [v[0] + cx, v[2] + cz], toward);
+        assert!(
+            covers(&spans, v[1] - 1.0, beside),
+            "no land skirt from {beside} down below the edge {v:?} of the chunk at {:?}",
+            chunk.center
+        );
+    }
+}
+
+#[tokio::test]
+async fn no_crack_opens_where_the_ground_meets_the_land_standing_in() {
+    // Ridges and hollows far finer than the land's facets, around the road's height: along the
+    // chunks' sides the land lies well above and below the detailed ground.
+    struct Ridges;
+    impl ElevationModel for Ridges {
+        fn elevation(
+            &mut self,
+            lat: f64,
+            lon: f64,
+        ) -> impl std::future::Future<Output = Result<f64, String>> + Send {
+            let north = (lat - 46.0) * METERS_PER_DEGREE;
+            let east = (lon - 7.0) * METERS_PER_DEGREE * 46f64.to_radians().cos();
+            std::future::ready(Ok(500.0 + 60.0 * (north / 70.0).sin() * (east / 90.0).cos()))
+        }
+    }
+    let route = route_north(&[]).await;
+    let world = generate(&route, &mut Ridges, &MapData::default(), &mut |_, _| {}).await;
+    let land = horizon(&route, &mut Ridges).await;
+    let parts = HorizonParts::new(&route, &land);
+
+    // Wherever a chunk is drawn and the land beside it stands in for its neighbour, or lies
+    // beyond the corridor, the ground's edge hangs down to below that land (#560): from below,
+    // the sky showed through between them, from above a dark crack.
+    let half = CHUNK_SIZE as f32 / 2.0;
+    let (mut deepest, mut highest) = (0.0f32, 0.0f32);
+    for chunk in &world.chunks {
+        let skirt = parts.skirt(chunk);
+        assert_valid(&skirt);
+        let extents = skirt_extents(&skirt);
+        let [cx, _, cz] = chunk.center;
+        for v in &chunk.mesh.vertices {
+            if (v[0].abs() - half).abs() >= 0.01 && (v[2].abs() - half).abs() >= 0.01 {
+                continue;
+            }
+            let beside = land_height(&land, [v[0] + cx, v[2] + cz]).expect("land beside the chunk");
+            let Some(&(_, top, bottom)) = extents
+                .iter()
+                .find(|(at, _, _)| (at[0] - v[0]).abs() < 1e-3 && (at[1] - v[2]).abs() < 1e-3)
+            else {
+                panic!(
+                    "no skirt at the edge {v:?} of the chunk at {:?}",
+                    chunk.center
+                );
+            };
+            assert!(
+                (top - v[1]).abs() < 1e-3,
+                "the skirt leaves the edge {v:?} at {top}"
+            );
+            assert!(
+                bottom <= beside - 1.0 && bottom <= v[1] - 2.0,
+                "the skirt at {v:?} ends at {bottom}, the land beside it lies at {beside}"
+            );
+            deepest = deepest.max(v[1] - beside);
+            // Where the land lies higher, its own edge hangs down below the ground's, facing
+            // into the chunk: seen from the chunk, the sky showed through under the land.
+            if beside > v[1] {
+                assert_land_hangs_below(&parts, chunk, *v, beside);
+                highest = highest.max(beside - v[1]);
+            }
+        }
+        // It faces out of the chunk, as the cracks are seen from there.
+        for t in skirt.indices.as_chunks::<3>().0 {
+            let [p0, p1, p2] = t.map(|i| skirt.vertices[i as usize]);
+            let (to2, to1) = (
+                [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]],
+                [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]],
+            );
+            // Front faces wind clockwise: their normal is (p2 − p0) × (p1 − p0), here
+            // horizontal.
+            let normal = [
+                to2[1] * to1[2] - to2[2] * to1[1],
+                to2[0] * to1[1] - to2[1] * to1[0],
+            ];
+            if normal[0].hypot(normal[1]) < 1e-3 {
+                continue;
+            }
+            let middle = [(p0[0] + p1[0] + p2[0]) / 3.0, (p0[2] + p1[2] + p2[2]) / 3.0];
+            assert!(
+                normal[0] * middle[0] + normal[1] * middle[1] > 0.0,
+                "the skirt at {middle:?} of the chunk at {:?} faces in",
+                chunk.center
+            );
+        }
+    }
+    assert!(
+        deepest > 10.0,
+        "the land never lay far below the ground: {deepest} m"
+    );
+    assert!(
+        highest > 10.0,
+        "the land never lay far above the ground: {highest} m"
+    );
+}
+
+#[tokio::test]
+async fn the_ground_hangs_into_no_tunnel_of_the_road_ridden() {
+    // The road runs along the side of two rows of chunks (x = 0), in a tunnel under a hill 60 m
+    // high, which the land's facets cut far lower.
+    struct Hill;
+    impl ElevationModel for Hill {
+        fn elevation(
+            &mut self,
+            lat: f64,
+            _lon: f64,
+        ) -> impl std::future::Future<Output = Result<f64, String>> + Send {
+            let north = (lat - 46.0) * METERS_PER_DEGREE;
+            std::future::ready(Ok(500.0 + (60.0 - 0.3 * (north - 500.0).abs()).max(0.0)))
+        }
+    }
+    let route = route_north(&[Structure {
+        kind: StructureKind::Tunnel,
+        line: vec![at(0.0, 250.0), at(0.0, 750.0)],
+    }])
+    .await;
+    let world = generate(&route, &mut Hill, &MapData::default(), &mut |_, _| {}).await;
+    let land = horizon(&route, &mut Hill).await;
+    let parts = HorizonParts::new(&route, &land);
+    let road = |north: f32| {
+        route
+            .points()
+            .iter()
+            .min_by(|p, q| {
+                (p.distance.0 - f64::from(north))
+                    .abs()
+                    .total_cmp(&(q.distance.0 - f64::from(north)).abs())
+            })
+            .map(|p| p.elevation.0 as f32)
+            .unwrap()
+    };
+
+    // In the tube (`structures`) the rider would see a skirt as a wall across the road.
+    let (mut over_tunnel, mut beside_it) = (0, 0);
+    let land_skirts = parts
+        .corridor
+        .keys()
+        .filter_map(|&key| parts.skirt_under(key))
+        .chain([parts.outside_skirt()])
+        .map(|skirt| ([0.0; 3], skirt.clone()));
+    for ([cx, _, cz], skirt) in world
+        .chunks
+        .iter()
+        .map(|chunk| (chunk.center, parts.skirt(chunk)))
+        .chain(land_skirts)
+    {
+        for ([x, z], top, bottom) in skirt_extents(&skirt) {
+            let (east, north) = (x + cx, -(z + cz));
+            if top - bottom < 0.01 || east.abs() > 5.0 {
+                continue;
+            }
+            if (250.0..=750.0).contains(&north) {
+                assert!(
+                    bottom >= road(north) + 7.5,
+                    "a skirt reaches down to {bottom} into the tunnel at {north} m north"
+                );
+                over_tunnel += 1;
+            } else if !(200.0..=800.0).contains(&north) {
+                beside_it += 1;
+            }
+        }
+    }
+    assert!(over_tunnel > 0, "no ground hangs over the tunnel");
+    assert!(beside_it > 0, "no ground hangs beside the road outside it");
+}
+
+#[tokio::test]
 async fn roundabouts_get_a_raised_island_with_a_kerb() {
     use orqwa_osm::{Road, RoadClass};
 
-    // A roundabout of 20 m radius east of the route; a long thin loop, a road round a square
-    // block and a footpath round a pond (no roundabouts).
+    // A roundabout of 20 m radius east of the route, near enough for the usual detail; a
+    // long thin loop, a road round a square block and a footpath round a pond (no
+    // roundabouts).
     let ring: Vec<(f64, f64)> = (0..=24)
         .map(|k| {
             let angle = std::f64::consts::TAU * f64::from(k) / 24.0;
-            at(200.0 + 20.0 * angle.cos(), 500.0 + 20.0 * angle.sin())
+            at(100.0 + 20.0 * angle.cos(), 500.0 + 20.0 * angle.sin())
         })
         .collect();
     let loop_ = vec![
+        at(50.0, 800.0),
         at(150.0, 800.0),
-        at(250.0, 800.0),
-        at(250.0, 806.0),
-        at(200.0, 807.0),
         at(150.0, 806.0),
-        at(150.0, 800.0),
+        at(100.0, 807.0),
+        at(50.0, 806.0),
+        at(50.0, 800.0),
     ];
     // The block's road has a point every 10 m, as mapped roads do.
     let block: Vec<(f64, f64)> = (0..=20)
@@ -891,13 +1322,13 @@ async fn roundabouts_get_a_raised_island_with_a_kerb() {
                 3 => (-25.0, 25.0 - step),
                 _ => (-25.0, -25.0),
             };
-            at(200.0 + east, 300.0 + north)
+            at(100.0 + east, 300.0 + north)
         })
         .collect();
     let path: Vec<(f64, f64)> = (0..=24)
         .map(|k| {
             let angle = std::f64::consts::TAU * f64::from(k) / 24.0;
-            at(200.0 + 15.0 * angle.cos(), 650.0 + 15.0 * angle.sin())
+            at(100.0 + 15.0 * angle.cos(), 650.0 + 15.0 * angle.sin())
         })
         .collect();
     let world = world(&MapData {
@@ -924,24 +1355,24 @@ async fn roundabouts_get_a_raised_island_with_a_kerb() {
     // Inside the ring, the island stands 20 cm up from the ground (which the ring levels
     // beside it, #116); on the ring and outside, the ground is as it was.
     for (x, z) in [
-        (200.0, -500.0),
-        (210.0, -505.0),
-        (190.0, -492.0),
-        (214.0, -500.0),
+        (100.0, -500.0),
+        (110.0, -505.0),
+        (90.0, -492.0),
+        (114.0, -500.0),
     ] {
         let top = top_of_ground(&world, x, z).expect("island");
         let up = top - ground_at(&world, x, z).expect("ground");
         assert!((up - 0.2).abs() < 0.02, "island at {up} m at {x}, {z}");
     }
-    assert!(lift(200.0, -500.0).is_some_and(|up| (up - 0.2).abs() < 0.02));
+    assert!(lift(100.0, -500.0).is_some_and(|up| (up - 0.2).abs() < 0.02));
     for (x, z) in [
-        (220.0, -500.0),
-        (230.0, -500.0),
-        (200.0, -525.0),
-        (200.0, -803.0),
-        (200.0, -300.0),
-        (210.0, -290.0),
-        (200.0, -650.0),
+        (120.0, -500.0),
+        (130.0, -500.0),
+        (100.0, -525.0),
+        (100.0, -803.0),
+        (100.0, -300.0),
+        (110.0, -290.0),
+        (100.0, -650.0),
     ] {
         let up = lift(x, z).expect("ground");
         assert!(up.abs() < 0.02, "ground raised by {up} m at {x}, {z}");
@@ -955,7 +1386,7 @@ async fn roundabouts_get_a_raised_island_with_a_kerb() {
             let normal = face_normal(*t);
             let middle = [0, 2].map(|k| t.iter().map(|v| v[k]).sum::<f32>() / 3.0);
             let (x, z) = (middle[0] + centre[0], middle[1] + centre[2]);
-            normal[1].abs() < 0.01 && ((x - 200.0).hypot(z + 500.0) - 16.6).abs() < 1.0
+            normal[1].abs() < 0.01 && ((x - 100.0).hypot(z + 500.0) - 16.6).abs() < 1.0
         })
         .count();
     assert!(kerb >= 40, "{kerb} kerb faces");
@@ -1846,6 +2277,10 @@ async fn ferns_grow_on_the_nearby_forest_floor_and_keep_clear_of_obstacles() {
             height: None,
             levels: Some(1.0),
             color: None,
+            min_height: None,
+            in_parts: false,
+            kind: None,
+            shape: None,
         }],
         roads: vec![orqwa_osm::Road {
             class: orqwa_osm::RoadClass::Street,
@@ -1910,6 +2345,10 @@ async fn rocks_lie_on_rocky_ground_off_the_road_and_out_of_buildings() {
         height: None,
         levels: Some(2.0),
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         areas: vec![scree],
@@ -2263,6 +2702,8 @@ struct Face {
     corners: [[f32; 3]; 3],
     normal: [f32; 3],
     color: [f32; 4],
+    /// Texture coordinates of the corners: along a wall and up it, from its ground floor.
+    uvs: [[f32; 2]; 3],
 }
 
 impl Face {
@@ -2281,8 +2722,9 @@ impl Face {
 fn building_faces(world: &World, (east, north): (f32, f32), radius: f32) -> Vec<Face> {
     let mut faces = Vec::new();
     for chunk in &world.chunks {
-        let shells =
-            std::iter::once(&chunk.buildings).chain(chunk.modelled.iter().map(|c| &c.shells));
+        let shells = std::iter::once(&chunk.buildings)
+            .chain(chunk.modelled.iter().map(|c| &c.shells))
+            .chain(chunk.modelled.iter().map(|c| &c.walls));
         for mesh in shells {
             faces.extend(shell_faces(chunk, mesh, (east, north), radius));
         }
@@ -2308,6 +2750,7 @@ fn shell_faces(
             corners,
             normal: mesh.normals[t[0] as usize],
             color: mesh.colors[t[0] as usize],
+            uvs: t.map(|k| mesh.uvs[k as usize]),
         };
         let middle = face.middle();
         if (middle[0] - east).hypot(-middle[2] - north) < radius {
@@ -2321,8 +2764,10 @@ fn shell_faces(
 struct Placed {
     model: String,
     origin: [f32; 3],
-    /// The model's x axis (its length, scaled) and z axis (its width, scaled).
+    /// The model's x axis (its length, scaled), y axis (up, scaled) and z axis (its width,
+    /// scaled).
     x: [f32; 3],
+    y: [f32; 3],
     z: [f32; 3],
     plaster: [f32; 4],
 }
@@ -2332,7 +2777,8 @@ fn placed(world: &World) -> Vec<Placed> {
     for chunk in &world.chunks {
         for cell in &chunk.modelled {
             assert_valid(&cell.shells);
-            for (model, buffer) in &cell.models {
+            // Parts of buildings assembled from them are no models fitted to a building.
+            for (model, buffer) in cell.models.iter().filter(|(m, _)| !m.starts_with("parts/")) {
                 assert_eq!(buffer.len() % 20, 0);
                 for b in buffer.as_chunks::<20>().0 {
                     all.push(Placed {
@@ -2343,6 +2789,7 @@ fn placed(world: &World) -> Vec<Placed> {
                             b[11] + chunk.center[2],
                         ],
                         x: [b[0], b[4], b[8]],
+                        y: [b[1], b[5], b[9]],
                         z: [b[2], b[6], b[10]],
                         plaster: [b[12], b[13], b[14], b[15]],
                     });
@@ -2378,11 +2825,37 @@ fn slope_at(east: f32) -> f32 {
     500.0 + 0.1 * east
 }
 
+/// Half the drawn road's width at `north` on the test road due north.
+fn road_half(world: &World, north: f64) -> f32 {
+    #[allow(clippy::cast_possible_truncation)] // metres
+    let width = crate::RoadWidths::new(&world.road)
+        .at(0.0, north, Meters(500.0))
+        .0 as f32;
+    width / 2.0
+}
+
+/// Building faces of a world reaching onto the test road due north between `from` and `to`
+/// below `clear` metres above it.
+fn faces_on_road(world: &World, (from, to): (f32, f32), clear: f32) -> usize {
+    let middle = f32::midpoint(from, to);
+    building_faces(world, (0.0, middle), (to - from) / 2.0 + 30.0)
+        .iter()
+        .filter(|face| {
+            let [east, height, south] = face.middle();
+            let north = -south;
+            (from..=to).contains(&north)
+                && height < 500.0 + clear
+                && east.abs() < road_half(world, f64::from(north)) - 0.05
+        })
+        .count()
+}
+
 #[tokio::test]
-async fn buildings_drawn_into_the_road_are_left_out() {
+async fn buildings_only_their_rectangle_brings_onto_the_road_stand_on_their_walls() {
     // A square house turned 45° to the road, its corner towards it clipped in the map: the
-    // footprint keeps 4.2 m off the centre line, but the house is drawn on the whole square,
-    // its corner 2.5 m off, on the road (#138). The same house further off stays.
+    // footprint keeps 4.2 m off the centre line, but the rectangle around it, which a house
+    // filling it is drawn as, reaches 2.5 m off, onto the road (#138). The house stands on its
+    // walls instead, and the road keeps its width. The same house further off stays as it is.
     let diamond = |east: f64, clip: f64| {
         let reach = clip - east + 6.0;
         let points = [
@@ -2401,6 +2874,10 @@ async fn buildings_drawn_into_the_road_are_left_out() {
         height: None,
         levels: Some(2.0),
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         buildings: vec![house(1, diamond(8.5, 4.2)), house(2, diamond(30.0, 25.7))],
@@ -2409,8 +2886,64 @@ async fn buildings_drawn_into_the_road_are_left_out() {
     .await;
 
     let faces = |east: f32| building_faces(&world, (east, 500.0), 7.0).len();
-    assert_eq!(faces(8.5), 0, "a house drawn on the road");
+    assert!(faces(8.5) > 0, "the house reaching onto the road is gone");
     assert!(faces(30.0) > 0, "the house off the road is gone");
+    let (by_house, open) = (road_half(&world, 500.0), road_half(&world, 800.0));
+    assert!(
+        (by_house - open).abs() < 0.05,
+        "the road narrows by the house: {by_house} of {open}"
+    );
+    assert_eq!(
+        faces_on_road(&world, (480.0, 520.0), 20.0),
+        0,
+        "a wall stands on the road"
+    );
+}
+
+#[tokio::test]
+async fn buildings_whose_walls_keep_off_the_road_stay_by_it() {
+    // An L-shaped house turned so the corner it leaves open faces the road: its walls keep
+    // 6 m off the centre line, but the rectangle around it reaches onto the road. It is drawn
+    // on its outline (ADR 0041, step 4), so it stays.
+    let turn = std::f64::consts::FRAC_PI_4 * 3.0;
+    let l_shape: Vec<(f64, f64)> = [
+        (0.0, 0.0),
+        (10.0, 0.0),
+        (10.0, 4.0),
+        (4.0, 4.0),
+        (4.0, 10.0),
+        (0.0, 10.0),
+    ]
+    .iter()
+    .map(|&(x, y): &(f64, f64)| {
+        (
+            16.0 + x * turn.cos() - y * turn.sin(),
+            500.0 + x * turn.sin() + y * turn.cos(),
+        )
+    })
+    .collect();
+    let mut outline: Vec<_> = l_shape.iter().map(|&(e, n)| at(e, n)).collect();
+    outline.push(outline[0]);
+    let house = Building {
+        id: 170,
+        outline,
+        height: None,
+        levels: Some(2.0),
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
+    };
+    let world = world(&MapData {
+        buildings: vec![house],
+        ..MapData::default()
+    })
+    .await;
+    assert!(
+        !building_faces(&world, (11.0, 500.0), 8.0).is_empty(),
+        "the house by the road is gone"
+    );
 }
 
 #[tokio::test]
@@ -2422,6 +2955,10 @@ async fn buildings_stand_on_the_ground_with_walls_facing_out() {
         height: None,
         levels: Some(2.0),
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         buildings: vec![house],
@@ -2431,8 +2968,9 @@ async fn buildings_stand_on_the_ground_with_walls_facing_out() {
 
     let faces = building_faces(&world, (60.0, 500.0), 30.0);
     // From below the lowest corner, 55 m east, to a pitched roof (perhaps with a chimney)
-    // over two storeys of walls from the highest corner, 65 m east.
-    let eaves = slope_at(65.0) + 2.0 * 3.0 + 0.4;
+    // over two storeys of walls from the floor, set into the slope at its mean ground, 60 m
+    // east.
+    let eaves = slope_at(60.0) + 2.0 * 3.0 + 0.4;
     let top = highest(&faces);
     assert!((eaves + 3.0..eaves + 6.0).contains(&top), "top {top}");
     assert!((lowest(&faces) - (slope_at(55.0) - 1.0)).abs() < 0.01);
@@ -2454,6 +2992,991 @@ async fn buildings_stand_on_the_ground_with_walls_facing_out() {
 }
 
 #[tokio::test]
+async fn buildings_on_slopes_are_set_into_them() {
+    // Houses of two storeys across ground rising eastwards by 10 %, 24 m, 36 m and 60 m long:
+    // they fall 2.4 m, 3.6 m and 6 m from end to end (#554, R257).
+    let houses =
+        [(43, 470.0, 12.0), (44, 510.0, 18.0), (45, 550.0, 30.0)].map(|(id, north, half)| {
+            Building {
+                id,
+                outline: rectangle(60.0, north, half, 5.0),
+                height: None,
+                levels: Some(2.0),
+                color: None,
+                min_height: None,
+                in_parts: false,
+                kind: None,
+                shape: None,
+            }
+        });
+    let world = world(&MapData {
+        buildings: houses.to_vec(),
+        ..MapData::default()
+    })
+    .await;
+    // Shell walls draw a row of windows every storey, from 1 m above their texture's zero:
+    // the height of the lowest row on a face, if it has one.
+    let windows_from = |face: &Face| {
+        let heights = face
+            .corners
+            .iter()
+            .zip(face.uvs)
+            .map(|(c, uv)| (c[1], uv[1]));
+        let (bottom, low) = heights.clone().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+        let high = heights.map(|(_, v)| v).fold(f32::MIN, f32::max);
+        let row = (((low - 1.0) / 3.0).ceil() * 3.0 + 1.0).max(1.0);
+        if row < high {
+            bottom + row - low
+        } else {
+            f32::MAX
+        }
+    };
+    for (north, half) in [(470.0_f32, 12.0_f32), (510.0, 18.0), (550.0, 30.0)] {
+        let faces = building_faces(&world, (60.0, north), half + 8.0);
+        let (west, east) = (60.0 - half, 60.0 + half);
+        let lowest_windows = |downhill: bool| {
+            faces
+                .iter()
+                .filter(|f| {
+                    if downhill {
+                        f.normal[0] < -0.9 && f.middle()[0] < west + 1.0
+                    } else {
+                        f.normal[0] > 0.9 && f.middle()[0] > east - 1.0
+                    }
+                })
+                .filter(|f| matches!(f.style(), 0 | 2))
+                .map(windows_from)
+                .fold(f32::MAX, f32::min)
+        };
+        // The ground floor is set into the slope: below the uphill ground, by a storey at most.
+        // Walls count their texture's height from it.
+        let floor = faces
+            .iter()
+            .filter(|f| f.normal[1].abs() < 0.1 && matches!(f.style(), 0 | 1))
+            .flat_map(|f| f.corners.iter().zip(f.uvs))
+            .filter(|(_, uv)| uv[1].abs() < 20.0)
+            .map(|(c, uv)| c[1] - uv[1])
+            .fold(f32::MIN, f32::max);
+        let top = slope_at(east);
+        assert!(
+            floor < top - 0.5 && floor >= top - 2.41,
+            "{half} m: floor {floor} under the uphill ground {top}"
+        );
+        // Uphill, no storey shows windows under the ground there.
+        let uphill = lowest_windows(false);
+        assert!(
+            uphill > slope_at(east) && uphill - slope_at(east) < 3.5,
+            "{half} m: uphill windows from {uphill} over ground {}",
+            slope_at(east)
+        );
+        // Downhill, windows start within a storey of the ground.
+        let downhill = lowest_windows(true);
+        let ground = slope_at(west);
+        assert!(
+            downhill > ground && downhill - ground < 3.0,
+            "{half} m: downhill windows from {} m over the ground",
+            downhill - ground
+        );
+    }
+    // The long house falls 6 m: downhill, a storey shows below its ground floor, which is
+    // set in no more than a storey uphill.
+    let faces = building_faces(&world, (60.0, 550.0), 38.0);
+    let lower = faces
+        .iter()
+        .filter(|f| f.normal[0] < -0.9 && f.middle()[0] < 31.0 && matches!(f.style(), 0 | 2))
+        .map(windows_from)
+        .fold(f32::MAX, f32::min);
+    let floor = slope_at(90.0) - 2.4;
+    assert!(
+        lower < floor,
+        "a lower storey downhill: windows from {lower}, floor {floor}"
+    );
+}
+
+/// Writes the terrain, building shells and model instances of `world` around the building
+/// review scenes (20–140 m east, 440–530 m north) to `screenshots/<name>`, for
+/// `app/tools/render_slopes.gd`.
+fn export_building_scene(world: &World, name: &str) {
+    let inside =
+        |x: f32, north: f32| (20.0..=140.0).contains(&x) && (440.0..=530.0).contains(&north);
+    let mesh_json = |chunk: &TerrainChunk, mesh: &MeshData, kind: &str| {
+        let indices: Vec<u32> = mesh
+            .indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|face| {
+                face.iter().all(|&i| {
+                    let v = mesh.vertices[i as usize];
+                    inside(v[0] + chunk.center[0], -v[2] - chunk.center[2])
+                })
+            })
+            .flatten()
+            .copied()
+            .collect();
+        (!indices.is_empty()).then(|| serde_json::json!({
+            "vertices": mesh.vertices.iter().map(|v| [v[0] + chunk.center[0], v[1] - 500.0, v[2] + chunk.center[2]]).collect::<Vec<_>>(),
+            "normals": mesh.normals, "uvs": mesh.uvs, "colors": mesh.colors,
+            "indices": indices, "kind": kind,
+        }))
+    };
+    let mut meshes = Vec::new();
+    let mut cells = Vec::new();
+    for chunk in &world.chunks {
+        meshes.extend(mesh_json(chunk, &chunk.mesh, "terrain"));
+        meshes.extend(mesh_json(chunk, &chunk.buildings, "shells"));
+        for cell in &chunk.modelled {
+            let shells = mesh_json(chunk, &cell.shells, "shells");
+            let walls = mesh_json(chunk, &cell.walls, "shells");
+            if shells.is_none() && walls.is_none() {
+                continue;
+            }
+            let models: serde_json::Map<String, serde_json::Value> = cell
+                .models
+                .iter()
+                .map(|(name, buffer)| {
+                    let placed: Vec<f32> = buffer
+                        .as_chunks::<20>()
+                        .0
+                        .iter()
+                        .flat_map(|b| {
+                            let mut b = *b;
+                            b[3] += chunk.center[0];
+                            b[7] += chunk.center[1] - 500.0;
+                            b[11] += chunk.center[2];
+                            b
+                        })
+                        .collect();
+                    (name.clone(), serde_json::json!(placed))
+                })
+                .collect();
+            cells.push(serde_json::json!({
+                "models": models,
+                "shells": shells,
+                "walls": walls,
+            }));
+        }
+    }
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../screenshots")
+        .join(name);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let fixture = serde_json::json!({"meshes": meshes, "cells": cells});
+    std::fs::write(path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "exports houses on a hillside for Godot visual review"]
+async fn slope_buildings_render_fixture() {
+    struct Hillside;
+    impl ElevationModel for Hillside {
+        fn elevation(
+            &mut self,
+            _lat: f64,
+            lon: f64,
+        ) -> impl std::future::Future<Output = Result<f64, String>> + Send {
+            let east = (lon - 7.0) * METERS_PER_DEGREE * 46f64.to_radians().cos();
+            std::future::ready(Ok(500.0 + 0.2 * east))
+        }
+    }
+    // Houses across a 20 % slope, falling 1.6 m to 6.4 m from end to end, and a block.
+    let buildings: Vec<Building> = [
+        (51, 50.0, 470.0, 4.0, 5.0, 2.0),
+        (52, 70.0, 470.0, 7.0, 5.0, 2.0),
+        (53, 95.0, 470.0, 10.0, 6.0, 3.0),
+        (54, 55.0, 500.0, 6.0, 5.0, 2.0),
+        (55, 85.0, 500.0, 16.0, 7.0, 4.0),
+    ]
+    .into_iter()
+    .map(
+        |(id, east, north, half_east, half_north, levels)| Building {
+            id,
+            outline: rectangle(east, north, half_east, half_north),
+            height: None,
+            levels: Some(levels),
+            color: None,
+            min_height: None,
+            in_parts: false,
+            kind: None,
+            shape: None,
+        },
+    )
+    .collect();
+    let world = generate(
+        &route_north(&[]).await,
+        &mut Hillside,
+        &MapData {
+            buildings,
+            ..MapData::default()
+        },
+        &mut |_, _| {},
+    )
+    .await;
+    export_building_scene(&world, "slope-buildings.json");
+}
+
+#[tokio::test]
+async fn buildings_mapped_in_parts_stand_as_their_parts() {
+    // A 20 × 20 m building mapped in parts (R258): its west half 9 m high, its east half a
+    // storey raised over a passage, from 9 m to 21 m. The tiles carry the outline, flagged as
+    // drawn in parts, beside the parts.
+    let part = |id, east: f64, min_height, height| Building {
+        id,
+        outline: rectangle(east, 500.0, 5.0, 10.0),
+        height: Some(height),
+        levels: None,
+        color: None,
+        min_height,
+        in_parts: false,
+        kind: None,
+        shape: None,
+    };
+    let outline = Building {
+        id: 60,
+        outline: square(80.0, 500.0, 10.0),
+        height: Some(21.0),
+        levels: None,
+        color: None,
+        min_height: None,
+        in_parts: true,
+        kind: None,
+        shape: None,
+    };
+    let world = world(&MapData {
+        buildings: vec![
+            outline,
+            part(61, 75.0, None, 9.0),
+            part(62, 85.0, Some(9.0), 21.0),
+        ],
+        ..MapData::default()
+    })
+    .await;
+    let faces = building_faces(&world, (80.0, 500.0), 30.0);
+    // Both parts stand on the outline's ground, set into the slope at its mean, 80 m east.
+    let ground = slope_at(80.0);
+    // Clear of the low part's roof, which overhangs its walls.
+    let east: Vec<&Face> = faces.iter().filter(|f| f.middle()[0] > 82.0).collect();
+    assert!(!east.is_empty());
+    let bottom = east
+        .iter()
+        .flat_map(|f| f.corners)
+        .map(|c| c[1])
+        .fold(f32::MAX, f32::min);
+    assert!(
+        (bottom - (ground + 9.0)).abs() < 0.01,
+        "the raised part starts at {bottom}, not 9 m above the ground at {ground}: the outline \
+         or the part reaches down"
+    );
+    assert!(
+        east.iter()
+            .any(|f| f.normal[1] < -0.99 && (f.middle()[1] - (ground + 9.0)).abs() < 0.01),
+        "the raised part is closed from below"
+    );
+    // Clear of the raised part's balconies, which stand out over the low part.
+    let west_top = faces
+        .iter()
+        .filter(|f| f.middle()[0] < 77.0)
+        .flat_map(|f| f.corners)
+        .map(|c| c[1])
+        .fold(f32::MIN, f32::max);
+    assert!(
+        west_top < ground + 13.0,
+        "the low part keeps its own height, {west_top} for ground {ground}"
+    );
+}
+
+#[tokio::test]
+async fn fitted_models_have_the_storeys_the_map_gives() {
+    // Houses of 9 × 12 m, mapped 9 m and 11.5 m high to the top of their roofs (R258), and
+    // one without a height.
+    let house = |id, north: f64, height| Building {
+        id,
+        outline: rectangle(60.0, north, 4.5, 6.0),
+        height,
+        levels: None,
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
+    };
+    let world = world(&MapData {
+        buildings: vec![
+            house(70, 480.0, Some(9.0)),
+            house(71, 520.0, Some(11.5)),
+            house(72, 560.0, None),
+        ],
+        ..MapData::default()
+    })
+    .await;
+    let manifest: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../app/assets/models/buildings/models.json"
+    ))
+    .unwrap();
+    let placed = placed(&world);
+    for (north, eaves) in [(480.0, Some(6.4)), (520.0, Some(9.4)), (560.0, None)] {
+        let instance = placed
+            .iter()
+            .find(|p| (-p.origin[2] - north).abs() < 3.0)
+            .unwrap_or_else(|| panic!("a model for the house at {north}"));
+        let model = manifest["models"][&instance.model]["eaves"]
+            .as_f64()
+            .unwrap();
+        let up = length(instance.y);
+        match eaves {
+            Some(eaves) => {
+                assert!(
+                    (f64::from(up) * model - eaves).abs() < 0.01,
+                    "{}: eaves {} m, mapped {eaves} m",
+                    instance.model,
+                    f64::from(up) * model
+                );
+                assert!((1.0 / 1.15..=1.15).contains(&up));
+            }
+            None => assert!((up - 1.0).abs() < 1e-6, "unmapped models keep their height"),
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "exports a building mapped in parts for Godot visual review"]
+async fn parts_buildings_render_fixture() {
+    // A building mapped in parts on the eastward slope: a low wing, a wing raised over a
+    // passage and a slim tower, with the outline the tiles carry beside them.
+    let part = |id, (east, north, half_east, half_north), min_height, height| Building {
+        id,
+        outline: rectangle(east, north, half_east, half_north),
+        height: Some(height),
+        levels: None,
+        color: None,
+        min_height,
+        in_parts: false,
+        kind: None,
+        shape: None,
+    };
+    let buildings = vec![
+        Building {
+            id: 80,
+            outline: rectangle(80.0, 485.0, 20.0, 10.0),
+            height: Some(30.0),
+            levels: None,
+            color: None,
+            min_height: None,
+            in_parts: true,
+            kind: None,
+            shape: None,
+        },
+        part(81, (67.5, 485.0, 7.5, 10.0), None, 10.0),
+        part(82, (85.0, 485.0, 10.0, 10.0), Some(6.5), 16.0),
+        part(83, (97.5, 485.0, 2.5, 2.5), None, 30.0),
+    ];
+    let world = world(&MapData {
+        buildings,
+        ..MapData::default()
+    })
+    .await;
+    export_building_scene(&world, "parts-buildings.json");
+}
+
+#[tokio::test]
+async fn outlines_keep_their_shape_under_a_roof_over_them() {
+    // An L-shaped house, and a house whose 20 × 10 m rectangle misses a 4 × 6 m corner: walls
+    // follow both outlines, and pitched roofs rise over them to ridges (R259).
+    let house = |id, outline: Vec<(f64, f64)>| Building {
+        id,
+        outline,
+        height: None,
+        levels: Some(2.0),
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
+    };
+    let l_shape = [
+        (50.0, 460.0),
+        (70.0, 460.0),
+        (70.0, 468.0),
+        (58.0, 468.0),
+        (58.0, 476.0),
+        (50.0, 476.0),
+        (50.0, 460.0),
+    ];
+    let notched = [
+        (50.0, 520.0),
+        (70.0, 520.0),
+        (70.0, 524.0),
+        (66.0, 524.0),
+        (66.0, 530.0),
+        (50.0, 530.0),
+        (50.0, 520.0),
+    ];
+    let world = world(&MapData {
+        buildings: vec![
+            house(90, l_shape.iter().map(|&(e, n)| at(e, n)).collect()),
+            house(91, notched.iter().map(|&(e, n)| at(e, n)).collect()),
+        ],
+        ..MapData::default()
+    })
+    .await;
+    // The L: a hipped roof over all of it, with no flat band on top as before.
+    let faces = building_faces(&world, (60.0, 468.0), 14.0);
+    let eaves = slope_at(70.0) + 2.0 * 3.0 + 0.4;
+    let roof: Vec<&Face> = faces
+        .iter()
+        .filter(|f| f.normal[1] > 0.1 && f.middle()[1] > eaves + 0.5)
+        .collect();
+    assert!(!roof.is_empty());
+    assert!(
+        roof.iter().all(|f| f.normal[1] < 0.99),
+        "the roof over the L rises to ridges throughout"
+    );
+    let top = highest(&faces);
+    assert!(
+        top > eaves + 2.0,
+        "a pitched roof, top {top}, eaves {eaves}"
+    );
+    // The notched house: nothing stands in its missing corner, beyond its eaves' overhang.
+    let notch = building_faces(&world, (60.0, 525.0), 16.0)
+        .into_iter()
+        .filter(|f| {
+            let m = f.middle();
+            (67.5..69.5).contains(&m[0]) && (525.5..529.5).contains(&-m[2])
+        })
+        .count();
+    assert_eq!(notch, 0, "faces in the corner the outline leaves out");
+}
+
+#[tokio::test]
+#[ignore = "exports buildings of common outlines for Godot visual review"]
+async fn outline_buildings_render_fixture() {
+    // An L, a T, a U, a house with a corner missing and one with a bay, two storeys each.
+    let shapes: [&[(f64, f64)]; 5] = [
+        &[
+            (30.0, 450.0),
+            (48.0, 450.0),
+            (48.0, 458.0),
+            (38.0, 458.0),
+            (38.0, 470.0),
+            (30.0, 470.0),
+        ],
+        &[
+            (58.0, 450.0),
+            (82.0, 450.0),
+            (82.0, 458.0),
+            (74.0, 458.0),
+            (74.0, 470.0),
+            (66.0, 470.0),
+            (66.0, 458.0),
+            (58.0, 458.0),
+        ],
+        &[
+            (92.0, 450.0),
+            (112.0, 450.0),
+            (112.0, 468.0),
+            (106.0, 468.0),
+            (106.0, 457.0),
+            (98.0, 457.0),
+            (98.0, 468.0),
+            (92.0, 468.0),
+        ],
+        &[
+            (40.0, 490.0),
+            (58.0, 490.0),
+            (58.0, 494.0),
+            (54.0, 494.0),
+            (54.0, 500.0),
+            (40.0, 500.0),
+        ],
+        &[
+            (75.0, 490.0),
+            (79.0, 490.0),
+            (79.0, 488.5),
+            (83.0, 488.5),
+            (83.0, 490.0),
+            (87.0, 490.0),
+            (87.0, 499.0),
+            (75.0, 499.0),
+        ],
+    ];
+    let buildings = shapes
+        .iter()
+        .zip(100..)
+        .map(|(shape, id)| {
+            let mut outline: Vec<_> = shape.iter().map(|&(e, n)| at(e, n)).collect();
+            outline.push(outline[0]);
+            Building {
+                id,
+                outline,
+                height: None,
+                levels: Some(2.0),
+                color: None,
+                min_height: None,
+                in_parts: false,
+                kind: None,
+                shape: None,
+            }
+        })
+        .collect();
+    let world = world(&MapData {
+        buildings,
+        ..MapData::default()
+    })
+    .await;
+    export_building_scene(&world, "outline-buildings.json");
+}
+
+#[tokio::test]
+async fn buildings_are_what_the_map_says_they_are() {
+    // In a residential area (R260): a garage of 8 × 5 m, a carport of 6 × 5 m and a house of
+    // 25 × 20 m, which by its size alone would be a block of flats.
+    let town = Area {
+        cover: LandCover::Residential,
+        outer: vec![square(80.0, 500.0, 60.0)],
+        inner: vec![],
+    };
+    let building = |id, outline, kind| Building {
+        id,
+        outline,
+        height: None,
+        levels: None,
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: Some(kind),
+        shape: None,
+    };
+    let world = world(&MapData {
+        areas: vec![town],
+        buildings: vec![
+            building(
+                110,
+                rectangle(60.0, 470.0, 4.0, 2.5),
+                orqwa_osm::BuildingKind::Garage,
+            ),
+            building(
+                111,
+                rectangle(60.0, 500.0, 3.0, 2.5),
+                orqwa_osm::BuildingKind::Carport,
+            ),
+            building(
+                112,
+                rectangle(95.0, 520.0, 12.5, 10.0),
+                orqwa_osm::BuildingKind::House,
+            ),
+        ],
+        ..MapData::default()
+    })
+    .await;
+    let windowed = |f: &&Face| matches!(f.style(), 0 | 2);
+    let garage = building_faces(&world, (60.0, 470.0), 6.0);
+    assert!(!garage.is_empty());
+    assert!(
+        !garage
+            .iter()
+            .any(|f| f.normal[1].abs() < 0.1 && windowed(&f)),
+        "a garage has no windows"
+    );
+    // The carport: a roof 2.5 m over its ground, set in at its mean, and below it only posts.
+    let carport = building_faces(&world, (60.0, 500.0), 5.0);
+    let ground = slope_at(60.0);
+    assert!(
+        carport
+            .iter()
+            .any(|f| f.normal[1] < -0.99 && (f.middle()[1] - (ground + 2.5)).abs() < 0.01),
+        "a roof on posts"
+    );
+    for wall in carport
+        .iter()
+        .filter(|f| f.normal[1].abs() < 0.1 && f.middle()[1] < ground + 2.0)
+    {
+        let width = wall
+            .corners
+            .iter()
+            .flat_map(|a| {
+                wall.corners
+                    .iter()
+                    .map(move |b| (a[0] - b[0]).hypot(a[2] - b[2]))
+            })
+            .fold(0.0, f32::max);
+        assert!(
+            width < 0.2,
+            "open below but for posts: a wall {width} m wide"
+        );
+    }
+    // The house keeps a pitched roof, where a block would have a flat one.
+    let house = building_faces(&world, (95.0, 520.0), 20.0);
+    assert!(
+        house.iter().any(|f| (0.2..0.95).contains(&f.normal[1])),
+        "the mapped house has a pitched roof"
+    );
+}
+
+#[tokio::test]
+#[ignore = "exports buildings of mapped kinds for Godot visual review"]
+async fn kinds_buildings_render_fixture() {
+    use orqwa_osm::BuildingKind::{Barn, Carport, Church, Garage, House};
+    // In a residential area: a garage, a carport, a barn, a large house and a church, each
+    // only by what the map says it is.
+    let town = Area {
+        cover: LandCover::Residential,
+        outer: vec![square(80.0, 485.0, 70.0)],
+        inner: vec![],
+    };
+    let building = |id, outline, kind| Building {
+        id,
+        outline,
+        height: None,
+        levels: None,
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: Some(kind),
+        shape: None,
+    };
+    let world = world(&MapData {
+        areas: vec![town],
+        buildings: vec![
+            building(120, rectangle(45.0, 465.0, 4.0, 3.0), Garage),
+            building(121, rectangle(58.0, 465.0, 3.0, 2.5), Carport),
+            building(122, rectangle(80.0, 465.0, 12.0, 8.0), Barn),
+            building(123, rectangle(50.0, 500.0, 12.0, 10.0), House),
+            building(124, rectangle(95.0, 500.0, 14.0, 7.0), Church),
+        ],
+        ..MapData::default()
+    })
+    .await;
+    export_building_scene(&world, "kinds-buildings.json");
+}
+
+#[tokio::test]
+async fn roofs_are_the_shape_the_map_gives() {
+    // Two-storey houses on 12 × 9 m (R261): mapped flat, pyramidal, with one slope, with
+    // their ridge across and with a roof 2 m high.
+    use orqwa_osm::{RoofShape, Shape};
+    let house = |id, north: f64, shape: Shape| Building {
+        id,
+        outline: rectangle(60.0, north, 6.0, 4.5),
+        height: None,
+        levels: Some(2.0),
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: Some(orqwa_osm::BuildingKind::House),
+        shape: Some(shape),
+    };
+    let roof = |shape| Shape {
+        roof: Some(shape),
+        ..Shape::default()
+    };
+    let world = world(&MapData {
+        buildings: vec![
+            house(130, 440.0, roof(RoofShape::Flat)),
+            house(131, 470.0, roof(RoofShape::Pyramidal)),
+            house(132, 500.0, roof(RoofShape::Skillion)),
+            house(
+                133,
+                530.0,
+                Shape {
+                    across: true,
+                    ..roof(RoofShape::Gabled)
+                },
+            ),
+            house(
+                134,
+                560.0,
+                Shape {
+                    roof_height: Some(2.0),
+                    ..roof(RoofShape::Gabled)
+                },
+            ),
+        ],
+        ..MapData::default()
+    })
+    .await;
+    // Two storeys over a floor set into the slope at the houses' mean ground, 60 m east.
+    let eaves = slope_at(60.0) + 2.0 * 3.0 + 0.4;
+    // Roof faces over the eaves, sloped and facing up.
+    let sloped = |north: f32| -> Vec<Face> {
+        building_faces(&world, (60.0, north), 9.0)
+            .into_iter()
+            .filter(|f| (0.1..0.99).contains(&f.normal[1]) && f.middle()[1] > eaves)
+            .collect()
+    };
+    assert_eq!(sloped(440.0).len(), 0, "a flat roof");
+    // The pyramid: its slopes meet at one point over the middle.
+    let pyramid = sloped(470.0);
+    let top = highest(&pyramid);
+    let apexes: Vec<[f32; 3]> = pyramid
+        .iter()
+        .flat_map(|f| f.corners)
+        .filter(|c| (c[1] - top).abs() < 0.01)
+        .collect();
+    assert!(
+        apexes
+            .iter()
+            .all(|c| (c[0] - 60.0).abs() < 0.05 && (-c[2] - 470.0).abs() < 0.05),
+        "a pyramid's point over its middle: {apexes:?}"
+    );
+    // One slope: every face of it faces the same way.
+    let skillion = sloped(500.0);
+    assert!(!skillion.is_empty());
+    assert!(
+        skillion
+            .iter()
+            .all(|f| (0..3).all(|k| (f.normal[k] - skillion[0].normal[k]).abs() < 0.01)),
+        "a roof of one slope"
+    );
+    // Across: the ridge runs north–south, across the house's east–west length, so the
+    // slopes face east and west.
+    assert!(
+        sloped(530.0).iter().all(|f| f.normal[2].abs() < 0.01),
+        "slopes facing east and west"
+    );
+    // The roof 2 m high.
+    let high = highest(&sloped(560.0));
+    assert!(
+        (high - (eaves + 2.0)).abs() < 0.35,
+        "a roof 2 m high: {} m",
+        high - eaves
+    );
+}
+
+#[tokio::test]
+#[ignore = "exports buildings of mapped shapes for Godot visual review"]
+async fn shapes_buildings_render_fixture() {
+    use orqwa_osm::{RoofMaterial, RoofShape, Shape, WallMaterial};
+    let house = |id, (east, north): (f64, f64), shape: Shape| Building {
+        id,
+        outline: rectangle(east, north, 6.0, 4.5),
+        height: None,
+        levels: Some(2.0),
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: Some(orqwa_osm::BuildingKind::House),
+        shape: Some(shape),
+    };
+    let roof = |shape| Shape {
+        roof: Some(shape),
+        ..Shape::default()
+    };
+    let world = world(&MapData {
+        buildings: vec![
+            house(140, (40.0, 460.0), roof(RoofShape::Pyramidal)),
+            house(141, (70.0, 460.0), roof(RoofShape::Skillion)),
+            house(
+                142,
+                (100.0, 460.0),
+                Shape {
+                    across: true,
+                    ..roof(RoofShape::Gabled)
+                },
+            ),
+            house(
+                143,
+                (40.0, 495.0),
+                Shape {
+                    roof_colour: Some([0xb0, 0x30, 0x20]),
+                    ..roof(RoofShape::Hipped)
+                },
+            ),
+            house(
+                144,
+                (70.0, 495.0),
+                Shape {
+                    material: Some(WallMaterial::Wood),
+                    ..roof(RoofShape::Gabled)
+                },
+            ),
+            house(
+                145,
+                (100.0, 495.0),
+                Shape {
+                    material: Some(WallMaterial::Brick),
+                    roof_material: Some(RoofMaterial::Slate),
+                    ..roof(RoofShape::Hipped)
+                },
+            ),
+            house(
+                146,
+                (70.0, 520.0),
+                Shape {
+                    colour: Some([0x10, 0x70, 0x70]),
+                    ..Shape::default()
+                },
+            ),
+        ],
+        ..MapData::default()
+    })
+    .await;
+    export_building_scene(&world, "shapes-buildings.json");
+}
+
+#[tokio::test]
+#[ignore = "exports houses assembled from parts for Godot visual review"]
+async fn assembly_buildings_render_fixture() {
+    // Homes whose outlines no model fits: an L, a house with a bay, a long farmhouse.
+    let shapes: [&[(f64, f64)]; 3] = [
+        &[
+            (40.0, 470.0),
+            (58.0, 470.0),
+            (58.0, 478.0),
+            (48.0, 478.0),
+            (48.0, 490.0),
+            (40.0, 490.0),
+        ],
+        &[
+            (70.0, 470.0),
+            (74.0, 470.0),
+            (74.0, 468.0),
+            (79.0, 468.0),
+            (79.0, 470.0),
+            (83.0, 470.0),
+            (83.0, 480.0),
+            (70.0, 480.0),
+        ],
+        &[
+            (92.0, 470.0),
+            (118.0, 470.0),
+            (118.0, 482.0),
+            (92.0, 482.0),
+            (92.0, 476.0),
+            (90.0, 476.0),
+            (90.0, 474.0),
+            (92.0, 474.0),
+        ],
+    ];
+    let buildings = shapes
+        .iter()
+        .zip(150..)
+        .map(|(shape, id)| {
+            let mut outline: Vec<_> = shape.iter().map(|&(e, n)| at(e, n)).collect();
+            outline.push(outline[0]);
+            Building {
+                id,
+                outline,
+                height: None,
+                levels: Some(2.0),
+                color: None,
+                min_height: None,
+                in_parts: false,
+                kind: Some(orqwa_osm::BuildingKind::House),
+                shape: None,
+            }
+        })
+        .collect();
+    let world = world(&MapData {
+        buildings,
+        ..MapData::default()
+    })
+    .await;
+    export_building_scene(&world, "assembly-buildings.json");
+}
+
+#[tokio::test]
+async fn homes_no_model_fits_are_assembled_from_parts() {
+    // An L-shaped house of two storeys (R262): its walls, at every distance, and a window part
+    // where its walls draw windows, its door on the longest wall.
+    let l_shape = [
+        (50.0, 480.0),
+        (70.0, 480.0),
+        (70.0, 490.0),
+        (59.0, 490.0),
+        (59.0, 500.0),
+        (50.0, 500.0),
+        (50.0, 480.0),
+    ];
+    let house = Building {
+        id: 160,
+        outline: l_shape.iter().map(|&(e, n)| at(e, n)).collect(),
+        height: None,
+        levels: Some(2.0),
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: Some(orqwa_osm::BuildingKind::House),
+        shape: None,
+    };
+    let world = world(&MapData {
+        buildings: vec![house],
+        ..MapData::default()
+    })
+    .await;
+    let cells: Vec<&BuildingCell> = world.chunks.iter().flat_map(|c| &c.modelled).collect();
+    assert!(
+        cells.iter().any(|c| !c.walls.vertices.is_empty()),
+        "its walls"
+    );
+    let count = |name: &str| -> usize {
+        cells
+            .iter()
+            .filter_map(|c| c.models.get(name))
+            .map(|buffer| buffer.len() / 20)
+            .sum()
+    };
+    assert_eq!(count("parts/door"), 1, "one door");
+    // The walls draw a window every 3.2 m, stretched to whole windows: 20 m, 10 m, 11 m, 10 m,
+    // 9 m and 20 m make 6 + 3 + 3 + 3 + 3 + 6 = 24 a storey. The upper storey has them all; on
+    // the ground floor, set into the slope, walls whose ground buries their sills have none.
+    let parts: Vec<(String, [f32; 3])> = world
+        .chunks
+        .iter()
+        .flat_map(|chunk| {
+            chunk.modelled.iter().flat_map(move |cell| {
+                cell.models.iter().flat_map(move |(name, buffer)| {
+                    buffer.as_chunks::<20>().0.iter().map(move |b| {
+                        let at = [
+                            b[3] + chunk.center[0],
+                            b[7] + chunk.center[1],
+                            -b[11] - chunk.center[2],
+                        ];
+                        (name.clone(), at)
+                    })
+                })
+            })
+        })
+        .collect();
+    let floor = parts.iter().map(|(_, at)| at[1]).fold(f32::MAX, f32::min);
+    let upper = parts.iter().filter(|(_, at)| at[1] > floor + 1.0).count();
+    assert_eq!(upper, 24, "the upper storey's windows");
+    for (name, at) in &parts {
+        let ground = slope_at(at[0]);
+        if name == "parts/door" {
+            assert!(
+                (ground - floor).abs() <= 0.61,
+                "a door {} m off the ground",
+                ground - floor
+            );
+        } else {
+            assert!(
+                at[1] + 1.0 > ground,
+                "a window sunk in the ground at {at:?}"
+            );
+        }
+    }
+    // Every part faces out of the house, its z axis away from the L's inside.
+    for chunk in &world.chunks {
+        for cell in &chunk.modelled {
+            for b in cell
+                .models
+                .values()
+                .flat_map(|buffer| buffer.as_chunks::<20>().0)
+            {
+                let out = (b[2], -b[10]);
+                let at = (b[3] + chunk.center[0], -b[11] - chunk.center[2]);
+                let ahead = (at.0 + out.0 * 0.5, at.1 + out.1 * 0.5);
+                let inside = |(e, n): (f32, f32)| {
+                    (50.0..70.0).contains(&e) && (480.0..490.0).contains(&n)
+                        || (50.0..59.0).contains(&e) && (490.0..500.0).contains(&n)
+                };
+                assert!(!inside(ahead), "a part at {at:?} faces into the house");
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn churches_get_a_tower_and_chapels_a_turret() {
     // A 14 × 30 m church and a 7 × 12 m chapel, with their church points inside.
     let church = Building {
@@ -2462,6 +3985,10 @@ async fn churches_get_a_tower_and_chapels_a_turret() {
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let chapel = Building {
         id: 4,
@@ -2517,6 +4044,10 @@ async fn walls_show_whole_windows_only() {
         height: Some(15.0),
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         buildings: vec![block],
@@ -2526,8 +4057,9 @@ async fn walls_show_whole_windows_only() {
 
     let mut walls = 0;
     for chunk in &world.chunks {
-        let shells =
-            std::iter::once(&chunk.buildings).chain(chunk.modelled.iter().map(|c| &c.shells));
+        let shells = std::iter::once(&chunk.buildings)
+            .chain(chunk.modelled.iter().map(|c| &c.shells))
+            .chain(chunk.modelled.iter().map(|c| &c.walls));
         for mesh in shells {
             for (k, color) in mesh.colors.iter().enumerate() {
                 // Windowed walls: plaster and timber every 3.2 m, churches every 4.5 m.
@@ -2573,6 +4105,10 @@ async fn blocks_have_a_cornice_and_stacked_balconies() {
             height: Some(18.0),
             levels: None,
             color: None,
+            min_height: None,
+            in_parts: false,
+            kind: None,
+            shape: None,
         })
         .collect();
     let world = world(&MapData {
@@ -2627,6 +4163,10 @@ async fn tall_blocks_have_flat_roofs_behind_a_parapet() {
         height: Some(18.0),
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         buildings: vec![block],
@@ -2635,9 +4175,10 @@ async fn tall_blocks_have_flat_roofs_behind_a_parapet() {
     .await;
 
     let faces = building_faces(&world, (80.0, 500.0), 30.0);
-    // Six storeys of 3 m make the mapped 18 m above the highest corner; a parapet capped by
-    // its cornice, and perhaps a stair housing, top them.
-    let eaves = slope_at(90.0) + 6.0 * 3.0 + 0.4;
+    // Six storeys of 3 m make the mapped 18 m above the floor, set into the slope at the
+    // mean ground, 80 m east; a parapet capped by its cornice, and perhaps a stair housing,
+    // top them.
+    let eaves = slope_at(80.0) + 6.0 * 3.0 + 0.4;
     let top = highest(&faces);
     assert!(
         (top - (eaves + 0.88)).abs() < 0.01 || (top - (eaves + 2.6)).abs() < 0.01,
@@ -2664,6 +4205,10 @@ async fn halls_on_industrial_land_are_low_and_clad_in_metal() {
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         buildings: vec![hall],
@@ -2689,6 +4234,10 @@ async fn offices_hotels_and_public_buildings_come_from_the_map() {
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let land = |cover: LandCover, east: f64, north: f64| Area {
         cover,
@@ -2759,6 +4308,10 @@ async fn chalets_in_the_mountains_have_timber_walls_and_deep_eaves() {
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let map = MapData {
         buildings: vec![house],
@@ -2810,6 +4363,10 @@ async fn roofs_of_irregular_outlines_stay_over_them() {
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         buildings: vec![house],
@@ -2836,6 +4393,70 @@ async fn roofs_of_irregular_outlines_stay_over_them() {
 }
 
 #[tokio::test]
+async fn shop_fronts_stand_on_the_walls_of_buildings_drawn_on_their_outline() {
+    use orqwa_osm::{Road, RoadClass};
+
+    // A 12 × 9 m shop whose street wall steps back 1.5 m along its eastern half: it fills
+    // 92 % of the rectangle around it and stands on its outline, so the rectangle's street
+    // side lies in front of half its front.
+    let corners = [
+        (74.0, 495.5),
+        (80.0, 495.5),
+        (80.0, 497.0),
+        (86.0, 497.0),
+        (86.0, 504.5),
+        (74.0, 504.5),
+    ];
+    let mut outline: Vec<_> = corners.iter().map(|&(e, n)| at(e, n)).collect();
+    outline.push(outline[0]);
+    let world = world(&MapData {
+        buildings: vec![Building {
+            id: 33,
+            outline,
+            height: None,
+            levels: Some(2.0),
+            color: None,
+            min_height: None,
+            in_parts: false,
+            kind: None,
+            shape: None,
+        }],
+        roads: vec![Road {
+            class: RoadClass::Street,
+            details: orqwa_osm::RoadDetails::default(),
+            line: vec![at(40.0, 489.0), at(160.0, 489.0)],
+            structure: None,
+        }],
+        shops: vec![at(81.0, 501.0)],
+        ..MapData::default()
+    })
+    .await;
+
+    let fronts: Vec<Face> = building_faces(&world, (80.0, 500.0), 9.0)
+        .into_iter()
+        .filter(|f| f.style() == 10)
+        .collect();
+    assert!(!fronts.is_empty(), "no shop front");
+    let on_wall = |(east, north): (f64, f64)| {
+        (0..corners.len()).any(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % corners.len()]);
+            let (de, dn) = (b.0 - a.0, b.1 - a.1);
+            let t =
+                (((east - a.0) * de + (north - a.1) * dn) / (de * de + dn * dn)).clamp(0.0, 1.0);
+            (east - a.0 - de * t).hypot(north - a.1 - dn * t) < 0.2
+        })
+    };
+    for front in &fronts {
+        let [east, _, south] = front.middle();
+        assert!(
+            on_wall((f64::from(east), -f64::from(south))),
+            "a shop front off the walls at {:?}",
+            front.middle()
+        );
+    }
+}
+
+#[tokio::test]
 async fn shops_get_a_front_and_an_awning_onto_their_street() {
     use orqwa_osm::{Road, RoadClass};
 
@@ -2846,6 +4467,10 @@ async fn shops_get_a_front_and_an_awning_onto_their_street() {
         height: None,
         levels: Some(2.0),
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         buildings: vec![house(31, 80.0), house(32, 120.0)],
@@ -2903,17 +4528,27 @@ async fn shops_get_a_front_and_an_awning_onto_their_street() {
 }
 
 #[tokio::test]
-async fn roads_stay_clear_of_buildings() {
+async fn roads_stay_clear_of_buildings_standing_across_them() {
     use orqwa_osm::{Road, RoadClass};
 
     // A 60 × 20 m block across the road ridden (its corners far from it), a 40 × 12 m block
-    // a street runs through, and a house beside each.
+    // a street runs through, and a house beside each block.
     let building = |id: i64, outline| Building {
         id,
         outline,
         height: None,
         levels: Some(3.0),
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
+    };
+    let street = |line| Road {
+        class: RoadClass::Street,
+        details: orqwa_osm::RoadDetails::default(),
+        line,
+        structure: None,
     };
     let world = world(&MapData {
         buildings: vec![
@@ -2922,12 +4557,7 @@ async fn roads_stay_clear_of_buildings() {
             building(43, rectangle(100.0, 600.0, 20.0, 6.0)),
             building(44, rectangle(100.0, 615.0, 6.0, 4.0)),
         ],
-        roads: vec![Road {
-            class: RoadClass::Street,
-            details: orqwa_osm::RoadDetails::default(),
-            line: vec![at(40.0, 600.0), at(200.0, 600.0)],
-            structure: None,
-        }],
+        roads: vec![street(vec![at(40.0, 600.0), at(200.0, 600.0)])],
         ..MapData::default()
     })
     .await;
@@ -2939,13 +4569,304 @@ async fn roads_stay_clear_of_buildings() {
                 .iter()
                 .any(|m| (m.origin[0] - east).hypot(-m.origin[2] - north) < radius)
     };
-    assert!(!stands((0.0, 300.0), 25.0), "a block stands on the road");
-    assert!(!stands((100.0, 600.0), 8.0), "a block stands on the street");
+    // Riders pass beneath the block's middle: nothing stands on the road below it, and the
+    // block stands on either side and over the road.
+    assert_eq!(
+        faces_on_road(&world, (280.0, 320.0), 3.9),
+        0,
+        "a block stands on the road"
+    );
+    assert!(
+        stands((-15.0, 300.0), 5.0) && stands((15.0, 300.0), 5.0),
+        "the block is gone"
+    );
+    let over = building_faces(&world, (0.0, 300.0), 1.5);
+    assert!(
+        !over.is_empty() && lowest(&over) >= 503.9,
+        "nothing passes over the road where the block stands"
+    );
+    // The same where the street runs through the other block.
+    let on_street = building_faces(&world, (100.0, 600.0), 25.0)
+        .into_iter()
+        .filter(|face| {
+            let [east, height, south] = face.middle();
+            (80.5..=119.5).contains(&east)
+                && (-south - 600.0).abs() < 1.45
+                && height < slope_at(east) + 3.9
+        })
+        .count();
+    assert_eq!(on_street, 0, "a block stands on the street");
+    let side = |north: f32| {
+        building_faces(&world, (100.0, 600.0), 25.0)
+            .iter()
+            .any(|face| (-face.middle()[2] - north).abs() < 2.0)
+            || models
+                .iter()
+                .any(|m| (-m.origin[2] - north).abs() < 2.0 && (m.origin[0] - 100.0).abs() < 20.0)
+    };
+    assert!(side(604.0) && side(596.0), "the block is gone");
     assert!(stands((20.0, 400.0), 5.0), "the house by the road is gone");
     assert!(
         stands((100.0, 615.0), 3.0),
         "the house by the street is gone"
     );
+}
+
+#[tokio::test]
+async fn the_road_lies_in_the_street_its_houses_line() {
+    // A row of houses 1 m east of the map's line, the other side open: the map's line runs
+    // off the middle of the street they line, as villages' lines often do. The road moves
+    // west into the street, as far as it keeps the line on it, and narrows by the rest; the
+    // houses stand whole, and riders ride in the middle of the road as drawn.
+    let house = |id: i64, north: f64| Building {
+        id,
+        outline: rectangle(6.0, north, 5.0, 6.0),
+        height: None,
+        levels: Some(2.0),
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
+    };
+    let world = world(&MapData {
+        buildings: vec![house(48, 480.0), house(49, 495.0), house(50, 510.0)],
+        ..MapData::default()
+    })
+    .await;
+
+    let widths = crate::RoadWidths::new(&world.road);
+    let (middle, _) = widths.middle(0.0, 495.0, Meters(500.0));
+    let half = road_half(&world, 495.0);
+    let open = road_half(&world, 800.0);
+    assert!(
+        middle < -0.9 && middle + f64::from(half) > 0.4,
+        "the road stays on the map's line by the houses: middle {middle}, half {half}"
+    );
+    assert!(
+        middle + f64::from(half) <= 0.75,
+        "the road reaches the houses: middle {middle}, half {half}"
+    );
+    assert!(half >= 1.5 && half < open, "{half} of {open}");
+    assert!(
+        widths.middle(0.0, 800.0, Meters(500.0)).0.abs() < 0.05,
+        "the road leaves the map's line away from the houses"
+    );
+    // Whole: their walls facing the road stand where the map draws them.
+    let walls: Vec<f32> = building_faces(&world, (6.0, 495.0), 25.0)
+        .iter()
+        .filter(|face| face.normal[0] < -0.9 && face.middle()[1] < 506.0)
+        .map(|face| face.middle()[0])
+        .collect();
+    assert!(!walls.is_empty(), "the houses are gone");
+    assert!(
+        walls.iter().all(|&east| (east - 1.0).abs() < 0.05),
+        "a house is cut: walls at {walls:?}"
+    );
+}
+
+#[tokio::test]
+async fn roads_into_buildings_or_on_other_levels_leave_them_whole() {
+    use orqwa_osm::{Road, RoadClass};
+
+    // A service road through a barn (its drive-through), a street on a deck through the upper
+    // floor of a car park, and a lane ending at a barn's door: none cuts its building.
+    let building = |id: i64, outline| Building {
+        id,
+        outline,
+        height: None,
+        levels: Some(2.0),
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
+    };
+    let road = |class, layer, line| Road {
+        class,
+        details: orqwa_osm::RoadDetails {
+            layer,
+            ..orqwa_osm::RoadDetails::default()
+        },
+        line,
+        structure: None,
+    };
+    let world = world(&MapData {
+        buildings: vec![
+            building(51, rectangle(100.0, 400.0, 12.0, 8.0)),
+            building(52, rectangle(100.0, 700.0, 15.0, 10.0)),
+            building(45, rectangle(100.0, 800.0, 12.0, 8.0)),
+        ],
+        roads: vec![
+            road(
+                RoadClass::Service,
+                0,
+                vec![at(40.0, 400.0), at(160.0, 400.0)],
+            ),
+            road(
+                RoadClass::Street,
+                1,
+                vec![at(40.0, 700.0), at(160.0, 700.0)],
+            ),
+            road(
+                RoadClass::Street,
+                0,
+                vec![at(40.0, 800.0), at(100.0, 800.0)],
+            ),
+        ],
+        ..MapData::default()
+    })
+    .await;
+
+    for north in [400.0, 700.0, 800.0] {
+        let cut = building_faces(&world, (100.0, north), 18.0)
+            .iter()
+            .filter(|face| {
+                let [east, height, south] = face.middle();
+                (-south - north).abs() < 3.0
+                    && (90.0..=110.0).contains(&east)
+                    && height < slope_at(east) + 3.0
+            })
+            .count();
+        assert!(
+            !building_faces(&world, (100.0, north), 18.0).is_empty(),
+            "the building at {north} is gone"
+        );
+        assert_eq!(cut, 0, "the building at {north} is cut along its road");
+    }
+}
+
+#[tokio::test]
+async fn buildings_whose_roof_is_not_mapped_take_their_neighbours_roofs() {
+    // A village of 24 houses mapped with gabled roofs, and an apartment block whose roof the
+    // map leaves out: blocks are mostly flat-roofed, but this one takes the village's roof.
+    let gabled = orqwa_osm::Shape {
+        roof: Some(orqwa_osm::RoofShape::Gabled),
+        ..orqwa_osm::Shape::default()
+    };
+    let mut buildings: Vec<Building> = (0..24_i32)
+        .map(|i| Building {
+            id: 600 + i64::from(i),
+            outline: rectangle(
+                40.0 + f64::from(i % 6) * 25.0,
+                300.0 + f64::from(i / 6) * 30.0,
+                5.0,
+                4.0,
+            ),
+            height: None,
+            levels: Some(2.0),
+            color: None,
+            min_height: None,
+            in_parts: false,
+            kind: None,
+            shape: Some(gabled),
+        })
+        .collect();
+    buildings.push(Building {
+        id: 700,
+        outline: rectangle(100.0, 520.0, 12.0, 8.0),
+        height: None,
+        levels: Some(4.0),
+        color: None,
+        min_height: None,
+        in_parts: false,
+        kind: Some(orqwa_osm::BuildingKind::Apartments),
+        shape: None,
+    });
+    let world = world(&MapData {
+        buildings,
+        ..MapData::default()
+    })
+    .await;
+
+    let block = building_faces(&world, (100.0, 520.0), 13.0);
+    assert!(!block.is_empty(), "the block is gone");
+    let sloped = block
+        .iter()
+        .filter(|f| (0.3..0.97).contains(&f.normal[1]) && f.middle()[1] > lowest(&block) + 11.0)
+        .count();
+    assert!(sloped >= 2, "the block has a flat roof among gabled houses");
+}
+
+#[tokio::test]
+async fn buildings_raised_over_the_road_span_it_whole() {
+    // A bridge between two buildings, mapped from 5 m up to 8 m, across the road.
+    let world = world(&MapData {
+        buildings: vec![Building {
+            id: 47,
+            outline: rectangle(0.0, 500.0, 12.0, 3.0),
+            height: Some(8.0),
+            levels: None,
+            color: None,
+            min_height: Some(5.0),
+            in_parts: false,
+            kind: None,
+            shape: None,
+        }],
+        ..MapData::default()
+    })
+    .await;
+
+    let bridge = building_faces(&world, (0.0, 500.0), 14.0);
+    assert!(!bridge.is_empty(), "the bridge is gone");
+    assert!(lowest(&bridge) > 504.0, "the bridge comes down to the road");
+    let cut = bridge
+        .iter()
+        // Walls cut along the road face across it, below the roof and its chimney.
+        .filter(|face| {
+            face.normal[0].abs() > 0.9 && face.middle()[0].abs() < 10.0 && face.middle()[1] < 508.0
+        })
+        .count();
+    assert_eq!(cut, 0, "the bridge is cut along the road");
+    assert!(
+        road_half(&world, 500.0) > 2.5,
+        "the road narrows under the bridge"
+    );
+}
+
+#[tokio::test]
+async fn buildings_above_a_tunnel_of_the_road_stay_whole() {
+    // A hill 60 m high over the road's tunnel, and a house on top of it, right above the road.
+    struct Hill;
+    impl ElevationModel for Hill {
+        fn elevation(
+            &mut self,
+            lat: f64,
+            _lon: f64,
+        ) -> impl std::future::Future<Output = Result<f64, String>> + Send {
+            let north = (lat - 46.0) * METERS_PER_DEGREE;
+            std::future::ready(Ok(500.0 + (60.0 - 0.3 * (north - 500.0).abs()).max(0.0)))
+        }
+    }
+    let route = route_north(&[Structure {
+        kind: StructureKind::Tunnel,
+        line: vec![at(0.0, 250.0), at(0.0, 750.0)],
+    }])
+    .await;
+    let map = MapData {
+        buildings: vec![Building {
+            id: 46,
+            outline: rectangle(0.0, 500.0, 5.0, 4.0),
+            height: None,
+            levels: Some(2.0),
+            color: None,
+            min_height: None,
+            in_parts: false,
+            kind: None,
+            shape: None,
+        }],
+        ..MapData::default()
+    };
+    let world = generate(&route, &mut Hill, &map, &mut |_, _| {}).await;
+
+    let house = building_faces(&world, (0.0, 500.0), 12.0);
+    assert!(!house.is_empty(), "the house above the tunnel is gone");
+    let cut = house
+        .iter()
+        // Walls cut along the road face across it.
+        .filter(|face| face.normal[0].abs() > 0.9 && face.middle()[0].abs() < 4.0)
+        .count();
+    assert_eq!(cut, 0, "the house above the tunnel is cut along the road");
 }
 
 #[tokio::test]
@@ -2957,6 +4878,10 @@ async fn rectangular_houses_become_models_with_shells_for_the_distance() {
         height: None,
         levels: Some(2.0),
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let l_shape = [
         (60.0, 700.0),
@@ -2982,11 +4907,11 @@ async fn rectangular_houses_become_models_with_shells_for_the_distance() {
     assert_eq!(models.len(), 1, "only the rectangular house");
     let house = &models[0];
     assert!(house.model.starts_with("house_"), "{}", house.model);
-    // Standing on its footprint's centre, at the highest ground (65 m east), stretched by no
-    // more than a quarter, its length along the outline's.
+    // Standing on its footprint's centre, set into the slope at its mean ground (60 m east),
+    // stretched by no more than a quarter, its length along the outline's.
     assert!((house.origin[0] - 60.0).abs() < 0.01 && (house.origin[2] + 500.0).abs() < 0.01);
     assert!(
-        (house.origin[1] - slope_at(64.5)).abs() < 0.01,
+        (house.origin[1] - slope_at(60.0)).abs() < 0.01,
         "{}",
         house.origin[1]
     );
@@ -3000,12 +4925,19 @@ async fn rectangular_houses_become_models_with_shells_for_the_distance() {
     // Both still have shells: the house's for the distance, the farmhouse's always.
     assert!(!building_faces(&world, (60.0, 500.0), 12.0).is_empty());
     assert!(!building_faces(&world, (70.0, 710.0), 15.0).is_empty());
+    // Drawn at every distance: as a shell, or as the walls of a building assembled from parts.
     let unmodelled: usize = world
         .chunks
         .iter()
-        .map(|c| c.buildings.vertices.len())
+        .map(|c| {
+            c.buildings.vertices.len()
+                + c.modelled
+                    .iter()
+                    .map(|m| m.walls.vertices.len())
+                    .sum::<usize>()
+        })
         .sum();
-    assert!(unmodelled > 0, "the farmhouse is drawn as its shell");
+    assert!(unmodelled > 0, "the farmhouse is drawn at every distance");
 }
 
 /// Terrain sloping down eastwards by `grade`, 1300 m at the route start: mountains.
@@ -3034,6 +4966,10 @@ async fn chalets_show_their_front_to_the_valley_and_churches_their_choir_to_the_
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let church = Building {
         id: 32,
@@ -3083,6 +5019,10 @@ async fn houses_on_steep_slopes_keep_their_shells() {
         height: None,
         levels: Some(2.0),
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let map = MapData {
         buildings: vec![house],
@@ -4471,6 +6411,10 @@ async fn all_world_meshes_face_their_normals() {
         height: Some(9.0),
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         buildings: vec![house],
@@ -4541,6 +6485,10 @@ async fn minimap_draws_map_features_near_the_route_only() {
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let map = MapData {
         areas: vec![forest, far_lake],
@@ -4758,6 +6706,58 @@ async fn lakes_lie_level_in_the_land() {
 }
 
 #[tokio::test]
+async fn a_lake_cut_by_map_tiles_covers_all_the_ground_it_reaches() {
+    // Map tiles cut a lake into pieces (#560): one beside the road, and one whose corners all
+    // lie beyond the corridor while its edge runs within it, 1.3 km east of the road.
+    struct Lake;
+    impl ElevationModel for Lake {
+        fn elevation(
+            &mut self,
+            _lat: f64,
+            lon: f64,
+        ) -> impl std::future::Future<Output = Result<f64, String>> + Send {
+            let east = (lon - 7.0) * METERS_PER_DEGREE * 46f64.to_radians().cos();
+            std::future::ready(Ok(if east > 50.0 { 429.0 } else { 440.0 }))
+        }
+    }
+    let piece = |east: f64, north: f64, half_east: f64, half_north: f64| Area {
+        cover: LandCover::Water,
+        outer: vec![rectangle(east, north, half_east, half_north)],
+        inner: vec![],
+    };
+    let near = piece(700.0, 500.0, 600.0, 700.0);
+    let far = piece(2150.0, 500.0, 850.0, 2000.0);
+    let route = route_north(&[]).await;
+    let map = MapData {
+        areas: vec![near, far],
+        ..MapData::default()
+    };
+    let world = generate(&route, &mut Lake, &map, &mut |_, _| {}).await;
+
+    // Water wherever the detailed ground lies over either piece.
+    let mut checked = 0;
+    for x in (200..=2900).step_by(50) {
+        for north in (-1400..=2400).step_by(50) {
+            #[allow(clippy::cast_precision_loss)] // small numbers
+            let (x, z) = (x as f32, -(north as f32));
+            let inside_near = (110.0..1290.0).contains(&x) && (-190.0..1190.0).contains(&-z);
+            let inside_far = (1310.0..2990.0).contains(&x) && (-1490.0..2490.0).contains(&-z);
+            if !(inside_near || inside_far) || ground_at(&world, x, z).is_none() {
+                continue;
+            }
+            assert!(
+                height_on(&world, |c| &c.water, x, z).is_some(),
+                "no water at {x}, {z}"
+            );
+            if inside_far {
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100, "{checked} points of the far piece checked");
+}
+
+#[tokio::test]
 async fn rivers_slope_with_their_course_in_their_channel() {
     // A river 40 m wide running east, where the land rises 0.1 m per metre: its surface,
     // which the terrain model measures, falls 130 m along it.
@@ -4811,38 +6811,45 @@ async fn rivers_slope_with_their_course_in_their_channel() {
 }
 
 #[tokio::test]
-async fn mapped_building_colours_turn_into_palette_colours() {
-    // A house mapped in dark grey: it keeps a wall colour of the light pastel palette.
-    let house = Building {
-        id: 5,
-        outline: square(60.0, 500.0, 5.0),
+async fn mapped_building_colours_keep_their_hue_in_light_tones() {
+    // A house mapped in dark grey keeps light walls, and one mapped teal stays teal, lighter
+    // and less saturated, rather than the palette colour nearest to it (R261).
+    let house = |id, north, color| Building {
+        id,
+        outline: square(60.0, north, 5.0),
         height: None,
         levels: Some(2.0),
-        color: Some([0.15, 0.15, 0.17]),
+        color: Some(color),
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
-        buildings: vec![house],
+        buildings: vec![
+            house(5, 480.0, [0.15, 0.15, 0.17]),
+            house(6, 530.0, [0.05, 0.45, 0.45]),
+        ],
         ..MapData::default()
     })
     .await;
-
     // Plastered walls carry style code 0 in their alpha.
-    let walls: Vec<[f32; 4]> = world
-        .chunks
-        .iter()
-        .flat_map(|c| {
-            c.modelled
-                .iter()
-                .flat_map(|cell| cell.shells.colors.iter())
-                .chain(c.buildings.colors.iter())
-        })
-        .filter(|colour| colour[3] == 0.0)
-        .copied()
-        .collect();
-    assert_ne!(walls.len(), 0, "no plastered walls");
-    for [r, g, b, _] in walls {
+    let walls = |north: f32| -> Vec<[f32; 4]> {
+        building_faces(&world, (60.0, north), 9.0)
+            .iter()
+            .filter(|f| f.style() == 0)
+            .map(|f| f.color)
+            .collect()
+    };
+    let (grey, teal) = (walls(480.0), walls(530.0));
+    assert_ne!(grey.len(), 0, "no plastered walls");
+    assert_ne!(teal.len(), 0, "no plastered walls");
+    for [r, g, b, _] in grey.into_iter().chain(teal.iter().copied()) {
         let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
         assert!(luminance > 0.6, "dark wall {r} {g} {b}");
+    }
+    for [r, g, b, _] in teal {
+        assert!(g > r + 0.05 && b > r + 0.05, "teal kept: {r} {g} {b}");
     }
 }
 
@@ -4887,18 +6894,21 @@ async fn chunks_come_in_corridor_order_with_progress() {
 fn parallel_work_keeps_the_order_of_its_jobs() {
     let jobs: Vec<u64> = (0..100).collect();
     // Uneven work, so the threads finish out of order.
-    let squares = in_parallel(&jobs, 8, |&n| {
+    let squares = in_parallel(&jobs, Workers::new(8), |&n| {
         std::thread::sleep(std::time::Duration::from_micros(n * 37 % 11 * 100));
         n * n
     });
     assert_eq!(squares, jobs.iter().map(|n| n * n).collect::<Vec<_>>());
-    assert_eq!(in_parallel(&[] as &[u64], 8, |&n| n), Vec::<u64>::new());
+    assert_eq!(
+        in_parallel(&[] as &[u64], Workers::new(8), |&n| n),
+        Vec::<u64>::new()
+    );
 }
 
 #[test]
 #[should_panic(expected = "bad chunk")]
 fn a_panic_in_parallel_work_is_passed_on() {
-    in_parallel(&[1, 2, 3], 2, |&n| {
+    in_parallel(&[1, 2, 3], Workers::new(2), |&n| {
         assert!(n != 2, "bad chunk");
         n
     });
@@ -4924,6 +6934,10 @@ async fn castles_and_lighthouses_from_the_map_get_their_models() {
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let tower = Building {
         id: 62,
@@ -5047,6 +7061,10 @@ async fn forest_and_houses(origin: (f64, f64)) -> World {
             height: None,
             levels: None,
             color: None,
+            min_height: None,
+            in_parts: false,
+            kind: None,
+            shape: None,
         })
         .collect();
     let map = MapData {
@@ -5111,6 +7129,10 @@ async fn a_castle_with_a_free_outline_gets_towers_windows_and_a_roof() {
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let world = world(&MapData {
         buildings: vec![castle],
@@ -5554,7 +7576,9 @@ async fn bridge_tags_through_a_roundabout_do_not_fence_off_its_interior() {
     let islands = roundabouts::islands(&map, &projection);
     assert_eq!(islands.len(), 1);
     let rails = road::RoadIndex::from_lines(&[]);
-    let streets = streets::lines(&map, &projection, &mut Level(500.0)).await;
+    let streets: streets::Shared = streets::lines(&map, &projection, &mut Level(500.0))
+        .await
+        .into();
     let ridden = RoadIndex::new(&route, &projection);
     let levels = streets::Levels::new(
         &streets,
@@ -5562,7 +7586,7 @@ async fn bridge_tags_through_a_roundabout_do_not_fence_off_its_interior() {
         &ridden,
         &rails,
     );
-    let ground = foundations::Ground(&world.chunks);
+    let ground = foundations::Ground::of(&world.chunks);
     let mut line: Vec<_> = (0..=40)
         .map(|i| (0.0, 400.0 + f64::from(i) * 2.0))
         .collect();
@@ -5606,7 +7630,6 @@ async fn bridge_tags_through_a_roundabout_do_not_fence_off_its_interior() {
             &ground,
             &projection,
             &mut Level(500.0),
-            &mut Vec::new(),
         )
         .await;
         let mut inside = 0;
@@ -5852,7 +7875,9 @@ async fn roadside_fence_models_cannot_span_the_carriageway() {
     for name in ["guard_rail", "fence"] {
         chunk.props.models.insert(name.into(), buffer.clone());
     }
-    props::clear_fences(&mut world.chunks, &pavement);
+    for chunk in &mut world.chunks {
+        props::clear_fences(chunk, &pavement);
+    }
     let chunk = world.chunks.iter().find(|c| c.center == center).unwrap();
     for name in ["guard_rail", "fence"] {
         let remaining = &chunk.props.models[name];
@@ -5967,6 +7992,10 @@ async fn towns_get_lamps_benches_and_shelters_with_room_to_stand() {
         height: None,
         levels: None,
         color: None,
+        min_height: None,
+        in_parts: false,
+        kind: None,
+        shape: None,
     };
     let side_street = orqwa_osm::Road {
         class: orqwa_osm::RoadClass::Street,
@@ -6264,4 +8293,498 @@ async fn power_lines_run_on_poles_with_wires_from_pole_to_pole() {
             );
         }
     }
+}
+
+#[test]
+fn chunks_needed_first_come_first_then_ahead_of_the_rider_then_behind() {
+    // Cells along a route, each with the road sample first reaching it; the rider enters at
+    // sample 10, and the cells around there are needed first.
+    let reached: BTreeMap<(i32, i32), usize> = (0..10).map(|x| ((x, 0), x as usize * 2)).collect();
+    let needed: Vec<bool> = (0..10).map(|x| x == 5 || x == 6).collect();
+    let cells = reached
+        .into_iter()
+        .zip(needed)
+        .map(|((cell, reach), needed)| (cell, reach, needed));
+    let order: Vec<i32> = build_order(cells, 10)
+        .into_iter()
+        .map(|((x, _), _)| x)
+        .collect();
+    assert_eq!(order, [5, 6, 7, 8, 9, 4, 3, 2, 1, 0]);
+}
+
+#[tokio::test]
+async fn a_ride_starts_once_its_surroundings_are_finished_and_the_world_comes_out_the_same() {
+    // A railway bridge over the road 300 m along a 1 km route, which the rider enters at its
+    // end: the bridge lies behind them.
+    let map = MapData {
+        railways: vec![
+            railway(&[(-300.0, 300.0), (-13.0, 300.0)], None),
+            railway(
+                &[(-13.0, 300.0), (27.0, 300.0)],
+                Some(StructureKind::Bridge),
+            ),
+            railway(&[(27.0, 300.0), (300.0, 300.0)], None),
+        ],
+        ..MapData::default()
+    };
+    let route = route_north(&[]).await;
+    let whole = generate(&route, &mut EastwardSlope, &map, &mut |_, _| {}).await;
+    assert!(!whole.structures.indices.is_empty(), "no bridge");
+
+    let at = (Meters(0.0), Meters(1000.0));
+    let radius = Meters(100.0);
+    let sunk = Mutex::new(Vec::new());
+    let mut told = None;
+    let mut added = Vec::new();
+    let rest = generate_into(
+        &route,
+        &mut EastwardSlope,
+        &map,
+        &mut |_, _| {},
+        &|index, chunk| sunk.lock().unwrap().push((index, chunk)),
+        Ahead {
+            from: Meters(1000.0),
+            at,
+            radius,
+            ready: &mut |world, centres| {
+                let finished: Vec<usize> = sunk.lock().unwrap().iter().map(|(i, _)| *i).collect();
+                told = Some((world, centres.to_vec(), finished));
+            },
+            structures: &mut |mesh| added.push(mesh),
+            pace: None,
+            written: &[],
+        },
+    )
+    .await;
+
+    let (ready, centres, finished) = told.expect("told when the surroundings are ready");
+    let plan = chunk_plan(&centres, at.0, at.1, radius);
+    assert!(plan.nearby > 0);
+    for index in &plan.indices[..plan.nearby] {
+        assert!(
+            finished.contains(index),
+            "chunk {index} around the start not finished"
+        );
+    }
+    assert_eq!(ready.road, whole.road, "the road is whole from the start");
+    assert_eq!(ready.railways, whole.railways);
+    assert_eq!(ready.chunks.len(), 0, "handed over without chunks");
+    // The structures told are those built by then; with the bridges added after, they are
+    // the whole world's, each once.
+    let mut all = ready.structures.clone();
+    for mesh in added {
+        all.append(mesh);
+    }
+    assert_eq!(sorted_triangles(&all), sorted_triangles(&whole.structures));
+
+    // Every chunk, once, as the whole world has it, centred where told ahead.
+    let mut sunk = sunk.into_inner().unwrap();
+    sunk.sort_by_key(|(index, _)| *index);
+    let chunks: Vec<TerrainChunk> = sunk.into_iter().map(|(_, chunk)| chunk).collect();
+    assert_eq!(chunks, whole.chunks);
+    let whole_centres: Vec<[f32; 3]> = whole.chunks.iter().map(|c| c.center).collect();
+    assert_eq!(centres, whole_centres);
+    assert_eq!(rest.structures, whole.structures);
+    assert_eq!(rest.fallback_samples, whole.fallback_samples);
+    assert_eq!(
+        World {
+            structures: rest.structures,
+            fallback_samples: rest.fallback_samples,
+            ..ready
+        },
+        World {
+            chunks: Vec::new(),
+            ..whole
+        },
+    );
+}
+
+#[tokio::test]
+async fn a_build_turned_to_a_late_entry_finishes_its_surroundings_first_and_comes_out_the_same() {
+    // 3 km north. The ride starts at the start; a late joiner then enters at 2.5 km, past
+    // the middle of the route (rows of chunks 960–1,920 m north), which neither entry needs.
+    let points: Vec<(f64, f64, f64)> = (0..=300)
+        .map(|i| (0.0, f64::from(i) * 10.0, 500.0))
+        .collect();
+    let mut map = MapData::default();
+    let route = route_through(&points, &mut map).await;
+    let whole = generate(&route, &mut EastwardSlope, &map, &mut |_, _| {}).await;
+
+    let mut pace = Pace::new(Meters(0.0), None);
+    pace.test.0 = Some(1);
+    let entry = Entry {
+        from: Meters(2500.0),
+        at: (Meters(0.0), Meters(2500.0)),
+        // Wider than the build's own: the scene was set to draw farther.
+        radius: Meters(300.0),
+    };
+    let sunk = Mutex::new(Vec::new());
+    let mut ready = None;
+    let rest = generate_into(
+        &route,
+        &mut EastwardSlope,
+        &map,
+        &mut |_, _| {},
+        &|index, chunk| sunk.lock().unwrap().push((index, chunk)),
+        Ahead {
+            from: Meters(0.0),
+            at: (Meters(0.0), Meters(0.0)),
+            radius: Meters(0.0),
+            ready: &mut |world, centres| {
+                pace.turn_to(entry);
+                ready = Some((world, centres.to_vec(), sunk.lock().unwrap().len()));
+            },
+            structures: &mut |_| {},
+            pace: Some(&pace),
+            written: &[],
+        },
+    )
+    .await;
+
+    let (ready, centres, handed) = ready.expect("handed over");
+    let sunk = sunk.into_inner().unwrap();
+    let plan = chunk_plan(&centres, entry.at.0, entry.at.1, entry.radius);
+    let around = &plan.indices[..plan.nearby];
+    assert!(plan.nearby > 0);
+    let last_around = sunk
+        .iter()
+        .rposition(|(index, _)| around.contains(index))
+        .expect("the entry's surroundings finished");
+    let middle = |index: usize| (960.0..1920.0).contains(&-centres[index][2]);
+    let first_middle = sunk
+        .iter()
+        .position(|(index, _)| middle(*index))
+        .expect("the middle finished too");
+    assert!(
+        handed <= last_around,
+        "the entry was finished before the turn"
+    );
+    assert!(
+        last_around < first_middle,
+        "the entry's surroundings come before the middle of the route"
+    );
+
+    let mut sunk = sunk;
+    sunk.sort_by_key(|(index, _)| *index);
+    let chunks: Vec<TerrainChunk> = sunk.into_iter().map(|(_, chunk)| chunk).collect();
+    assert_eq!(
+        World {
+            chunks,
+            structures: rest.structures,
+            fallback_samples: rest.fallback_samples,
+            ..ready
+        },
+        whole
+    );
+}
+
+/// A mesh's triangles by their corners' positions, in no set order.
+fn sorted_triangles(mesh: &MeshData) -> Vec<[[u32; 3]; 3]> {
+    let mut sorted: Vec<[[u32; 3]; 3]> = mesh
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| t.map(|i| mesh.vertices[i as usize].map(f32::to_bits)))
+        .collect();
+    sorted.sort_unstable();
+    sorted
+}
+
+#[tokio::test]
+async fn a_world_built_while_its_pace_changes_comes_out_the_same() {
+    let route = route_north(&[]).await;
+    let map = MapData::default();
+    let whole = generate(&route, &mut EastwardSlope, &map, &mut |_, _| {}).await;
+
+    // The rider waits at the start: the build hurries on both cores (batches of four) until
+    // it is 400 m ahead, then gives way on one (batches of two).
+    let mut pace = Pace::new(Meters(100.0), None);
+    pace.test.0 = Some(2);
+    pace.ride_at(Some(Meters(0.0)));
+    let sunk = Mutex::new(Vec::new());
+    let mut ready = None;
+    let rest = generate_into(
+        &route,
+        &mut EastwardSlope,
+        &map,
+        &mut |_, _| {},
+        &|index, chunk| sunk.lock().unwrap().push((index, chunk)),
+        Ahead {
+            from: Meters(0.0),
+            at: (Meters(0.0), Meters(0.0)),
+            radius: Meters(0.0),
+            ready: &mut |world, _| ready = Some(world),
+            structures: &mut |_| {},
+            pace: Some(&pace),
+            written: &[],
+        },
+    )
+    .await;
+
+    let given = pace.test.1.into_inner().unwrap();
+    let switch = given.iter().position(|&threads| threads == 1);
+    assert!(
+        given.first() == Some(&2) && switch.is_some(),
+        "the pace never changed: {given:?}"
+    );
+    let mut sunk = sunk.into_inner().unwrap();
+    sunk.sort_by_key(|(index, _)| *index);
+    let chunks: Vec<TerrainChunk> = sunk.into_iter().map(|(_, chunk)| chunk).collect();
+    assert_eq!(
+        World {
+            chunks,
+            structures: rest.structures,
+            fallback_samples: rest.fallback_samples,
+            ..ready.expect("handed over")
+        },
+        whole
+    );
+}
+
+#[tokio::test]
+async fn a_world_built_under_a_ride_gives_way_to_it_and_comes_out_the_same() {
+    static LOWERED: AtomicUsize = AtomicUsize::new(0);
+    fn lower() {
+        LOWERED.fetch_add(1, Ordering::Relaxed);
+    }
+    let route = route_north(&[]).await;
+    let map = MapData::default();
+    let whole = generate(&route, &mut EastwardSlope, &map, &mut |_, _| {}).await;
+
+    // The rider is on the road already, far behind the build's front.
+    let pace = Pace::new(Meters(0.0), Some(lower));
+    pace.ride_at(Some(Meters(0.0)));
+    let sunk = Mutex::new(Vec::new());
+    let mut ready = None;
+    let rest = generate_into(
+        &route,
+        &mut EastwardSlope,
+        &map,
+        &mut |_, _| {},
+        &|index, chunk| sunk.lock().unwrap().push((index, chunk)),
+        Ahead {
+            from: Meters(0.0),
+            at: (Meters(0.0), Meters(0.0)),
+            radius: Meters(0.0),
+            ready: &mut |world, _| ready = Some(world),
+            structures: &mut |_| {},
+            pace: Some(&pace),
+            written: &[],
+        },
+    )
+    .await;
+
+    assert!(LOWERED.load(Ordering::Relaxed) > 0, "never gave way");
+    assert!(!pace.hurrying());
+    let mut sunk = sunk.into_inner().unwrap();
+    sunk.sort_by_key(|(index, _)| *index);
+    let chunks: Vec<TerrainChunk> = sunk.into_iter().map(|(_, chunk)| chunk).collect();
+    assert_eq!(chunks, whole.chunks);
+    assert_eq!(
+        World {
+            chunks,
+            structures: rest.structures,
+            fallback_samples: rest.fallback_samples,
+            ..ready.expect("handed over")
+        },
+        whole
+    );
+}
+
+#[tokio::test]
+async fn a_bridge_over_the_start_is_there_when_the_ride_starts() {
+    // A railway viaduct over the road 300 m along the route, where the rider enters it,
+    // running on 1.2 km east: it stands on chunks beyond those around the start.
+    let map = MapData {
+        railways: vec![
+            railway(&[(-300.0, 300.0), (-13.0, 300.0)], None),
+            railway(
+                &[(-13.0, 300.0), (1200.0, 300.0)],
+                Some(StructureKind::Bridge),
+            ),
+            railway(&[(1200.0, 300.0), (1500.0, 300.0)], None),
+        ],
+        ..MapData::default()
+    };
+    let route = route_north(&[]).await;
+    let whole = generate(&route, &mut EastwardSlope, &map, &mut |_, _| {}).await;
+    assert!(!whole.structures.indices.is_empty(), "no bridge");
+
+    let mut told = None;
+    generate_into(
+        &route,
+        &mut EastwardSlope,
+        &map,
+        &mut |_, _| {},
+        &|_, _| {},
+        Ahead {
+            from: Meters(300.0),
+            at: (Meters(0.0), Meters(300.0)),
+            radius: Meters(0.0),
+            ready: &mut |world, _| told = Some(world.structures),
+            structures: &mut |_| {},
+            pace: None,
+            written: &[],
+        },
+    )
+    .await;
+
+    assert_eq!(told.expect("told"), whole.structures);
+}
+
+#[tokio::test]
+async fn a_build_taken_up_from_what_a_stopped_one_wrote_finishes_only_the_rest_the_same() {
+    /// [`EastwardSlope`], with no terrain data east of 300 m: chunks there count samples
+    /// without it, also those not built again.
+    struct EastHalf;
+    impl ElevationModel for EastHalf {
+        fn elevation(
+            &mut self,
+            _lat: f64,
+            lon: f64,
+        ) -> impl std::future::Future<Output = Result<f64, String>> + Send {
+            let east = (lon - 7.0) * METERS_PER_DEGREE * 46f64.to_radians().cos();
+            std::future::ready(if east > 300.0 {
+                Err("offline".to_owned())
+            } else {
+                Ok(500.0 + 0.1 * east)
+            })
+        }
+    }
+
+    // The railway bridge over the road of the first test.
+    let map = MapData {
+        railways: vec![
+            railway(&[(-300.0, 300.0), (-13.0, 300.0)], None),
+            railway(
+                &[(-13.0, 300.0), (27.0, 300.0)],
+                Some(StructureKind::Bridge),
+            ),
+            railway(&[(27.0, 300.0), (300.0, 300.0)], None),
+        ],
+        ..MapData::default()
+    };
+    let route = route_north(&[]).await;
+    let whole = generate(&route, &mut EastHalf, &map, &mut |_, _| {}).await;
+    assert!(whole.fallback_samples > 0);
+    assert!(!whole.structures.indices.is_empty(), "no bridge");
+    let count = whole.chunks.len();
+
+    // A build stopped after finishing some chunks, the first ones by index or all of them.
+    for done in [count / 2, count] {
+        let written: Vec<bool> = (0..count).map(|i| i < done).collect();
+        let sunk = Mutex::new(Vec::new());
+        let mut to_build = 0;
+        let mut parts = None;
+        let rest = generate_into(
+            &route,
+            &mut EastHalf,
+            &map,
+            &mut |_, total| to_build = total,
+            &|index, chunk| sunk.lock().unwrap().push((index, chunk)),
+            Ahead {
+                from: Meters(0.0),
+                at: (Meters(0.0), Meters(0.0)),
+                radius: Meters(100.0),
+                ready: &mut |world, _| parts = Some(world),
+                structures: &mut |_| {},
+                pace: None,
+                written: &written,
+            },
+        )
+        .await;
+
+        let mut sunk = sunk.into_inner().unwrap();
+        sunk.sort_by_key(|(index, _)| *index);
+        let indices: Vec<usize> = sunk.iter().map(|(index, _)| *index).collect();
+        assert_eq!(
+            indices,
+            (done..count).collect::<Vec<_>>(),
+            "only the chunks not written, each once"
+        );
+        for (index, chunk) in &sunk {
+            assert_eq!(chunk, &whole.chunks[*index], "chunk {index}");
+        }
+        assert!(to_build < count, "chunks written are not all built again");
+        assert_eq!(rest.structures, whole.structures);
+        assert_eq!(rest.fallback_samples, whole.fallback_samples);
+        assert_eq!(
+            World {
+                structures: rest.structures,
+                fallback_samples: rest.fallback_samples,
+                ..parts.expect("handed over")
+            },
+            World {
+                chunks: Vec::new(),
+                ..whole.clone()
+            },
+        );
+    }
+}
+#[tokio::test]
+async fn a_sink_failure_stops_generation_before_handing_over_an_incomplete_start() {
+    let route = route_north(&[]).await;
+    let mut ready = false;
+    let result = try_generate_into(
+        &route,
+        &mut EastwardSlope,
+        &MapData::default(),
+        &mut |_, _| {},
+        &|_, _| Err("disk full"),
+        Ahead {
+            from: Meters(0.0),
+            at: (Meters(0.0), Meters(0.0)),
+            radius: Meters(0.0),
+            ready: &mut |_, _| ready = true,
+            structures: &mut |_| {},
+            pace: None,
+            written: &[],
+        },
+        &|| Ok(()),
+    )
+    .await;
+    assert_eq!(result.unwrap_err(), "disk full");
+    assert!(!ready);
+}
+
+#[tokio::test]
+async fn stopping_a_build_after_ready_works_without_any_async_io() {
+    let route = route_north(&[]).await;
+    let pace = Pace::new(Meters(0.0), None);
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    let mut total = 0;
+    let result = try_generate_into(
+        &route,
+        &mut EastwardSlope,
+        &MapData::default(),
+        &mut |_, _| {},
+        &|_, _| {
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        },
+        Ahead {
+            from: Meters(0.0),
+            at: (Meters(0.0), Meters(0.0)),
+            radius: Meters(0.0),
+            ready: &mut |_, centres| {
+                total = centres.len();
+                pace.stop();
+            },
+            structures: &mut |_| {},
+            pace: Some(&pace),
+            written: &[],
+        },
+        &|| {
+            if pace.stopped() {
+                Err("stopped")
+            } else {
+                Ok(())
+            }
+        },
+    )
+    .await;
+    assert_eq!(result.unwrap_err(), "stopped");
+    let finished = count.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(finished > 0 && finished < total);
 }

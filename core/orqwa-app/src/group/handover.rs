@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 use super::runtime::Session;
-use super::{Handover, Snapshot};
+use super::{Ending, Handover, Snapshot};
 
 const CONSENT: Duration = Duration::from_secs(30);
 const PREPARATION: Duration = Duration::from_secs(60);
@@ -69,6 +69,8 @@ pub(super) struct Coordinator {
     announced: bool,
     revealed: bool,
     pub(super) old_lost: bool,
+    /// The certificate this friend joined with, to answer a new organizer with too (#536).
+    pub(super) credential: Option<orqwa_net::link::Credential>,
     /// The current operation is a standby, kept for the ride rather than committed (#426).
     standby: bool,
     /// Every standby link is ready: the fallback stands by.
@@ -94,6 +96,14 @@ pub(super) struct Coordinator {
     retry_at: Option<Instant>,
 }
 
+/// Whether a fallback whose link to the organizer is lost takes over: every rider still
+/// reaching it over standby links (`others`) has told it they lost the organizer too (`lost`).
+/// A fallback that reaches nobody lost its own network rather than the organizer, unless the
+/// organizer left for good (`left`): taking over then, it would lead the group once back.
+const fn takes_over(others: u8, lost: u8, left: bool) -> bool {
+    (others != 0 || left) && others & !lost == 0
+}
+
 impl Coordinator {
     pub(super) fn new(options: ConnectOptions, rider: Rider) -> Self {
         let (notices, receive) = mpsc::channel(1);
@@ -108,6 +118,7 @@ impl Coordinator {
             replacement: None,
             jobs: JoinSet::new(),
             notices,
+            credential: None,
             receive,
             deadline: None,
             preparing: false,
@@ -224,6 +235,10 @@ impl Coordinator {
         snapshot.preferred_fallback = Some(successor.value());
         snapshot.preferred_fallback_accepted = self.approved & (1 << id) != 0;
         self.declined &= !(1 << id);
+        // Asked once the workout's clock is known (`stand_by` offers the preferred rider).
+        if !snapshot.workout_clock_known() {
+            return Ok(());
+        }
         self.offer(session, snapshot, successor, true)
     }
 
@@ -241,6 +256,7 @@ impl Coordinator {
         if riding
             && (snapshot.away.contains(&true)
             || snapshot.selection.is_none()
+            || !snapshot.workout_clock_known()
             || self.retry_at.is_some_and(|at| at > Instant::now())
             // Everyone prepares a standby link, so a friend still joining the ride is waited for.
             || snapshot
@@ -748,8 +764,12 @@ impl Coordinator {
             ));
             self.connected = 1 << snapshot.me;
         } else {
-            let options = self.options.clone();
+            let mut options = self.options.clone();
+            // A replacement reply passes between computers, not people, in moments; a link
+            // that cannot connect gives the change up as soon as it did before (R243).
+            options.reply = options.window;
             let rider = self.rider.clone();
+            let credential = self.credential.clone();
             let notices = self.notices.clone();
             let plan = plan.clone();
             let roster = snapshot.roster.clone();
@@ -757,9 +777,14 @@ impl Coordinator {
             let me = RiderId::new(snapshot.me).map_err(text)?;
             let standby = self.standby;
             self.jobs.spawn(async move {
-                let joiner = Joiner::lobby(plan.invite.clone(), &options)
-                    .await
-                    .map_err(text)?;
+                let joiner = match &credential {
+                    Some(credential) => {
+                        Joiner::lobby_as(&rider.name, plan.invite.clone(), &options, credential)
+                            .await
+                    }
+                    None => Joiner::lobby(&rider.name, plan.invite.clone(), &options).await,
+                }
+                .map_err(text)?;
                 notices
                     .send((plan.context.epoch, joiner.reply().clone()))
                     .await
@@ -866,6 +891,15 @@ impl Coordinator {
                 message: Message::Commit { epoch, proof },
                 ..
             })) => return self.commit(snapshot, &context, epoch, &proof),
+            // A standby nobody takes over from is background work, offered again later: its
+            // fallback leaving, removed for instance, is no error for the riders (#700).
+            Event::Link(Some(LobbyEvent::Left { .. } | LobbyEvent::HostLeft) | None)
+                if self.standby && !self.old_lost && !self.revealed =>
+            {
+                tracing::debug!("a fallback organizer's standby link ended");
+                self.fail(session, snapshot);
+                return Ok(None);
+            }
             Event::Link(Some(LobbyEvent::Left { .. } | LobbyEvent::HostLeft) | None) => {
                 return Err("A replacement connection ended before handover completed.".into());
             }
@@ -910,6 +944,15 @@ impl Coordinator {
         if snapshot.host {
             snapshot.reachability = Some(plan.invite.reachability());
         }
+        // Friends join the new organizer again, if ever, with its invitation (#536).
+        snapshot.joined_with = if snapshot.host {
+            String::new()
+        } else {
+            plan.invite
+                .to_code(self.options.gather.policy)
+                .map_err(text)?
+        };
+        snapshot.ending = Ending::Lost;
         snapshot.reply.clear();
         snapshot.states.fill(None);
         snapshot.latencies.fill(None);
@@ -917,6 +960,7 @@ impl Coordinator {
             // Riding on after losing the organizer: the new one's clock arrives next.
             snapshot.workout_clock = None;
             snapshot.reconnecting = None;
+            snapshot.moved = false;
             for id in 0..orqwa_net::state::MAX_RIDERS {
                 snapshot.away[id] = self.away & (1 << id) != 0;
                 // The group goes on without whoever left, the old organizer among them.
@@ -1214,7 +1258,7 @@ impl Coordinator {
         let others = self.connected & !(1 << snapshot.me);
         if lost
             && !self.revealed
-            && others & !self.lost == 0
+            && takes_over(others, self.lost, self.old_lost)
             && let (Some(proof), Some(Session::Host(host))) = (&self.proof, &self.replacement)
         {
             host.take_over(context.epoch, proof.clone(), self.clock)
@@ -1297,6 +1341,20 @@ mod tests {
     use super::*;
     use orqwa_domain::units::Kilograms;
     use orqwa_net::activity::{Assistance, ContentId, ContentKind, Selection};
+
+    #[test]
+    fn a_fallback_takes_over_only_when_the_riders_it_reaches_lost_the_organizer_too() {
+        let (ben, carla) = (1 << 2, 1 << 3);
+        assert!(takes_over(ben | carla, ben | carla, false));
+        assert!(
+            !takes_over(ben | carla, ben, false),
+            "Carla still reaches the organizer"
+        );
+        // Its own network dropped: it reaches nobody, so it must not lead the group once back.
+        assert!(!takes_over(0, 0, false));
+        // The organizer left for good: a fallback alone with them still takes over.
+        assert!(takes_over(0, 0, true));
+    }
 
     #[test]
     fn a_fallback_must_be_reachable_by_everyone_the_group_has() {
@@ -1445,6 +1503,67 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_fallback_is_asked_to_stand_by_only_once_the_workout_clock_is_known() {
+        let mut options = ConnectOptions::default();
+        options.gather.policy.loopback = true;
+        options.gather.stun_servers.clear();
+        let rider = Rider {
+            name: "Rider".into(),
+            mass: Kilograms(80.0),
+            weight: Kilograms(70.0),
+            avatar: orqwa_domain::profile::Avatar::Female,
+        };
+        let host = Host::lobby(&rider.name, &options).await.unwrap();
+        let session = Session::Host(HostLobby::open(host, rider.clone()).unwrap());
+        let mut snapshot = Snapshot {
+            host: true,
+            root: Some(orqwa_net::code::RideId([1; 16])),
+            phase: super::super::Phase::Riding,
+            prepared: true,
+            start: Instant::now().checked_sub(Duration::from_secs(1)),
+            selection: Some(Selection {
+                revision: 1,
+                name: "Workout".into(),
+                course: None,
+                course_key: None,
+                workout: Some(ContentId::of(ContentKind::Workout, b"workout").unwrap()),
+                assistance: Assistance::default(),
+            }),
+            ..Snapshot::default()
+        };
+        for slot in 0..3 {
+            snapshot.roster[slot] = Some(rider.clone());
+            snapshot.ready[slot] = true;
+        }
+        let mut source = Coordinator::new(options, rider);
+        source.tick(&session, &mut snapshot).unwrap();
+        assert!(
+            source.context.is_none() && !snapshot.can_handover(),
+            "a plan would carry no workout position yet, which every rider refuses"
+        );
+        source
+            .choose_fallback(&session, &mut snapshot, RiderId::new(2).unwrap())
+            .unwrap();
+        assert!(source.context.is_none());
+        snapshot.workout_clock = Some(orqwa_net::lobby::WorkoutClock {
+            revision: 1,
+            sequence: 1,
+            elapsed: Duration::from_secs(1),
+            at: Instant::now(),
+            paused: false,
+        });
+        assert!(snapshot.can_handover());
+        source.tick(&session, &mut snapshot).unwrap();
+        let context = source.context.as_ref().expect("the standby is asked now");
+        assert!(source.standby);
+        assert_eq!(
+            context.successor.value(),
+            2,
+            "the organizer's choice is kept while waiting"
+        );
+    }
+
+    #[tokio::test]
     async fn expiry_cancels_owned_preparation_without_restoring_stale_proposals() {
         let mut options = ConnectOptions::default();
         options.gather.policy.loopback = true;
@@ -1471,6 +1590,13 @@ mod tests {
                 course_key: None,
                 workout: Some(ContentId::of(ContentKind::Workout, b"workout").unwrap()),
                 assistance: Assistance::default(),
+            }),
+            workout_clock: Some(orqwa_net::lobby::WorkoutClock {
+                revision: 1,
+                sequence: 1,
+                elapsed: Duration::from_secs(1),
+                at: Instant::now(),
+                paused: false,
             }),
             ..Snapshot::default()
         };

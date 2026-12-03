@@ -1,10 +1,7 @@
 extends SceneTree
 ## Headless checks of the rider's profile (R9, R98): the drivetrain in the rider settings, the
-## ride settings' Profile tab that changes the profile during a ride, and the pause that opens
-## the ride settings.
+## ride settings' Profile tab that changes the profile during a ride.
 ## Run: godot --headless --path app -s res://tests/profile_smoke.gd
-
-const MAIN_SCENE: String = "res://scenes/main.tscn"
 
 var _failed: bool = false
 
@@ -18,7 +15,6 @@ func _run() -> void:
 	_calorie_profile()
 	_calorie_age_years()
 	_ride_profile()
-	await _pause_opens_settings()
 	if not _failed:
 		print("PROFILE SMOKE TEST PASSED")
 	quit(1 if _failed else 0)
@@ -193,28 +189,6 @@ func _ride_profile() -> void:
 	)
 	_check(power.size() == 6 and power[0] == 60.0, "with its zones: %s" % power)
 	dialog.free()
-
-
-## Paused, the ride settings open (R98) and going on closes them; settings the rider opened
-## themselves stay.
-func _pause_opens_settings() -> void:
-	var main: Control = (load(MAIN_SCENE) as PackedScene).instantiate()
-	root.add_child(main)
-	await process_frame
-	(main.get_node("StartPage") as Control).hide()
-	var ride: RideScreen = main.get_node("RideScreen")
-	ride.begin({"workout": {"kind": "zone", "zone": 3}, "on_course": false})
-	ride.show()
-	var settings: RideSettingsDialog = ride.find_children("*", "RideSettingsDialog", true, false)[0]
-	ride.call("_show_paused", true)
-	_check(settings.visible, "paused: the ride settings open")
-	ride.call("_show_paused", false)
-	_check(not settings.visible, "going on closes them")
-	ride.call("_open_settings")
-	ride.call("_show_paused", true)
-	ride.call("_show_paused", false)
-	_check(settings.visible, "settings opened before the pause stay")
-	main.free()
 
 
 func _check(condition: bool, what: String) -> void:

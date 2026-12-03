@@ -148,9 +148,20 @@ func _next_steps(step: GroupNextStep) -> void:
 	_check(
 		not step._main.disabled and step._line.text == "Everyone is ready", "then starts the ride"
 	)
+	_check(not step._cancel.visible, "nothing shared, nothing to withdraw")
+	waiting["can_cancel"] = true
+	step.show_status(waiting, true, "Me", 0, true)
+	_check(
+		step._main.visible and step._cancel.visible,
+		"what is shared can be withdrawn beside Start (#556)"
+	)
+	var downloading: Dictionary = {"phase": "downloading", "host": true, "can_cancel": true}
+	step.show_status(downloading, true, "Me", 0, true)
+	_check(step._cancel.visible, "also while it is still being prepared")
 	var friend: Dictionary = {"phase": "ready", "host": false, "prepared": true}
 	step.show_status(friend, true, "Alex", 0, true)
 	_check(not step._main.visible, "a friend with a trainer has no main button")
+	_check(not step._cancel.visible, "and cannot withdraw what is shared")
 	friend["ready"] = true
 	step.show_status(friend, true, "Alex", 0, true)
 	_check(step._line.text == "You're ready. Alex starts the ride.", "and knows who starts it")
@@ -612,7 +623,8 @@ func _group_activity() -> void:
 	var line: String = group._next_step._line.text
 	_check(line.contains("4:32"), "and says how long: %s" % line)
 	var sam: Label = group._roster.get_child(1).get_child(1).get_child(1)
-	_check(sam.text == "Reconnecting…", "a friend whose seat is held: %s" % sam.text)
+	_check(sam.text == "Away 0:00", "a friend whose seat is held: %s" % sam.text)
+	GroupAwayChecks.check(group, away, _check)
 	group._show_status({"host": false, "phase": "riding", "roster": away})
 	_check(not group._next_step._reconnect.visible, "a connected rider has nothing to retry")
 	_check(not group._invitation_panel.visible, "joiners have no empty host invitation card")

@@ -185,7 +185,9 @@ func refresh() -> void:
 	_course.set_item_metadata(0, "")
 	for entry: Dictionary in _courses:
 		var video: String = entry.get("video", "")
-		if not video.is_empty():
+		var world: Dictionary = entry.get("world", {})
+		# Worlds are not shared (R285).
+		if not video.is_empty() or not world.is_empty():
 			continue
 		var course_name: String = entry["name"]
 		_course.add_item(course_name)
@@ -302,6 +304,7 @@ func _preview() -> void:
 		_map.set_map(picture)
 		_map.show()
 		_map_space.show()
+		_elevation.gradient_colours = _orqwa.profile().get("gradient_colours", false)
 		_elevation.set_profile(profile)
 		_elevation.visible = profile.size() >= 2
 		_figures.show()

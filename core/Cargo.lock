@@ -194,9 +194,9 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "aws-lc-rs"
-version = "1.18.1"
+version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b281d307588d634de920874890732659e2e7672f72b5e10e81badc1a8a83621e"
+checksum = "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53"
 dependencies = [
  "aws-lc-sys",
  "untrusted 0.7.1",
@@ -205,9 +205,9 @@ dependencies = [
 
 [[package]]
 name = "aws-lc-sys"
-version = "0.45.0"
+version = "0.47.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9bff6c3b54fad79a2e60b8102caf565819711497c1f5f092f49508e2f5c31b27"
+checksum = "8bfbe32ac36b3c428696ce315464181bc4029d689fd58e3f2a4e58c252242f52"
 dependencies = [
  "cc",
  "cmake",
@@ -468,6 +468,15 @@ checksum = "cfc320937d09e6de266b31b9afb480f197d7a861be86be7cb2ea7e5d1bfffc5e"
 dependencies = [
  "bytes",
  "memchr",
+]
+
+[[package]]
+name = "constant_time_eq"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9eb6feb175df65d0a3ccd3e73484e940d0ac664e8034f0519fd49a93db3071d9"
+dependencies = [
+ "rustversion",
 ]
 
 [[package]]
@@ -814,9 +823,9 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -2013,10 +2022,11 @@ dependencies = [
 
 [[package]]
 name = "orqwa-app"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "orqwa-devices",
  "orqwa-domain",
+ "orqwa-licence",
  "orqwa-net",
  "orqwa-osm",
  "orqwa-physics",
@@ -2040,13 +2050,14 @@ dependencies = [
 
 [[package]]
 name = "orqwa-cli"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "clap",
  "orqwa-app",
  "orqwa-devices",
  "orqwa-domain",
+ "orqwa-licence",
  "orqwa-net",
  "orqwa-osm",
  "orqwa-physics",
@@ -2058,13 +2069,15 @@ dependencies = [
  "orqwa-voice",
  "orqwa-workouts",
  "orqwa-world",
+ "serde",
+ "serde_json",
  "tokio",
  "tracing-subscriber",
 ]
 
 [[package]]
 name = "orqwa-devices"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "btleplug",
  "futures",
@@ -2077,17 +2090,18 @@ dependencies = [
 
 [[package]]
 name = "orqwa-domain"
-version = "0.6.2"
+version = "0.7.0"
 
 [[package]]
 name = "orqwa-gd"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "godot",
  "ndk-context",
  "orqwa-app",
  "orqwa-devices",
  "orqwa-domain",
+ "orqwa-licence",
  "orqwa-physics",
  "orqwa-routes",
  "orqwa-session",
@@ -2098,8 +2112,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "orqwa-licence"
+version = "0.7.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "orqwa-net"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "base64",
  "netdev",
@@ -2114,7 +2139,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-osm"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "flate2",
  "futures",
@@ -2132,14 +2157,14 @@ dependencies = [
 
 [[package]]
 name = "orqwa-physics"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "orqwa-domain",
 ]
 
 [[package]]
 name = "orqwa-remote"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "fast_qr",
  "orqwa-domain",
@@ -2150,7 +2175,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-routes"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "orqwa-domain",
  "orqwa-osm",
@@ -2163,7 +2188,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-session"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "orqwa-devices",
  "orqwa-domain",
@@ -2174,10 +2199,11 @@ dependencies = [
 
 [[package]]
 name = "orqwa-storage"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "embedded-io-adapters",
  "orqwa-domain",
+ "orqwa-licence",
  "orqwa-world",
  "rusqlite",
  "rustyfit",
@@ -2190,7 +2216,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-terrain"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "image-webp",
  "orqwa-domain",
@@ -2203,7 +2229,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-update"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -2214,7 +2240,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-upload"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "orqwa-domain",
  "reqwest",
@@ -2225,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-video"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "ffmpeg-next",
  "quick-xml",
@@ -2235,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-voice"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "cpal",
  "opusic-c",
@@ -2247,7 +2273,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-workouts"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "embedded-io-adapters",
  "orqwa-domain",
@@ -2258,7 +2284,7 @@ dependencies = [
 
 [[package]]
 name = "orqwa-world"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "orqwa-domain",
  "orqwa-osm",
@@ -3438,9 +3464,9 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "typed-path"
-version = "0.12.3"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e28f89b80c87b8fb0cf04ab448d5dd0dd0ade2f8891bae878de66a75a28600e"
+checksum = "9ce898823d8cd0f028662d2f349694b1af0a5cc9be83f1d213a00d3147445e1e"
 
 [[package]]
 name = "unicode-ident"
@@ -3462,9 +3488,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -4065,6 +4091,20 @@ name = "zeroize"
 version = "1.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zerotrie"
@@ -4101,16 +4141,21 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.0.3"
+version = "9.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c2d98561b612a84ae525331a7a094429ef8a5772514ed507ff6db5f54badc971"
+checksum = "08687262e7c0f1284b259686f322805a8adaa8ef4d7210e76448950b3f083bf7"
 dependencies = [
+ "constant_time_eq",
  "crc32fast",
  "flate2",
+ "getrandom 0.4.3",
  "indexmap",
+ "libc",
  "memchr",
  "nix",
  "typed-path",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

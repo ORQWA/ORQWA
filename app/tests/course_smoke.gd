@@ -18,8 +18,11 @@ func _run() -> void:
 	_estimates()
 	_card_countries()
 	_saved_map_position()
+	await _courses_tab()
 	await _course_loading()
 	await _preparation_log()
+	_loading_page_moves()
+	_logo_spinner()
 	await _course_gallery()
 	await _card_widths()
 	if not _failed:
@@ -186,6 +189,64 @@ func _estimates() -> void:
 	)
 
 
+## Switching tabs keeps the course page (#569); clicking Courses again opens the gallery (#188).
+func _courses_tab() -> void:
+	var main: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(main)
+	await process_frame
+	var start: StartPage = main.get_node("StartPage")
+	var detail: Control = start.get("_detail")
+	var courses: Control = start.get("_courses")
+	var tab_bar: TabBar = start.get("_tab_bar")
+	var tabs: TabContainer = start.get("_tabs")
+	courses.hide()
+	detail.show()
+	await process_frame
+	for tab: int in [StartPage.Tab.WORKOUTS, StartPage.Tab.PROFILE, StartPage.Tab.DEVICES]:
+		_click_tab(tab_bar, tab)
+		_click_tab(tab_bar, StartPage.Tab.COURSES)
+		_check(
+			detail.is_visible_in_tree() and not courses.visible,
+			"returning from tab %d keeps the selected course" % tab
+		)
+	# Devices can also be opened in code when Ride needs a trainer.
+	tabs.current_tab = StartPage.Tab.DEVICES
+	_click_tab(tab_bar, StartPage.Tab.COURSES)
+	_check(detail.is_visible_in_tree(), "returning from a trainer prompt keeps the course")
+	_click_tab(tab_bar, StartPage.Tab.COURSES)
+	_check(courses.visible and not detail.visible, "the Courses tab brings the gallery back")
+	_click_tab(tab_bar, StartPage.Tab.PROFILE)
+	_click_tab(tab_bar, StartPage.Tab.COURSES)
+	_check(courses.is_visible_in_tree() and not detail.visible, "an explicit gallery return stays")
+	courses.hide()
+	detail.show()
+	_check(start.go_back(), "Back returns from a selected course")
+	_click_tab(tab_bar, StartPage.Tab.DEVICES)
+	_click_tab(tab_bar, StartPage.Tab.COURSES)
+	_check(courses.is_visible_in_tree() and not detail.visible, "Back keeps the gallery selected")
+	# An import that hangs is given up on (#219): the library is usable again.
+	courses.call("_start_loading", "gpx", "route.gpx")
+	var loading: Control = courses.get("_loading")
+	var import_button: Button = courses.get("_import_button")
+	_check(loading.visible and import_button.disabled, "importing: the loading bar, no import")
+	_button_with_text(loading, "Cancel").pressed.emit()
+	_check(not loading.visible and not import_button.disabled, "Cancel: back to the library")
+	main.queue_free()
+
+
+## Deliver real mouse input so the engine's tab selection/click signal order is covered.
+func _click_tab(tab_bar: TabBar, tab: int) -> void:
+	var press: InputEventMouseButton = InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.position = tab_bar.get_global_transform() * tab_bar.get_tab_rect(tab).get_center()
+	press.global_position = press.position
+	press.pressed = true
+	root.push_input(press, true)
+	var release: InputEventMouseButton = press.duplicate()
+	release.pressed = false
+	root.push_input(release, true)
+
+
 ## While a course's route is prepared, a spinner turns on its page and Ride waits (R40). A
 ## course that cannot be opened stops it with the reason; opening it again tries again. The
 ## build log of the course opened before does not stay on the page (R93).
@@ -197,7 +258,7 @@ func _course_loading() -> void:
 	var page: CourseDetail = CourseDetail.new()
 	root.add_child(page)
 	page.bind(orqwa)
-	var spinner: Spinner = page.get("_spinner")
+	var spinner: LogoSpinner = page.get("_spinner")
 	var ride: Button = page.get("_ride_button")
 	var status: Label = page.get("_status")
 	var log: PreparationLog = page.get("_log")
@@ -279,6 +340,54 @@ func _preparation_log() -> void:
 	log.free()
 
 
+## A long preparation never looks frozen (R315): the spinner beside the status turns while the
+## world's scene is prepared, and until anything is counted the bar slides rather than stand
+## empty.
+func _loading_page_moves() -> void:
+	var orqwa: OrqwaApp = OrqwaApp.new()
+	root.add_child(orqwa)
+	var page: CourseDetail = CourseDetail.new()
+	root.add_child(page)
+	page.bind(orqwa)
+	var spinner: LogoSpinner = page.get("_spinner")
+	var bar: ProgressBar = page.get("_loading_bar")
+	page.show_scene_progress(0, 12)
+	_check(bar.visible and bar.indeterminate, "the bar slides before anything is counted")
+	_check(spinner.is_visible_in_tree(), "the spinner turns while the scene is prepared")
+	page.show_scene_progress(3, 12)
+	_check(
+		not bar.indeterminate and is_equal_approx(bar.value, 0.25),
+		"the bar fills once counting starts: %s" % bar.value
+	)
+	_check(spinner.is_visible_in_tree(), "the spinner keeps turning while counting")
+	page.finish_preparation()
+	_check(not bar.visible and not spinner.visible, "both go once the scene is ready")
+	page.free()
+	orqwa.free()
+
+
+## The spinner on the loading pages is ORQWA's own mark, its crank turning round the chainring
+## (R315), and it turns only while it is on screen.
+func _logo_spinner() -> void:
+	var logo: String = FileAccess.get_file_as_string("res://assets/brand/orqwa-logo-dark.svg")
+	var drawn: String = LogoSpinner.svg(LogoSpinner.REST_DEG)
+	var shapes: RegEx = RegEx.create_from_string('\\sd="([^"]+)"')
+	var found: Array[RegExMatch] = shapes.search_all(logo)
+	_check(found.size() == 5, "the mark's shapes are read: %d" % found.size())
+	for shape: RegExMatch in found:
+		_check(drawn.contains(shape.get_string(1)), "the spinner draws %s" % shape.get_string(1))
+	var still: Image = LogoSpinner.frame_texture(64, 0).get_image()
+	var turned: Image = LogoSpinner.frame_texture(64, LogoSpinner.FRAMES / 4).get_image()
+	_check(still.get_width() == 64 and not still.is_invisible(), "the mark is drawn")
+	_check(still.get_data() != turned.get_data(), "the crank turns")
+	var spinner: LogoSpinner = LogoSpinner.new()
+	root.add_child(spinner)
+	_check(spinner.is_processing(), "it turns while on screen")
+	spinner.hide()
+	_check(not spinner.is_processing(), "it rests while hidden")
+	spinner.free()
+
+
 ## The gallery's toolbar and chips (R67) ask the core for what the rider chose; clearing
 ## the filters keeps the order and groups. The title, search, filters, sort, group and Import
 ## share one row, the chips waiting in a panel under the Filters button, so that a library
@@ -319,7 +428,14 @@ func _course_gallery() -> void:
 	for chip: Button in _chips(grid):
 		texts.append(chip.text)
 	_check(
-		"3D" in texts and "< 25 km" in texts and "25–50 km" in texts and "≥ 100 km" in texts,
+		(
+			"3D" in texts
+			and "Video" in texts
+			and "World" in texts
+			and "< 25 km" in texts
+			and "25–50 km" in texts
+			and "≥ 100 km" in texts
+		),
 		"chips for type, terrain and length: %s" % texts
 	)
 
@@ -330,6 +446,17 @@ func _course_gallery() -> void:
 	_check(panel.visible, "a click on Filters opens the panel")
 	await process_frame
 	var panel_size: Vector2i = panel.size
+	_chip(tab, "World").button_pressed = true
+	var kinds: PackedStringArray = tab.query()["kinds"]
+	_check(kinds == PackedStringArray(["world"]), "World selects the authored-world type")
+	var active_world: HFlowContainer = tab.get("_active")
+	var world_chips: Array[Button] = _chips(active_world)
+	_check(world_chips.size() == 1 and world_chips[0].text == "World", "World is listed as active")
+	world_chips[0].button_pressed = false
+	kinds = tab.query()["kinds"]
+	_check(
+		kinds.is_empty() and not _chip(tab, "World").button_pressed, "World chip removes its filter"
+	)
 	_chip(tab, "Hilly").button_pressed = true
 	var terrains: PackedStringArray = tab.query()["terrains"]
 	_check(terrains == PackedStringArray(["hilly"]), "a chip narrows down: %s" % terrains)

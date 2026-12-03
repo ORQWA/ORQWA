@@ -64,6 +64,11 @@ starts its first group ride without visiting a course page. It checks the ride o
 settings, then changes the profile to 75% with stale course controls at 25% and starts another
 group ride. Both starts must show the active profile's value (R14, R48).
 
+The course and course-loading smoke suites deliver mouse clicks to the start-page tabs (R246,
+#569). Returning to Courses retains the selected course while loading, after loading and
+during scene preparation, with its ride options and pending start. Back and a second click
+on the active Courses tab return to the gallery, which stays selected across later tab switches.
+
 Course continuation (R220, #497) is covered by `cargo test -p orqwa-app continuation` and
 `cargo test -p orqwa-storage continuation`, including restart persistence, rider isolation,
 explicit consent, discard/reset, fresh FIT samples and video frame seeking. The summary
@@ -484,7 +489,8 @@ They preserve placement and stored worlds. Compare the same native GPU, camera a
 dimensions before and after, with Low included; see the [tree LOD measurements](benchmarks/tree-lods.md).
 
 The current [screenshot gallery](screenshots.md) links the app screens and standard route
-views; [Art](../art/README.md#gallery) contains the model galleries. Run captures separately
+views; [Scenery reviews](scenery-reviews.md) keeps the before/after images of scenery fixes,
+and [Art](../art/README.md#gallery) contains the model galleries. Run captures separately
 from checks. For a documentation refresh, isolate the generated sample rides from your own
 profile by setting `XDG_DATA_HOME` inside the container:
 
@@ -501,10 +507,16 @@ including chunks touching the visible area. `WorldStreaming` prepares the starti
 up to the preset's terrain range plus a 1 km movement/fade/camera margin; the loading page's
 progress covers that area. Riding then starts while farther chunks upload in the background.
 For Continue ride, Rust supplies the validated saved position before the ride starts.
-The upload loop yields after its current chunk once it uses 4 ms while riding, and reorders
-remaining chunks whenever the rider moves 240 m. Full-resolution ground draws while optional
-ground LODs finish, so these do not delay the start. Benchmarks still wait for all chunks
-and LODs through `uploads_complete`; capture tools retain their full-course chunk wait.
+The upload loop yields after its current chunk once it uses 4 ms while riding, and plans again
+whenever the rider moves 240 m (`orqwa_world::REPLAN_DISTANCE`). Only chunks within the upload
+radius are uploaded, but they are freed only beyond that radius plus that distance and one chunk,
+so turning back on a hairpin doesn't read them again; on the way back they are read again from
+the store (ADR 0040). The distance is measured from the rider, or from the free camera while it
+flies. After a jump in a simulated ride, or when the camera comes back to the rider from the
+free camera, the ride pauses until the rider's surroundings are uploaded. Full-resolution
+ground draws while optional ground LODs finish, so these do not delay the start. Benchmarks
+wait for their chunk and LODs through `uploads_complete`; capture tools wait through
+`chunks_uploaded`, for the chunks within reach of where the rider is now.
 
 Season and graphics are applied before preparing the surroundings, so starting the ride does
 not restart terrain uploads. Kept worlds skip generation, but still need scene uploads.
@@ -512,8 +524,36 @@ Returning to the gallery or opening another course invalidates the pending start
 The underlying world generation remains one job: structures and protection depend on the
 completed terrain. `course_loading_smoke.gd` checks a first start before distant chunks finish,
 background loading during a real fake-trainer ride, repeat starts, season/graphics changes,
-cancellation and workouts. Rust tests check spatial ordering, chunk-edge coverage and moving
-the priority point without changing the generated world.
+cancellation, workouts, and rides along a course's video, which start without a scene to
+prepare. Rust tests check spatial ordering, chunk-edge coverage and moving the priority point
+without changing the generated world.
+
+Authored entry preparation also moves the hidden camera horizontally to that entry (R294).
+The normal frame loop streams around the camera while the loading page is visible. Leaving it
+at the previous ride's location made that loop evict the new entry repeatedly. Authored scene
+workers use a static callable with an explicit result mailbox; `stop()` and `_exit_tree()` join
+all pending tasks and free unattached scenes. This keeps work from outliving the scene or the
+GDScript runtime during shutdown. The root handles window close and update-install exit before
+automatic tree teardown: it cancels preparation, stops streaming and keeps processing frames
+until pending scene work finishes. Blocking on workers during engine teardown can deadlock
+the scene work they still need to finish. `authored_reload_smoke.gd` runs with a display so it exercises
+the threaded loader: it saves a first ride, starts a cold second world with a distant old
+camera, switches to GPX and back, then closes during another start with a pending worker.
+
+For showcase pictures (the website, README and [gallery](screenshots.md#showcase)), render
+saved courses on a real GPU with the portable Godot editor and the extension of the
+checked-out commit in `app/bin/` (on macOS, from `main`'s CI artifact):
+`GODOT=… COURSE=… SHOTS=… scripts/render-showcase.sh` (macOS, or a Linux host).
+Besides `name:distance:camera[:right,up,back]`, each shot takes `time=`, `weather=`,
+`season=`, `rider=` (female or male), `group=` (friends riding along, up to seven), `hud=0`,
+`fov=`, `elevation=gradient` (the profile coloured by gradient) and `map=dark` fields, e.g.
+`saimaa-ridge:220000:2:time=Evening:group=5:hud=0`. It renders at the Ultra preset in a
+3200×1800 window and rides the last 1.5 km before each shot, so the HUD shows riding figures.
+A separate `HOME` keeps your profile and settings out of it but reuses downloaded tiles and
+kept worlds. Saved courses' distances come from the start of the course. The published shots
+are listed in `.claude/skills/orqwa-showcase/shots.txt`, and
+`GODOT=… .claude/skills/orqwa-showcase/render.sh` re-renders them all (or `ONLY=` some) into
+`docs/images/showcase/`; see that skill.
 
 The software-rendering runners select FXAA instead of MSAA and disable glow, which otherwise
 produces bright halos under lavapipe. They wait for route preparation and streamed chunks;
@@ -527,6 +567,12 @@ profile settings and a fake-trainer workout without generating a course. Set
 checks scrolling at the minimum window size. Do not run rendering alongside checks.
 
 Additional UI fixtures use the same real controls without hardware or account credentials:
+
+`SCREENSHOT_WORLDS_ONLY=1 scripts/screenshots.sh` imports the test world and captures the
+World filter, its rounded cover and country, and the course page in English and German.
+Use an isolated `XDG_DATA_HOME`; this mode needs no scenery build or sample ride history.
+`path_card_render_smoke.gd` checks rendered corners for landscape, square and portrait images
+and for the route-only fallback as part of `scripts/check.sh`.
 
 `SCREENSHOT_SUMMARY_ONLY=1 scripts/screenshots.sh` captures just the quick finish dialog over
 a finished fake-trainer workout as `summary-quick.png`, without rendering a 3D world.
@@ -583,9 +629,9 @@ recommendation and restored rendering settings; software FPS still says nothing 
 Frame rate needs a real GPU: software Vulkan in the container draws the same draw calls and
 primitives, but its timings say nothing about a GPU. `app/tools/measure_frames.gd` measures a
 course's world either way. It opens a course (a `.oqc`, built offline from its saved inputs, or
-a GPX route), waits for every chunk, pauses the rider at each distance in `PLACES` and samples
-the frames there: everything shown (`all`), then with one thing taken away at a time, as `TAKE`
-asks. Each sample appends a row to `frames.csv`: frame rate, median and 95th-percentile frame
+a GPX route), waits for its world, pauses the rider at each distance in `PLACES` once the chunks
+around it are uploaded, and samples the frames there: everything shown (`all`), then with one
+thing taken away at a time, as `TAKE` asks. Each sample appends a row to `frames.csv`: frame rate, median and 95th-percentile frame
 time, and the draw calls and primitives in view and in the shadow maps. Each place gets a
 screenshot, the run a log with the world's build and upload times and its geometry by kind.
 
@@ -696,9 +742,10 @@ real trainers on macOS, use the CLI built by CI: see the [command-line guide](co
 Windows builds come from the `windows` CI job: `ORQWA-windows-x86_64.zip` (`ORQWA.exe` with
 `orqwa_gd.dll` beside it; keep both in one folder), the installer `ORQWA-windows-x86_64.msi`
 and `orqwa-cli-windows-x86_64.zip`, all under the run's artifacts. The installer is built from
-`scripts/release/ORQWA.wxs` with the WiX Toolset ([ADR 0023](adr/0023-windows-installer.md)),
-and the job installs and uninstalls it once to check it. Like the macOS app it is built natively on the runner (MSVC, with MSYS2's
-`sh` and `make` for FFmpeg).
+`scripts/release/ORQWA.wxs` with WiX and its matching UI and Util extensions
+([ADR 0023](adr/0023-windows-installer.md)). The job checks silent install and uninstall and
+upgrades a previous release in passive mode, as the in-app updater does. Windows builds run
+natively on the runner (MSVC, with MSYS2's `sh` and `make` for FFmpeg).
 FFmpeg's libraries come from `scripts/build-ffmpeg.sh` (a pinned, verified release; ADR 0010):
 built into the dev image, and once per platform in CI.
 
@@ -719,6 +766,14 @@ Linux builds come from the `linux` CI job, for x86_64 and arm64: `ORQWA-linux-<a
 with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+), not only on ones as new as
 the dev container ([ADR 0012](adr/0012-linux-builds.md)). CI starts the exported app
 headless to check that it loads.
+
+The release jobs check what they download. Godot's editor and export templates (the
+templates become the app riders install) must match the SHA-512 sums in their job's `env`,
+copied from the release's `SHA512-SUMS.txt`, as the Dockerfiles check theirs. A Godot update
+changes `GODOT_VERSION` and these sums in `ci.yml`, `.devcontainer/Dockerfile` and
+`android/Dockerfile` together. Third-party actions are pinned to a commit, with the
+version beside it in a comment. On Windows, `AWS_LC_SYS_PREBUILT_NASM=0` makes aws-lc
+assemble its crypto from source rather than use the object files its crate ships.
 
 Docker on macOS cannot access Bluetooth or the GPU, so macOS builds are produced by GitHub Actions.
 To test 3D rendering or a real trainer, run the built app (or the portable Godot editor) natively.
@@ -935,8 +990,10 @@ artifacts keep plain names. Only that job has
 
 The APK of a tag is signed with ORQWA's release key, from the repository secrets
 `ANDROID_KEYSTORE` (the keystore, base64) and `ANDROID_KEYSTORE_PASSWORD` (the signing alias is read from the keystore); the
-build fails without them. Every Android update must carry the same key, so its owner keeps a
-copy outside GitHub. Other builds are signed with a debug key.
+signing fails without them. Every Android update must carry the same key, so its owner keeps a
+copy outside GitHub. Other builds are signed with a debug key. The `android` job builds the APK
+unsigned with no secret in reach; the `android-sign` job, which builds nothing, signs it
+([ADR 0024](adr/0024-android.md#amendment-2026-11-30-signing-apart-from-the-build)).
 
 Build jobs upload each archive as a single file (`archive: false`). The release download
 uses `skip-decompress: true` to keep those files intact: without it the download action
@@ -962,9 +1019,12 @@ scripts/android.sh scripts/build-android.sh release   # → dist/ORQWA-android-a
 ```
 
 Install it on a tablet with adb over USB or wireless debugging (`adb install -r …`) and read
-ORQWA's log with `adb logcat -s ORQWA godot`. Local builds are signed with a debug key made once
-in the `orqwa-gradle` volume; `ORQWA_RELEASE_KEYSTORE` and `ORQWA_RELEASE_KEYSTORE_PASSWORD`
-sign with a release key instead, as CI does for releases. The APK's version is ORQWA's
+ORQWA's log with `adb logcat -s ORQWA godot`. Godot exports the APK unsigned
+(`dist/ORQWA-android-arm64-unsigned.apk`); `scripts/sign-android.sh` then signs it with a debug
+key made once in the `orqwa-gradle` volume. It signs with a release key instead when
+`ORQWA_RELEASE_KEYSTORE` and `ORQWA_RELEASE_KEYSTORE_PASSWORD` are set, as CI's `android-sign`
+job does for releases. Set them for that script only: crate build scripts and Gradle could
+read them, so the build refuses to run with them. The APK's version is ORQWA's
 (`version/code` 500 for 0.5.0). [android/README.md](../android/README.md) lists
 the parts and how to remove Android support again.
 

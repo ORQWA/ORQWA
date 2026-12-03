@@ -566,8 +566,10 @@ optional workout in the shared encoding without its cues, 1 MiB in all. It is ne
 disk, published or ridden, and carries no route, map data or path. A course with a larger
 picture is previewed without it. The organizer's app builds it on a blocking worker from the
 course's manifest and map picture, halving pictures wider than 640 pixels with a box filter
-through the workspace's existing `png` crate: the link's flow-control windows make every
-kilobyte take time, and half the size arrives about three times sooner.
+through the workspace's existing `png` crate: the link's flow-control windows then made every
+kilobyte take time, and half the size arrived about three times sooner. Since #535 widened
+those windows (ADR 0035, Transfer windows) the halving mainly keeps previews small on slow
+uplinks.
 
 The organizer's lobby holds the latest preview in memory and names it in a `Preview` control
 of its content identity, a new `ContentKind::Preview`, at most every 500 ms however fast the
@@ -688,3 +690,26 @@ Cancelling a standby discards departures observed only on its disposable links. 
 group departures only when a takeover commits; the original authority's roster remains valid
 while it stays connected. This keeps old standby teardown from removing the organizer before
 the next activity's fallback can be prepared.
+
+### Assistance before a selection — 2026-11-11
+
+Riders learned the organizer's drafting and keep-together choices only from a selection, so
+until one was shared, or when the organizer changed them while it was being prepared, their
+lobby kept showing both as on (#557). A new organizer-only `Assistance` control carries the two
+choices whenever they change before the countdown; joiners apply it only before the start.
+Newcomers receive it with their initial controls unless the choices are the defaults, and every
+selection still repeats them. The organizer's change is acknowledged by its lobby actor rather
+than dropped on a full queue, as only the latest choice counts. Protocol/invitation version 18
+and ALPN `orqwa-group/18` keep older clients from silently missing it. No endpoint, service or
+dependency changes.
+
+### Withdrawing before the start — 2026-11-15
+
+R252 lets the organizer end the selected revision before the countdown, not only during it or
+while riding (#556). The activity actor's end no longer requires a started activity, only the
+current selection's revision, and sends the same `Lobby(ended_revision)` control. Friends
+already took that control before a start: it stops selected-content serving, so their
+downloads end, and their apps cancel world building as for any end. The organizer's app also
+drops a newer choice still being hashed, so nothing ended is shared afterwards. A delayed or
+repeated end still cannot touch a later revision. The control and its meaning are unchanged, so
+no protocol or invitation version change; no endpoint, service or dependency changes.

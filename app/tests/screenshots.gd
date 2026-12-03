@@ -334,8 +334,22 @@ func _initialize() -> void:
 		or OS.get_environment("SCREENSHOT_CONTINUATION_FILTER_ONLY") == "1"
 	):
 		_continuation_only.call_deferred()
+	elif OS.get_environment("SCREENSHOT_WORLDS_ONLY") == "1":
+		_worlds_only.call_deferred()
+	elif OS.get_environment("SCREENSHOT_SEGMENTS_ONLY") == "1":
+		_segments_only.call_deferred()
 	else:
 		_run.call_deferred()
+
+
+func _worlds_only() -> void:
+	await WorldLibraryScreenshots.capture(_main, OS.get_environment("SCREENSHOT_DIR"))
+	quit(0)
+
+
+func _segments_only() -> void:
+	await SegmentScreenshots.capture(_main, OS.get_environment("SCREENSHOT_DIR"))
+	quit(0)
 
 
 func _calories_only() -> void:
@@ -390,8 +404,12 @@ func _run() -> void:
 		await _error_details(out_dir)
 		quit()
 		return
-	if OS.get_environment("SCREENSHOT_SUMMARY_ONLY") == "1":
-		await _summary_only(out_dir)
+	var pause_only: bool = OS.get_environment("SCREENSHOT_PAUSE_ONLY") == "1"
+	if pause_only or OS.get_environment("SCREENSHOT_SUMMARY_ONLY") == "1":
+		if pause_only:
+			await RidePauseScreenshots.capture(_main, out_dir, _check)
+		else:
+			await _summary_only(out_dir)
 		quit()
 		return
 	var orqwa: OrqwaApp = _main.get_node("Orqwa")
@@ -456,23 +474,18 @@ func _run() -> void:
 	while not prepared[0] and Time.get_ticks_msec() < until:
 		await process_frame
 	_check(prepared[0], "course prepared")
-	# The prepared course opens on its detail page.
-	await create_timer(1.0).timeout
-	root.get_texture().get_image().save_png(out_dir.path_join("course-detail.png"))
-	print("saved course detail")
-	# The pencil beside the course's name: its name and video.
+	# The prepared course opens on its detail page, with a segment of the rider's own (R304).
 	var course_page: CourseDetail = start.find_children("*", "CourseDetail", true, false)[0]
+	await create_timer(1.0).timeout
+	await SegmentScreenshots.course_detail(_main, course_page, out_dir)
+	# The pencil beside the course's name: its name and video.
 	course_page.call("_open_editor")
 	await create_timer(0.5).timeout
 	root.get_texture().get_image().save_png(out_dir.path_join("course-edit.png"))
 	var edit_dialog: Window = course_page.get("_edit_dialog")
 	edit_dialog.hide()
 	# Let the world stream its chunks in.
-	while true:
-		var next_chunk: int = world.get("_next_chunk")
-		var chunk_count: int = world.get("_chunk_count")
-		if next_chunk >= chunk_count:
-			break
+	while not world.chunks_uploaded():
 		await process_frame
 	# A custom HUD, e.g. SCREENSHOT_HUD=power_3s,speed,normalized_power,upcoming_grade
 	var hud: String = OS.get_environment("SCREENSHOT_HUD")
@@ -502,10 +515,7 @@ func _run() -> void:
 	await create_timer(maxf(ride_s, 4.0)).timeout
 	if OS.get_environment("SCREENSHOT_RIDE_OPTIONS_ONLY") == "1":
 		var screen: RideScreen = _main.get_node("RideScreen")
-		screen.call("_open_settings")
-		await create_timer(0.5).timeout
-		root.get_texture().get_image().save_jpg(out_dir.path_join("ride-settings.jpg"), 0.9)
-		print("saved ride settings")
+		await RidePauseScreenshots.capture_course_settings(screen, out_dir)
 		quit(0)
 		return
 
@@ -527,6 +537,18 @@ func _run() -> void:
 	print("saved ride moment")
 	var moment_card: MomentCard = moment_screen.get("_moment_card")
 	moment_card.clear()
+	# A friend's group connection dropping and coming back, on the same card (R249).
+	var notices: Array[Dictionary] = [
+		{"kind": "away", "names": PackedStringArray(["Ben", "Carla"])},
+		{"kind": "back", "names": PackedStringArray(["Ben"]), "away_s": 72.0},
+	]
+	for notice: Dictionary in notices:
+		moment_screen.callv("_tell", GroupNotices.card(notice))
+		await create_timer(0.6).timeout
+		var shot: String = "ride-group-%s.png" % notice["kind"]
+		root.get_texture().get_image().save_png(out_dir.path_join(shot))
+		print("saved ", shot)
+		moment_card.clear()
 
 	# A close side view of the rider, for checking the avatar.
 	var rider: Node3D = world.get_node("Rider")
@@ -744,7 +766,7 @@ func _keep_a_world(orqwa: OrqwaApp) -> void:
 		var first: Dictionary = library[0]
 		var path: String = first["path"]
 		orqwa.route_loaded.connect(
-			func(_info: Variant = null) -> void: orqwa.call_deferred("build_world"),
+			func(_info: Variant = null) -> void: orqwa.call_deferred("build_world", false, INF),
 			CONNECT_ONE_SHOT
 		)
 		orqwa.open_course(path)

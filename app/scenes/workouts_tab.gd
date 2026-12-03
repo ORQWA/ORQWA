@@ -125,8 +125,7 @@ func show_status(message: String) -> void:
 func show_scene_progress(done: int, total: int) -> void:
 	_preparing_scene = true
 	_start_button.disabled = true
-	_loading_bar.value = float(done) / float(maxi(total, 1))
-	_loading_bar.show()
+	PreparationLog.fill(_loading_bar, done, total)
 	_status.text = tr("Preparing the 3D scene") + " …"
 	_log.step("Preparing the 3D scene", "chunks", done, total)
 
@@ -209,7 +208,9 @@ func _init() -> void:
 	var patterns: PackedStringArray = PackedStringArray()
 	for extension: String in OrqwaApp.workout_extensions():
 		patterns.append("*." + extension)
-	_import_dialog.filters = PackedStringArray([", ".join(patterns) + " ; " + tr("Workouts")])
+	_import_dialog.filters = PickedFile.open_filters(
+		PackedStringArray([", ".join(patterns) + " ; " + tr("Workouts")])
+	)
 	_import_dialog.use_native_dialog = true
 	_import_dialog.file_selected.connect(_import)
 	add_child(_import_dialog)
@@ -376,6 +377,10 @@ func _on_saved(id: String) -> void:
 
 
 func _import(picked: String) -> void:
+	var refusal: String = PickedFile.refusal(picked, OrqwaApp.workout_extensions())
+	if not refusal.is_empty():
+		_status.text = refusal
+		return
 	var id: String = _orqwa.import_workout(PickedFile.local_path(picked))
 	if id.is_empty():
 		return
@@ -404,12 +409,14 @@ func _on_route_loaded(_route: Dictionary) -> void:
 func _build() -> void:
 	_loading_route = false
 	_orqwa.ride_along_video(false)
-	if _orqwa.build_world():
+	var radius: float = RideWorld.upload_radius(
+		_orqwa.graphics_quality(), _orqwa.graphics_options()
+	)
+	if _orqwa.build_world(false, radius):
 		_done()
 		return
 	_building = true
-	_loading_bar.value = 0.0
-	_loading_bar.show()
+	PreparationLog.fill(_loading_bar, 0, 1)
 	_log.start()
 	_status.text = tr("Building 3D world") + " …"
 
@@ -417,7 +424,7 @@ func _build() -> void:
 func _on_loading_progress(step: String, unit: String, done: int, total: int) -> void:
 	if not _building:
 		return
-	_loading_bar.value = float(done) / float(maxi(total, 1))
+	PreparationLog.fill(_loading_bar, done, total)
 	_log.step(step, unit, done, total)
 	_status.text = tr(step) + " …"
 

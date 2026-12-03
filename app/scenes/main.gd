@@ -22,6 +22,8 @@ var _pending_update: Array = []
 ## On Android: the ride's HUD shows in a small window on top of other apps.
 var _picture_in_picture: bool = false
 var _clear_color: Color = Color()
+var _quitting: bool = false
+var _quit_dialog: AcceptDialog
 
 @onready var _orqwa: OrqwaApp = $Orqwa
 @onready var _world: RideWorld = $World
@@ -96,9 +98,12 @@ func _ready() -> void:
 		get_window().mode = Window.MODE_FULLSCREEN
 	add_child(_update)
 	_update.bind(_orqwa)
+	_update.quit_requested.connect(_quit_when_ready)
 	add_child(_fallback_consent)
 	_fallback_consent.bind(_orqwa)
 	_orqwa.update_available.connect(_on_update_available)
+	# Workers creating scenes may need the rendering loop before they can be joined.
+	get_tree().auto_accept_quit = false
 	# Released builds look for a newer one unless this computer turned it off (R99); builds
 	# from the editor and the checks never contact GitHub on their own.
 	if not OS.is_debug_build():
@@ -261,16 +266,73 @@ func _notification(what: int) -> void:
 		return
 	if what != NOTIFICATION_WM_CLOSE_REQUEST:
 		return
+	_request_window_close()
+
+
+func _request_window_close() -> void:
+	if _quitting or is_instance_valid(_quit_dialog):
+		return
+	if not _orqwa.has_unsaved_recording():
+		_quit_from_window()
+		return
+	var was_overlay: bool = _overlay.active
+	if was_overlay:
+		_set_overlay(false)
+	var dialog: AcceptDialog = AcceptDialog.new()
+	_quit_dialog = dialog
+	dialog.theme = theme
+	dialog.title = tr("Quit ORQWA?")
+	dialog.dialog_text = tr("This ride hasn't been saved.")
+	dialog.ok_button_text = tr("Cancel")
+	UiTheme.danger_button(dialog.add_button(tr("Quit without saving"), true, "quit"))
+	dialog.custom_action.connect(func(_action: StringName) -> void: _quit_without_saving())
+	# Ride settings may already be open as a modal window.
+	RemoteNavigation.topmost_window(get_window()).add_child(dialog)
+	dialog.visibility_changed.connect(
+		func() -> void:
+			if dialog.visible:
+				return
+			_quit_dialog = null
+			dialog.queue_free()
+			if was_overlay and not _quitting and _orqwa.has_unsaved_recording():
+				_set_overlay(true)
+	)
+	UiScale.popup(dialog, Vector2i(435, 125))
+	dialog.get_ok_button().grab_focus()
+
+
+func _quit_without_saving() -> void:
+	_orqwa.set_paused(true)
+	_orqwa.abort_ride()
+	_quit_from_window()
+
+
+func _quit_from_window() -> void:
 	if _overlay.active:
 		# Quit from the overlay: it opens there next time.
 		_orqwa.set_overlay_window(_overlay.geometry(), _overlay.scale)
 	else:
 		# Full screen may also have been turned on or off by the system (macOS's green button).
 		_orqwa.set_fullscreen(FullScreen.is_on(get_window()))
+	_quit_when_ready()
+
+
+func _quit_when_ready() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	_start.call("_cancel_preparation")
+	_world.set_process(false)
+	# Let cancelled preparation coroutines unwind before the tree and GDScript shut down.
+	await get_tree().process_frame
+	await _world._authored.finish_pending()
+	get_tree().quit()
 
 
 ## The quick summary stays over the finished ride, like the ride settings (R113).
 func _show_quick_summary(path: String) -> void:
+	if is_instance_valid(_quit_dialog):
+		_quit_dialog.hide()
 	_set_overlay(false)
 	_quick_summary.open(path)
 
@@ -298,6 +360,8 @@ func _back_home() -> void:
 
 
 func _return_to_group() -> void:
+	if is_instance_valid(_quit_dialog):
+		_quit_dialog.hide()
 	_set_overlay(false)
 	_ride.stop_presentation()
 	_back_home()

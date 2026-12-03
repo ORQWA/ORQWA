@@ -9,6 +9,7 @@ mod recorded_ride;
 mod ride_together;
 mod sample_rides;
 mod voice;
+mod worlds;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -27,6 +28,12 @@ use orqwa_session::{Ride, RideConfig};
 use tracing_subscriber::EnvFilter;
 
 use devices::DeviceArgs;
+
+// A release build trusting the development root would open worlds anyone can sign (ADR 0043).
+const _: () = assert!(
+    !orqwa_licence::DEV_KEYS || cfg!(debug_assertions),
+    "dev-keys is for development builds only: release builds must not trust it"
+);
 
 #[derive(Parser)]
 #[command(
@@ -73,7 +80,8 @@ enum Command {
     /// the Analysis tab.
     SampleRides(sample_rides::SampleRidesArgs),
     /// Make the map detail of an OpenStreetMap region download (`.osm.pbf`, e.g. from
-    /// Geofabrik): its road surfaces and roundabouts, with how long it took and its size.
+    /// Geofabrik): its road surfaces, roundabouts and building kinds, with how long it took and
+    /// its size.
     Detail {
         /// The region's download.
         pbf: PathBuf,
@@ -83,6 +91,56 @@ enum Command {
         /// if not given.
         #[arg(long)]
         region: Option<String>,
+    },
+    /// Count the buildings of OpenStreetMap region downloads (`.osm.pbf`) and how many give a
+    /// height, levels, roof shape, colours or materials, as a Markdown table (ADR 0041).
+    BuildingCensus {
+        /// The regions' downloads.
+        #[arg(required = true)]
+        pbf: Vec<PathBuf>,
+    },
+    /// Check a world file (`.oqx`, ADR 0042) against the format, as importing it does, and show
+    /// what it holds.
+    WorldCheck {
+        /// The world file.
+        file: PathBuf,
+        /// Also trust this root (`*.pub.json`), for roots not yet built into ORQWA.
+        #[arg(long)]
+        trust: Option<PathBuf>,
+    },
+    // The maintainers' tools for world files (ADR 0043) work in every build but stay out of
+    // the help: riders have no use for them.
+    /// Seal a folder holding a world's `world.json` and the parts it names into a signed world
+    /// file, and check it.
+    #[command(hide = true)]
+    WorldSeal(worlds::SealArgs),
+    /// Make a key (a root or a world key), encrypted with
+    /// `ORQWA_KEY_PASSWORD`; its public half goes beside it as `*.pub.json`.
+    #[command(hide = true)]
+    KeyNew {
+        /// Where to write the key.
+        out: PathBuf,
+    },
+    /// Let a root certify a world key.
+    #[command(hide = true)]
+    KeyCertify {
+        /// The root's key.
+        #[arg(long)]
+        root: PathBuf,
+        /// The public key to certify (`*.pub.json`).
+        #[arg(long)]
+        key: PathBuf,
+        /// A name for people, such as "world key 2026-11".
+        #[arg(long)]
+        name: String,
+        /// Where to write the certificate.
+        out: PathBuf,
+    },
+    /// Store the images several of a world folder's glTF files embed once, under `textures/`,
+    /// for those files to name: run on the folder before sealing it.
+    WorldShare {
+        /// The folder holding the world's `world.json`.
+        folder: PathBuf,
     },
     /// Show the steps of a workout file (ZWO, ERG, MRC, FIT) or built-in workout.
     Workout {
@@ -241,7 +299,18 @@ async fn main() -> Result<()> {
         Command::Route(args) => route_info(&args).await,
         Command::Video { file, seconds } => video_check(&file, seconds),
         Command::Detail { pbf, out, region } => detail(pbf, out, region).await,
+        Command::BuildingCensus { pbf } => building_census(pbf).await,
         Command::Workout { workout, ftp } => workout_info(&workout, Watts(ftp)),
+        Command::WorldCheck { file, trust } => worlds::check(&file, trust.as_deref()),
+        Command::WorldSeal(args) => worlds::seal(&args),
+        Command::WorldShare { folder } => worlds::share(&folder),
+        Command::KeyNew { out } => worlds::key_new(&out),
+        Command::KeyCertify {
+            root,
+            key,
+            name,
+            out,
+        } => worlds::key_certify(&root, &key, &name, &out),
         Command::SampleRides(args) => sample_rides::write(&args),
     }
 }
@@ -270,15 +339,155 @@ async fn detail(pbf: PathBuf, out: PathBuf, region: Option<String>) -> Result<()
     .await??;
     eprintln!();
     println!(
-        "{}: {} surfaces, {} roundabouts in {} cells, {:.1} MB, {:.0} s",
+        "{}: {} surfaces, {} roundabouts, {} building kinds in {} cells, {:.1} MB, {:.0} s",
         extract.name,
         extract.surfaces,
         extract.roundabouts,
+        extract.buildings,
         extract.cells,
         extract.bytes as f64 / 1e6,
         started.elapsed().as_secs_f64(),
     );
     Ok(())
+}
+
+async fn building_census(downloads: Vec<PathBuf>) -> Result<()> {
+    use orqwa_osm::detail::{BuildingCensus, building_census};
+    let mut regions: Vec<(String, BuildingCensus, f64)> = Vec::new();
+    for pbf in downloads {
+        let name = pbf
+            .file_name()
+            .map(|n| n.to_string_lossy().trim_end_matches(".osm.pbf").to_owned())
+            .unwrap_or_default();
+        let started = std::time::Instant::now();
+        let census = tokio::task::spawn_blocking(move || {
+            let mut shown = None;
+            let mut progress = |done: u64, total: u64| {
+                let percent = (done * 100).checked_div(total).unwrap_or(100);
+                if shown != Some(percent) {
+                    shown = Some(percent);
+                    eprint!("\r{percent:3} %");
+                }
+            };
+            let never = std::sync::atomic::AtomicBool::new(false);
+            building_census(&pbf, &mut progress, &never)
+        })
+        .await??;
+        eprintln!("\r{name}: {:.0} s", started.elapsed().as_secs_f64());
+        regions.push((name, census, started.elapsed().as_secs_f64()));
+    }
+    print_census_table(&regions);
+    print_census_values(&regions);
+    Ok(())
+}
+
+/// One column per region: its buildings and the share of them carrying each shape tag.
+#[allow(clippy::cast_precision_loss)] // shares and sizes shown rounded
+fn print_census_table(regions: &[(String, orqwa_osm::detail::BuildingCensus, f64)]) {
+    use orqwa_osm::detail::SHAPE_TAGS;
+    let share = |part: u64, whole: u64| {
+        if whole == 0 {
+            "–".to_owned()
+        } else {
+            format!("{:.1} %", part as f64 * 100.0 / whole as f64)
+        }
+    };
+    let row = |label: &str, cells: Vec<String>| println!("| {label} | {} |", cells.join(" | "));
+    row("", regions.iter().map(|(name, ..)| name.clone()).collect());
+    row("---", regions.iter().map(|_| "---:".to_owned()).collect());
+    row(
+        "Building ways",
+        regions
+            .iter()
+            .map(|(_, c, _)| c.buildings.to_string())
+            .collect(),
+    );
+    row(
+        "Building multipolygons",
+        regions
+            .iter()
+            .map(|(_, c, _)| c.multipolygons.to_string())
+            .collect(),
+    );
+    row(
+        "`building:part` ways",
+        regions
+            .iter()
+            .map(|(_, c, _)| c.parts.to_string())
+            .collect(),
+    );
+    row(
+        "Height or levels",
+        regions
+            .iter()
+            .map(|(_, c, _)| share(c.with_height, c.buildings))
+            .collect(),
+    );
+    row(
+        "Any shape tag",
+        regions
+            .iter()
+            .map(|(_, c, _)| share(c.described, c.buildings))
+            .collect(),
+    );
+    for tag in SHAPE_TAGS {
+        row(
+            &format!("`{tag}`"),
+            regions
+                .iter()
+                .map(|(_, c, _)| share(c.tagged.get(tag).copied().unwrap_or(0), c.buildings))
+                .collect(),
+        );
+    }
+    // Nodes as JSON pairs of seven-decimal coordinates, plus id and tags per way.
+    row(
+        "Extract estimate",
+        regions
+            .iter()
+            .map(|(_, c, _)| {
+                let ways = c.described + c.parts;
+                format!(
+                    "{:.0} MB",
+                    (c.described_nodes * 22 + ways * 90) as f64 / 1e6
+                )
+            })
+            .collect(),
+    );
+    row(
+        "Read in",
+        regions
+            .iter()
+            .map(|(.., seconds)| format!("{seconds:.0} s"))
+            .collect(),
+    );
+}
+
+/// The most common roof shapes and building kinds of each region, and the tags of its parts.
+fn print_census_values(regions: &[(String, orqwa_osm::detail::BuildingCensus, f64)]) {
+    use orqwa_osm::detail::SHAPE_TAGS;
+    for (name, census, _) in regions {
+        let mut shapes: Vec<_> = census.roof_shapes.iter().collect();
+        shapes.sort_by(|a, b| b.1.cmp(a.1));
+        let shapes: Vec<String> = shapes
+            .iter()
+            .take(10)
+            .map(|(shape, count)| format!("{shape} {count}"))
+            .collect();
+        let mut kinds: Vec<_> = census.kinds.iter().collect();
+        kinds.sort_by(|a, b| b.1.cmp(a.1));
+        let kinds: Vec<String> = kinds
+            .iter()
+            .take(10)
+            .map(|(kind, count)| format!("{kind} {count}"))
+            .collect();
+        println!("\n{name} roof shapes: {}", shapes.join(", "));
+        println!("{name} building kinds: {}", kinds.join(", "));
+        let parts: Vec<String> = SHAPE_TAGS
+            .iter()
+            .filter_map(|tag| census.parts_tagged.get(tag).map(|n| format!("{tag} {n}")))
+            .collect();
+        println!("{name} part tags: {}", parts.join(", "));
+    }
 }
 
 async fn scan(seconds: u64) -> Result<()> {
@@ -532,6 +741,7 @@ fn print_route(route: &Route) {
     let source = match route.elevation_source() {
         ElevationSource::Terrain => "terrain model (Mapterhorn / AWS Terrain Tiles)",
         ElevationSource::File => "GPX file",
+        ElevationSource::World => "the world file's route",
     };
     println!(
         "{}: {:.2} km, {:.0} m climbing, steepest {:.1} %, elevation from {source}",

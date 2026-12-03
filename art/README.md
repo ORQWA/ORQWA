@@ -152,9 +152,8 @@ scripts/art.sh blender --background --factory-startup --python art/textures/buil
 - `kit.py` holds the pieces: walls with recessed openings, windows with frames, sills and
   shutters, doors, balconies with solid balustrades, flower boxes, gable, hipped and
   half-hipped roofs with thick edges, flat roofs behind a parapet with a cornice, bands round
-  the walls, canopies, roof machinery, flags, spires and clocks. Parts are chunky and few (ADR 0011):
-  no gutters, downpipes, rafters or glazing bars, nothing that does not show at riding
-  distance.
+  the walls, canopies, roof machinery, flags, spires and clocks. Ordinary parts stay lean (ADR 0011);
+  Ultra variants add glazing bars and main-roof gutters/downpipes for nearby views.
 
 Models use metres with x along the building, y across it and z up; the origin is the centre of
 the footprint at ground level, and walls reach 3 m below it for slopes. Texture coordinates
@@ -205,6 +204,44 @@ tropical lowland houses; castles remain mapped points of interest. See
 [regional buildings](../docs/regional-buildings.md) for placement, references, rebuild
 commands and validation. These are own-work archetypes, not replicas.
 
+### Close Ultra detail (R256)
+
+`build.py -- --detail` exports nearby Ultra variants into
+`app/assets/models/buildings/detail/`, using the ordinary model names and footprint contract.
+`details.py` supplies glazing bars and main-roof drainage; normalized window coordinates and
+a second UV channel carry stable room variation. Tall French blocks retain their existing
+balcony/dormer geometry budget and add simulated interiors without additional glazing bars.
+The ordinary GLBs and placement manifest stay unchanged.
+
+`art/textures/building_scans.py` converts archived CC0 plaster/roof scans to neutral shared
+albedo, OpenGL normal and roughness maps, preserving the regional palette colours.
+`orqwa_world::nearby_building_details` derives close frames, sills, glazing and trim from saved shell
+surfaces only for Ultra, grouped into 64 m culling cells. The production renderer selects
+detail within 160 m, with a 20 m fade; lower presets upload the original geometry.
+Nearby requests also bound allocation: camera movement adds the cells newly in reach and
+releases far façade buffers, instead of adding detailed geometry to every uploaded course chunk.
+See [implementation, review and reproduction](../docs/building-realism-study.md).
+
+### Parts buildings are assembled from (R262)
+
+`parts.py` builds the window and door that homes no model fits are assembled from on their
+mapped outlines (ADR 0041, step 7), into `app/assets/models/buildings/parts/`:
+
+```sh
+scripts/art.sh blender --background --factory-startup --python art/buildings/parts.py
+```
+
+Each part stands on a wall in the x–z plane facing −y, its origin on the wall under the
+middle of its opening at its storey's floor. Its opening covers the casing the generated walls
+draw (1.48 m along the wall, 0.95–2.44 m up; `app/shaders/building.gdshader`), so the world
+lays parts where the walls draw windows (`lay_parts` in `core/orqwa-world/src/buildings`) and
+the walls' windows show where the parts have faded, beyond the model range. The window has a
+frame with mullion and transom, a sill, shutters and a flower box; the door a stone surround,
+a step and a tiled canopy. Materials are the models' (`frame`, `glass`, `shutter`, `stone`,
+`door`, `tiles`, `wood`, `flowers`, `leaves`), so the app styles them alike, shutters and
+flowers by each building's variant. The window has 92 triangles, the door 58. `blender_io.py`
+holds the export shared with `build.py`.
+
 ## Vegetation (`vegetation/`)
 
 `build.py` holds the catalogue and the kinds in one file: `conifer` (a spruce: a trunk under
@@ -250,8 +287,9 @@ fewer, broader sprays and leaf clusters, simpler trunks and fronds, with the sam
 crown volumes and ground origins. They are rendering assets outside `models.json`.
 `TreeLodMesh` combines them with the original nearby geometry for Godot's automatic,
 screen-size-based LOD selection in the visible scene and shadows. No trees are removed by
-LOD. Medium–Ultra split tree instances into 160 m batches; Low keeps 480 m batches to avoid
-extra CPU and draw calls. Kept world files need no changes or regeneration.
+LOD. Every preset splits tree instances into 160 m batches, and Low takes the coarser levels
+sooner (tree LOD bias 0.5). Bushes, ferns and rocks are batched in the same 160 m cells.
+Kept world files need no changes or regeneration.
 
 | Name | Used for |
 |---|---|
@@ -345,7 +383,7 @@ bends with the road. Every prop is in the [gallery](#props).
 ## Riders (`riders/`)
 
 `build.py` makes a female and a male rider, each on their own bike, into
-`app/assets/models/riders/rider_<sex>.glb`:
+`app/assets/models/riders/rider_<sex>.glb` and `rider_<sex>_winter.glb`:
 
 ```sh
 scripts/art.sh blender --background --factory-startup --python art/riders/build.py
@@ -408,6 +446,7 @@ Exports are deterministic. `PREVIEW=<dir>` also renders Cycles previews of the r
 |---|---|
 | `skin`, `hair` | skin; hair and ponytail |
 | `jersey`, `sleeve`, `shorts`, `socks`, `shoes` | the kit |
+| `cap`, `gloves`, `tights`, `gilet`, `zip` | thermal kit, gilet shell and its front zip (R245) |
 | `helmet`, `vents`, `glasses` | helmet and its vent slots, sunglasses |
 | `frame` | the frame and fork |
 | `tyre`, `sidewall` | rubber tread and the darker brown casing |
@@ -434,6 +473,21 @@ avatar grows by about 16%, with the same six bike objects and no per-link animat
 `riders.json` is rebuilt with the updated hips, hoods and hubs. Node/bone names and metadata
 fields stay stable, and kept worlds need no regeneration.
 Both riders, from every side, are in the [gallery](#riders).
+
+`winter_kit.py` adds the Autumn/Winter kit: a thin cap under the helmet covering the ears and
+nape, full-finger gloves, full-length tights, long sleeves and a fitted zipped gilet with
+closed hems. The gilet copies the torso's weights and is thinned independently. Winter
+assets are `rider_<sex>_winter.glb`; they retain the same skeleton, bike and fit metadata.
+The hem stays on its authored waist plane after surface fitting. Winter torso weights keep
+thigh motion below the waist, blended through the upper hips, so the gilet and its base layer
+stay smooth through the pedal stroke; the front zip is excluded from back-facing geometry.
+The winter bodies have 41,819 triangles (female) and 40,455 (male), within the short-kit budget.
+`KIT=winter` or `KIT=summer` passed through `scripts/art.sh env … blender …` limits rebuilding;
+the default builds both and validates that their fit metadata agrees.
+`RiderAvatar` maps the winter fabrics to the existing kit palette, with the gilet carrying
+the rider/ghost/group colour. Set `SEASON=Winter` or `Autumn` in the rider renderer; gallery
+filenames gain `-winter` so both kits remain visible. See the
+[seasonal clothing review](../docs/seasonal-rider-clothing.md).
 
 The rider renderer uses the app's atmospheric sky, AgX tone mapping and midday light energy.
 For bike-only close-ups, run `VIEWS="bike-side bike-drive bike-front bike-cockpit"` with
@@ -464,6 +518,31 @@ one.
 ```sh
 scripts/art.sh blender --background --factory-startup --python art/remote/keep_awake.py
 ```
+
+## The test world (`worlds/`)
+
+`worlds/test_world.py` builds the small world file the app's tests ride
+(`core/fixtures/worlds/test-loop.oqx`, [ADR 0042](../docs/adr/0042-world-files.md)): 600 m
+of road climbing 3 % over a bridge, a brick tower, trees placed as instances, two sections in
+two levels of detail, a horizon and its own afternoon light. Its textures are made by the script
+(noise and a brick pattern), so the world is CC0 like the script. `worlds/glb.py` reads and
+writes `.glb` files in plain Python and adds ORQWA's terrain layers, which Blender's glTF
+export cannot write; tools building worlds can use it too.
+
+```sh
+scripts/art.sh blender --background --factory-startup --python art/worlds/test_world.py
+scripts/dev.sh sh -c 'cd core && cargo run -q -p orqwa-cli -- world-share ../art/worlds/build/test-loop \
+    && cargo run -q -p orqwa-cli --features dev-keys -- \
+    world-seal --dev ../art/worlds/build/test-loop fixtures/worlds/test-loop.oqx'
+```
+
+`world-share` stores the images both sections repeat once, under `textures/`, as a world's
+builder should (docs/world-files.md, Shared textures), so the app's tests read them that way.
+The test world is sealed with the development key ([ADR 0043](../docs/adr/0043-signed-licensed-worlds.md)),
+which only debug and test builds trust.
+
+The road is built from the route's own points, so the rider rides on it, not above or in it
+(docs/world-files.md, Routes). The unpacked world in `worlds/build/` is not committed.
 
 ## Gallery
 
@@ -569,6 +648,18 @@ and route screenshots check their cost and coverage in context.
 | ![power_pole](../docs/images/models/props/power_pole.jpg)<br>`power_pole` | | |
 
 ### Riders
+
+Autumn and Winter share the following thermal kit; the short kit follows below.
+
+| View | Female | Male |
+|---|---|---|
+| side | ![female winter side](../docs/images/models/riders/female-winter-side.jpg) | ![male winter side](../docs/images/models/riders/male-winter-side.jpg) |
+| front | ![female winter front](../docs/images/models/riders/female-winter-front.jpg) | ![male winter front](../docs/images/models/riders/male-winter-front.jpg) |
+| chase | ![female winter chase](../docs/images/models/riders/female-winter-chase.jpg) | ![male winter chase](../docs/images/models/riders/male-winter-chase.jpg) |
+| cap | ![female winter cap](../docs/images/models/riders/female-winter-helmet-side.jpg) | ![male winter cap](../docs/images/models/riders/male-winter-helmet-side.jpg) |
+| standing | ![female winter standing](../docs/images/models/riders/female-winter-standing.jpg) | ![male winter standing](../docs/images/models/riders/male-winter-standing.jpg) |
+| back hem, seated | ![female winter back hem](../docs/images/models/riders/female-winter-kit-back.jpg) | ![male winter back hem](../docs/images/models/riders/male-winter-kit-back.jpg) |
+| back hem, standing | ![female winter standing back hem](../docs/images/models/riders/female-winter-kit-back-standing.jpg) | ![male winter standing back hem](../docs/images/models/riders/male-winter-kit-back-standing.jpg) |
 
 | | Female | Male |
 |---|---|---|

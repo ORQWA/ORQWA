@@ -1,10 +1,11 @@
 class_name CourseDetail
 extends HBoxContainer
 ## One course (R40): name, key figures with the rider's estimated time (R66), path card,
-## elevation profile with climbs and the rider's records on it, next to the ride options (R48)
-## and who to race (R20) → Ride. The pencil beside the name renames the course and adds, aligns
-## or removes its video (R17); the bin beside it deletes the course. Opening the page loads
-## only the route, a spinner turning until it is in; the 3D world is built once Ride is pressed.
+## elevation profile with climbs and the rider's records on it and their own segments (R304),
+## next to the ride options (R48) and who to race (R20) → Ride. The pencil beside the name
+## renames the course and adds, aligns or removes its video (R17); the bin beside it deletes the
+## course. Opening the page loads only the route, a spinner turning until it is in; the 3D world
+## is built once Ride is pressed.
 
 signal back_requested
 ## Ride was pressed with `options` (`RideOptions.options()`) against `ghost` (`GhostPicker`).
@@ -35,6 +36,7 @@ var _figures: VBoxContainer = VBoxContainer.new()
 var _path_card: PathCard = PathCard.new()
 var _profile: ElevationProfile = ElevationProfile.new()
 var _records: Label = Label.new()
+var _segments: SegmentList = SegmentList.new()
 var _options: RideOptions = RideOptions.new()
 var _ghost: GhostPicker = GhostPicker.new()
 var _ride_button: Button = Button.new()
@@ -50,11 +52,13 @@ var _log: PreparationLog = PreparationLog.new()
 var _status: Label = Label.new()
 ## Asks Android to let ORQWA read a synced course video (R149), where it may not yet.
 var _videos_button: Button = Button.new()
-## Turns beside the status while the route is prepared: climbs, records, the estimated time
-## and Ride wait for it.
-var _spinner: Spinner = Spinner.new()
+## Turns beside the status while the route, its world or its scene is prepared: climbs, records,
+## the estimated time and Ride wait for the route.
+var _spinner: LogoSpinner = LogoSpinner.new()
 var _delete_button: Button = Button.new()
 var _confirm_delete: ConfirmationDialog = ConfirmationDialog.new()
+## A world's route (R282): its world, publisher and licence.
+var _world: Label = Label.new()
 var _edit_dialog: CourseEditDialog = CourseEditDialog.new()
 ## Courses with a video are ridden along it or in 3D, as chosen when riding (#44).
 var _view_dialog: AcceptDialog = AcceptDialog.new()
@@ -66,6 +70,7 @@ var _estimated_flat_descents: bool = false
 func bind(orqwa: OrqwaApp) -> void:
 	_orqwa = orqwa
 	_options.bind(orqwa)
+	_segments.bind(orqwa)
 	_orqwa.route_loaded.connect(_on_route_loaded)
 	_orqwa.loading_progress.connect(_on_loading_progress)
 	_orqwa.world_ready.connect(_on_world_ready)
@@ -82,19 +87,27 @@ func open(course: Dictionary) -> void:
 	_regenerating = false
 	_regenerate.hide()
 	_title.text = course["name"]
+	var world: Dictionary = course.get("world", {})
+	_show_world(world)
 	_show_figures()
 	var track: PackedVector2Array = course.get("track", PackedVector2Array())
 	var profile: PackedVector2Array = course.get("profile", PackedVector2Array())
 	_path_card.set_track(track)
 	_path_card.set_map(_orqwa.course_preview(_path))
+	_profile.gradient_colours = _orqwa.profile().get("gradient_colours", false)
 	_profile.set_profile(profile)
 	_profile.set_climbs([])
+	_profile.set_segments([])
+	_path_card.set_segments([], Rect2())
+	_segments.clear()
 	_records.text = ""
 	_status.text = ""
 	# The rider's own default difficulty (#175); the ride's settings may change it later.
 	var rider: Dictionary = _orqwa.profile()
 	var difficulty: float = rider.get("default_difficulty_pct", 50.0)
 	_options.set_difficulty(difficulty)
+	# Likewise the sounds chosen in the settings (#619), whatever the last ride changed.
+	_options.set_default_volumes()
 	_loading_bar.hide()
 	_continuation.hide()
 	_ride_button.show()
@@ -132,8 +145,16 @@ func build() -> void:
 		return
 	_building = true
 	_show_building()
-	if _orqwa.build_world():
+	var radius: float = RideWorld.upload_radius(
+		_orqwa.graphics_quality(), _orqwa.graphics_options()
+	)
+	if _orqwa.build_world(_continuing, radius):
 		_on_world_ready({})
+
+
+## Whether the ride being started goes along the course's video, with no 3D scene to prepare.
+func rides_along_video() -> bool:
+	return _along_video
 
 
 ## World data is built; keep the loading page until its scene has also been prepared (R223).
@@ -141,8 +162,8 @@ func show_scene_progress(done: int, total: int) -> void:
 	_preparing_scene = true
 	_ride_button.disabled = true
 	_set_continuation_disabled(true)
-	_loading_bar.value = float(done) / float(maxi(total, 1))
-	_loading_bar.show()
+	PreparationLog.fill(_loading_bar, done, total)
+	_spinner.show()
 	_status.text = tr("Preparing the 3D scene") + " …"
 	_log.step("Preparing the 3D scene", "chunks", done, total)
 
@@ -151,6 +172,7 @@ func show_scene_progress(done: int, total: int) -> void:
 func finish_preparation() -> void:
 	_preparing_scene = false
 	_loading_bar.hide()
+	_spinner.visible = _loading_route
 	if _log.visible:
 		_log.finish()
 	_status.text = ""
@@ -167,9 +189,11 @@ func cancel_preparation() -> void:
 
 ## Builds the world kept from an older ORQWA again with this one (R101); the rider rides after.
 func _regenerate_world() -> void:
-	if not _orqwa.regenerate_world():
-		return
+	# Set first: a refusal is reported during the call, and shown like a failed build.
 	_regenerating = true
+	if not _orqwa.regenerate_world():
+		_regenerating = false
+		return
 	_regenerate.hide()
 	_show_building()
 
@@ -177,8 +201,8 @@ func _regenerate_world() -> void:
 func _show_building() -> void:
 	_ride_button.disabled = true
 	_set_continuation_disabled(true)
-	_loading_bar.value = 0.0
-	_loading_bar.show()
+	PreparationLog.fill(_loading_bar, 0, 1)
+	_spinner.show()
 	_log.start()
 	_status.text = tr("Building 3D world") + " …"
 
@@ -208,6 +232,10 @@ func _init() -> void:
 	# Beside the pencil, as on a ride in the history (#190).
 	_title.add_action(_delete_button)
 	left.add_child(_title)
+	_world.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_world.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_world.add_theme_color_override("font_color", UiTheme.MUTED)
+	left.add_child(_world)
 	# The figures beside the map, or under it in a small window (R94).
 	var overview: ReflowGrid = ReflowGrid.new()
 	overview.expand_room = MAP_ROOM
@@ -226,6 +254,17 @@ func _init() -> void:
 	left.add_child(_profile)
 	_records.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left.add_child(_records)
+	_segments.changed.connect(_on_segments_changed)
+	_segments.picking_changed.connect(_on_segment_picking)
+	_profile.jump_requested.connect(_segments.pick)
+	_profile.stretch_picked.connect(_segments.pick_stretch)
+	_segments.draft_changed.connect(_profile.set_draft)
+	# A segment pointed at in the list, on the profile or on the map shows in all three.
+	_profile.hover_segments = true
+	_segments.hovered.connect(_highlight_segment)
+	_profile.segment_hovered.connect(_highlight_segment)
+	_path_card.segment_hovered.connect(_highlight_segment)
+	left.add_child(_segments)
 	var left_scroll: ScrollContainer = UiTheme.scrolling(left)
 	left_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_scroll.size_flags_stretch_ratio = COURSE_SHARE
@@ -377,6 +416,24 @@ func _open_editor() -> void:
 	_edit_dialog.edit(_orqwa, course_name, video, loaded)
 
 
+## A world's route keeps its author's name. Deleting the world is handled on its own page.
+func _show_world(world: Dictionary) -> void:
+	_world.visible = not world.is_empty()
+	_title.set_editable(world.is_empty())
+	_delete_button.visible = world.is_empty()
+	if world.is_empty():
+		return
+	var parts: PackedStringArray = PackedStringArray()
+	var version: String = world["version"]
+	var world_name: String = world["world"]
+	parts.append(tr("World: %s") % (world_name + ("" if version.is_empty() else " " + version)))
+	var publisher: String = world["publisher"]
+	if not publisher.is_empty():
+		parts.append(tr("By %s") % publisher)
+	parts.append(tr("Licence: %s") % world["licence"])
+	_world.text = " · ".join(parts)
+
+
 func _rename(new_name: String) -> void:
 	if not _orqwa.rename_course(_path, new_name):
 		return
@@ -417,7 +474,7 @@ func _show_route() -> void:
 	if _loading_route:
 		_status.text = ""
 	_loading_route = false
-	_spinner.hide()
+	_spinner.visible = _building or _regenerating or _preparing_scene
 	_ride_button.disabled = _regenerating
 	_regenerate.visible = not _regenerating and _orqwa.kept_world_outdated(_path)
 	_show_option_groups()
@@ -425,31 +482,61 @@ func _show_route() -> void:
 	var climbs: Dictionary = _orqwa.climbs()
 	var climb_list: Array = climbs.get("climbs", [])
 	_profile.set_climbs(climb_list)
-	_profile.set_profile(_orqwa.elevation_profile(600))
+	_profile.gradient_colours = _orqwa.profile().get("gradient_colours", false)
+	var profile: PackedVector2Array = _orqwa.elevation_profile(600)
+	_profile.set_profile(profile)
 	_show_continuation()
 	var lines: PackedStringArray = PackedStringArray()
 	if climbs.get("route_best_s") != null:
 		var best: float = climbs["route_best_s"]
 		lines.append(tr("Your best time on this route: %s") % UiTheme.duration(best))
+	var imperial: bool = _orqwa.profile().get("units", "metric") == "imperial"
 	for climb: Dictionary in climb_list:
 		var category: String = climb["category"]
-		var length_km: float = climb["length_m"] / 1000.0
+		var length_m: float = climb["length_m"]
 		var grade: float = climb["grade"]
-		var line: String = tr("%s %.1f km at %.1f %%") % [tr(category), length_km, grade]
+		var line: String = (
+			tr("%s %.1f mi at %.1f %%") % [tr(category), length_m / 1609.344, grade]
+			if imperial
+			else tr("%s %.1f km at %.1f %%") % [tr(category), length_m / 1000.0, grade]
+		)
 		if climb["best_s"] != null:
 			var climb_best: float = climb["best_s"]
 			line += " " + tr("(best %s)") % UiTheme.duration(climb_best)
 		lines.append(line)
 	_records.text = "\n".join(lines)
+	_segments.show_segments(profile[profile.size() - 1].x if not profile.is_empty() else 0.0)
 	var ftp: float = _orqwa.profile().get("ftp_w", 200.0)
 	_ghost.configure(_orqwa.has_personal_best(), ftp)
 	_keep_preview()
 
 
+## The profile and the map mark the segments listed, but for those to check.
+func _on_segments_changed(segments: Array) -> void:
+	_highlight_segment("")
+	_profile.set_segments(segments)
+	var frame: Rect2 = _orqwa.course_position(0.0).get("frame", Rect2())
+	_path_card.set_segments(segments, frame)
+
+
+func _highlight_segment(id: String) -> void:
+	_segments.set_highlight(id)
+	_profile.set_highlight(id)
+	_path_card.set_highlight(id)
+
+
+## While a segment is marked, a drag across the profile or two clicks on it set its ends.
+func _on_segment_picking(picking: bool) -> void:
+	_profile.jumpable = picking
+	_profile.stretchable = picking
+	if picking:
+		_profile.tooltip_text = _segments.profile_hint()
+
+
 func _on_loading_progress(step: String, unit: String, done: int, total: int) -> void:
 	if not (_building or _regenerating):
 		return
-	_loading_bar.value = float(done) / float(maxi(total, 1))
+	PreparationLog.fill(_loading_bar, done, total)
 	_log.step(step, unit, done, total)
 	_status.text = tr(step) + " …"
 

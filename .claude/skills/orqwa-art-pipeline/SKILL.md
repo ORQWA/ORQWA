@@ -113,6 +113,14 @@ scripts/art.sh blender --background --factory-startup --python art/textures/buil
 Coordinates: metres, x along the model, y across, z up, origin at the footprint centre on the
 ground; walls reach 3 m below ground for slopes. glTF/Godot turn Blender's y into −z.
 
+## Parts of assembled buildings
+
+`art/buildings/parts.py` exports `parts/window.glb` and `parts/door.glb` (ADR 0041, step 7). Their
+openings must match the casing the generated walls draw (1.48 m wide, 0.95–2.44 m over the
+storey's floor); change `lay_parts` in `core/orqwa-world/src/buildings`, the shader's window
+grid and the parts together. Parts are instances named `parts/<name>` in a cell's `models`,
+beside the building's walls in the cell's `walls`.
+
 ## Contracts — change both sides together
 
 - **Material names → looks.** Files carry no textures; every face has a material *name* and the
@@ -150,6 +158,17 @@ all maps, normal-map import on normals, and keep these six textures with their s
   If a rebuild changes files you did not touch, find out why before committing.
 
 ## Regional buildings
+
+Nearby Ultra building variants (R256) are authored with
+`art/buildings/build.py -- --detail`, into `app/assets/models/buildings/detail/`. Retain the
+ordinary GLBs, manifest, model names and dimensions. `details.py` adds normalized panes with
+stable second-UV seeds, glazing bars and main-roof drainage. Tall French city blocks keep
+their geometry budget and only add the interior treatment. Use
+`art/textures/building_scans.py` for the archived plaster/roof scans; neutral albedo preserves
+regional hues. Review Low/Medium as well as Ultra, and preset changes on a loaded course.
+Generated shell detail is derived in Rust on nearby Ultra requests, rather than stored or built
+in GDScript. Stream and release it with camera movement; never allocate façade buffers for the
+whole course. See `docs/building-realism-study.md` for the production fixture and range rules.
 
 Asian buildings (`art/buildings/japanese.py`, R164) use the existing named materials and
 `japanese_house` / `japanese_castle` catalogue kinds. Keep the palette and gallery's regional
@@ -239,6 +258,15 @@ refresh their model gallery and a woodland close-up after shape or placement cha
   A complete bike is about 18k triangles. `VIEWS="bike-side bike-drive bike-front bike-cockpit"`
   in the rider runner shows the bike without a body under the app's sky and tone mapping.
 - Male and female riders share node and material names; each has their own bike, sized to them.
+- Autumn/Winter assets (`rider_<sex>_winter.glb`, R245) add `winter_kit.py`'s thermal cap,
+  full-finger gloves, tights, long sleeves and zipped gilet. Keep the same skeleton and fit;
+  the build validates `riders.json` against each cold-weather fit. `KIT=winter`/`summer`
+  limits rebuilding (default: both). New fabric names map to existing kit palette entries
+  in `RiderAvatar`; preserve accent colours on gilets. Render with `SEASON=Winter` and
+  check the cap, wrists, knees, closed vest hems and all standing crank quarters on both fits.
+  Preserve the waist plane after conforming the shell, keep leg-bone influence out of the
+  winter torso above it and blend below the waist. Bound the zip to the front of the torso
+  as well as its facing normal; rear hem triangles can otherwise take its pale material.
 - Female hair lives in `art/riders/hair.py`: a fitted scalp cap and curved ponytail volumes,
   with a continuous lateral frame and broad tress relief. Preserve the `hair_shape` vertex
   group through body thinning; check the ends clear the shoulders seated and standing.
@@ -261,6 +289,18 @@ refresh their model gallery and a woodland close-up after shape or placement cha
   Cycles render of the helmet alone from the same angles iterates in a minute), then the
   `helmet-side`, `helmet-rear`, face and chase views on both riders. Keep it white and
   unbranded.
+
+## World files (`art/worlds`, ADR 0042)
+
+Worlds authored outside ORQWA (`.oqx`, `docs/world-files.md`) are glTF the app loads at
+runtime with the author's own materials — none of the name-based material contracts above
+apply. `art/worlds/test_world.py` builds the test world; `art/worlds/glb.py` adds
+`ORQWA_terrain_layers` to an exported `.glb`. Blender's axes (x east, y north, z up) export to
+the format's (x east, y up, −z north); place every part relative to its section's centre, build
+roads from the route's own points, and seal with `orqwa-cli world-seal` (it signs and
+validates; `--dev` with the development key while building, ADR 0043). Keep
+textures small: runtime glTF textures are uncompressed in video memory. Sellable worlds (Lake
+Biel) live in the private `ORQWA/orqwa-worlds` repository, never here.
 
 ## Not a model: the remote's clip
 

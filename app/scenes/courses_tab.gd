@@ -8,6 +8,8 @@ extends VBoxContainer
 
 ## Open the detail page of `course` (from `OrqwaApp.courses()`).
 signal course_opened(course: Dictionary)
+## Open a world summary, with its routes and the shared cover.
+signal world_opened(card: Dictionary, cover: PackedByteArray)
 
 const STEP_WEIGHTS: Dictionary[String, Vector2] = {
 	"Reading route": Vector2(0.0, 0.02),
@@ -35,7 +37,7 @@ const GROUP_LABELS: Dictionary[String, String] = {
 	"length": "Length",
 	"country": "Country",
 }
-const KIND_LABELS: Dictionary[String, String] = {"3d": "3D", "video": "Video"}
+const KIND_LABELS: Dictionary[String, String] = {"3d": "3D", "video": "Video", "world": "World"}
 const TERRAIN_LABELS: Dictionary[String, String] = {
 	"flat": "Flat",
 	"rolling": "Rolling",
@@ -99,6 +101,9 @@ var _import_button: Button = Button.new()
 var _loading: HBoxContainer = HBoxContainer.new()
 var _loading_bar: ProgressBar = ProgressBar.new()
 var _loading_label: Label = Label.new()
+## Pedals through the import, also where its count stands still (the route fitted to the map
+## after its elevations, say).
+var _loading_logo: LogoSpinner = LogoSpinner.new(36.0)
 ## Gives up on an import that takes too long or hangs (#219); what was downloaded is kept.
 var _cancel_button: Button = Button.new()
 var _status: Label = Label.new()
@@ -110,9 +115,19 @@ var _name_edit: LineEdit = LineEdit.new()
 var _replace_dialog: ConfirmationDialog = ConfirmationDialog.new()
 ## The file waiting for its course name.
 var _pending: String = ""
-## What the running import is: "" none, "gpx" a route or "video" a video course being
-## prepared, "oqc" a course file, "probe" a video being looked at.
+## What the running import is: "" none, "copy" an Android file being copied in, "gpx" a route
+## or "video" a video course being prepared, "oqc" a course file, "probe" a video being looked
+## at.
 var _importing: String = ""
+var _copy: PickedCopy
+## The course or world file being imported, removed once the core has copied it (see
+## [method PickedFile.forget]).
+var _imported_file: String = ""
+
+
+func _exit_tree() -> void:
+	if _copy != null:
+		_copy.stop()
 
 
 func bind(orqwa: OrqwaApp) -> void:
@@ -228,6 +243,8 @@ func _init() -> void:
 	add_child(header)
 
 	_loading.add_theme_constant_override("separation", 16)
+	_loading_logo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_loading.add_child(_loading_logo)
 	_loading_bar.custom_minimum_size = Vector2(360, 20)
 	_loading_bar.max_value = 1.0
 	_loading_bar.show_percentage = false
@@ -268,15 +285,18 @@ func _init() -> void:
 	scroll.add_child(_gallery)
 	add_child(scroll)
 
-	_file_dialog.title = tr("Open a GPX route, video or ORQWA course")
+	_file_dialog.title = tr("Open a GPX route, video, ORQWA course or world")
 	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	var videos: PackedStringArray = PackedStringArray()
 	for extension: String in OrqwaApp.video_extensions():
 		videos.append("*." + extension)
-	_file_dialog.filters = PackedStringArray(
+	var filters: PackedStringArray = PackedStringArray(
 		[
-			"*.gpx, *.oqc, %s ; %s" % [", ".join(videos), tr("Routes, videos and courses")],
+			(
+				"*.gpx, *.oqc, *.oqx, %s ; %s"
+				% [", ".join(videos), tr("Routes, videos, courses and worlds")]
+			),
 			"*.gpx ; " + tr("GPX routes"),
 			(
 				"%s ; %s"
@@ -286,8 +306,10 @@ func _init() -> void:
 				]
 			),
 			"*.oqc ; " + tr("ORQWA courses"),
+			"*.oqx ; " + tr("ORQWA worlds"),
 		]
 	)
+	_file_dialog.filters = PickedFile.open_filters(filters)
 	_file_dialog.use_native_dialog = true
 	_file_dialog.file_selected.connect(_on_file_selected)
 	add_child(_file_dialog)
@@ -626,9 +648,28 @@ func _add_group(group: Dictionary) -> void:
 		if not _maps.has(course_path):
 			_maps[course_path] = _orqwa.course_preview(course_path)
 		card.set_map(_maps[course_path])
-		card.pressed.connect(func() -> void: course_opened.emit(course))
+		card.pressed.connect(_open_card.bind(course))
 		cards.add_child(card)
 	_gallery.add_child(cards)
+
+
+func _open_card(card: Dictionary) -> void:
+	if card.has("routes"):
+		var path: String = card["path"]
+		world_opened.emit(card, _orqwa.course_preview(path))
+	else:
+		course_opened.emit(card)
+
+
+## The unfiltered summary for an imported route, even when the gallery hides its card.
+func world_card(path: String) -> Dictionary:
+	var library: Dictionary = _orqwa.course_library({})
+	for group: Dictionary in library["groups"]:
+		for card: Dictionary in group["courses"]:
+			for route: Dictionary in card.get("routes", []):
+				if route["path"] == path:
+					return card
+	return {}
 
 
 ## The width of each card in a gallery `available` wide: as many as fit side by side at
@@ -712,9 +753,54 @@ static func _select(option: OptionButton, choice: String) -> void:
 
 
 func _on_file_selected(picked: String) -> void:
-	var path: String = PickedFile.local_path(picked)
+	var refusal: String = PickedFile.refusal(
+		picked, PackedStringArray(["gpx", "oqc", "oqx"]) + OrqwaApp.video_extensions()
+	)
+	if not refusal.is_empty():
+		_status.text = refusal
+		_status.show()
+		return
 	_status.hide()
+	if not picked.begins_with("content://"):
+		_open_picked(picked)
+		return
+	_start_loading("copy", PickedFile.name_of(picked))
+	_loading_label.text = tr("Copying %s …") % PickedFile.name_of(picked).get_file()
+	_copy = PickedCopy.new()
+	_copy.progressed.connect(_on_copy_progressed.bind(_copy))
+	_copy.finished.connect(_on_copied.bind(_copy, picked))
+	_copy.start(picked)
+
+
+# Each copy's signals carry it: one cancelled reports after the next has started.
+func _on_copy_progressed(done: int, total: int, copy: PickedCopy) -> void:
+	if copy == _copy:
+		_loading_bar.value = float(done) / float(maxi(total, 1))
+
+
+func _on_copied(path: String, copy: PickedCopy, picked: String) -> void:
+	if copy != _copy:
+		return
+	_copy = null
+	_stop_loading()
+	# Not copied: the core reports the address itself as unreadable.
+	_open_picked(path if not path.is_empty() else picked)
+
+
+## Opens a picked file the core can read: a world or course file is imported, anything else
+## named first.
+func _open_picked(path: String) -> void:
 	var extension: String = path.get_extension().to_lower()
+	if extension == "oqx":
+		# A world's routes keep their author's names (R282): nothing to name. Checking a large
+		# world takes a while and cannot be stopped halfway.
+		_start_loading("oqx", path)
+		_loading_label.text = tr("Checking %s …") % path.get_file()
+		_loading_bar.indeterminate = true
+		_cancel_button.hide()
+		_imported_file = path
+		_orqwa.import_course(path)
+		return
 	if not extension in ["oqc", "gpx", "xml", "rlv"]:
 		# Set so that a video that cannot be read is reported like a failed import.
 		_importing = "probe"
@@ -760,6 +846,7 @@ func _import(replace: bool) -> void:
 	match path.get_extension().to_lower():
 		"oqc":
 			_importing = "oqc"
+			_imported_file = path
 			_orqwa.import_course(path)
 		"gpx":
 			_start_loading("gpx", path)
@@ -785,7 +872,9 @@ func no_gps_steps(file: String) -> String:
 func _start_loading(kind: String, path: String) -> void:
 	_importing = kind
 	_import_button.disabled = true
+	_loading_bar.indeterminate = false
 	_loading_bar.value = 0.0
+	_cancel_button.show()
 	_loading_label.text = tr("Loading %s …") % path.get_file()
 	_loading.show()
 
@@ -799,9 +888,18 @@ func _on_loading_progress(step: String, unit: String, done: int, total: int) -> 
 
 
 func _cancel_loading() -> void:
+	if _importing == "copy" and _copy != null:
+		_copy.cancel()
+		_copy = null
+		_stop_loading()
+		return
 	if _importing != "gpx" and _importing != "video":
 		return
 	_orqwa.cancel_loading()
+	_stop_loading()
+
+
+func _stop_loading() -> void:
 	_importing = ""
 	_loading.hide()
 	_import_button.disabled = false
@@ -811,6 +909,7 @@ func _cancel_loading() -> void:
 func _on_course_added(path: String) -> void:
 	var importing: String = _importing
 	_importing = ""
+	_forget_imported_file()
 	_loading.hide()
 	_import_button.disabled = false
 	# The course's map picture for its card (#192), from the map loaded with it (#203).
@@ -821,9 +920,17 @@ func _on_course_added(path: String) -> void:
 		if not png.is_empty():
 			_orqwa.set_course_preview(path, png)
 	# A course replaced under the same name has another picture.
-	_maps.erase(path)
+	if importing == "oqx":
+		_maps.clear()
+	else:
+		_maps.erase(path)
 	refresh()
 	if importing.is_empty():
+		return
+	if importing == "oqx":
+		var card: Dictionary = world_card(path)
+		if not card.is_empty():
+			_open_card(card)
 		return
 	for course: Dictionary in _orqwa.courses():
 		if course["path"] == path:
@@ -834,7 +941,13 @@ func _on_failed(message: String) -> void:
 	if _importing.is_empty():
 		return
 	_importing = ""
+	_forget_imported_file()
 	_loading.hide()
 	_import_button.disabled = false
 	_status.text = message
 	_status.show()
+
+
+func _forget_imported_file() -> void:
+	PickedFile.forget(_imported_file)
+	_imported_file = ""

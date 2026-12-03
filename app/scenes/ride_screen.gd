@@ -1,9 +1,7 @@
 class_name RideScreen
 extends Control
-## The live ride HUD: a compact metrics column, the map with the elevation profile below it,
-## status toasts and one settings button (R48) — the rest of the screen is the ride. A workout
-## (R56) adds its targets; on its own (R58) it has no map or world, but a chart of power and
-## heart rate over its own backdrop.
+## Ride metrics, course map/profile and controls (R48), with workout targets (R56).
+## Workouts without a course show power and heart-rate charts over their own backdrop (R58).
 
 signal closed
 ## The ride was saved to `path`; show its summary (R42).
@@ -30,8 +28,6 @@ const OFFER_BOTTOM: float = 96.0
 ## long, a lower preset is suggested once per ride.
 const FRAME_BUDGET_S: float = 1.0 / 60.0 * 1.15
 const SLOW_FOR_S: float = 10.0
-## Speeds of a simulated ride (#53).
-const KM_PER_MILE: float = 1.609344
 const METERS_PER_FOOT: float = 0.3048
 ## How often the workout chart is redrawn: samples come once a second.
 const CHART_EVERY_S: float = 1.0
@@ -42,21 +38,20 @@ var _orqwa: OrqwaApp
 var _world: RideWorld
 var _settings_dialog: RideSettingsDialog = RideSettingsDialog.new()
 var _continuation_dialog: ContinuationDialog = ContinuationDialog.new()
-## The pause opened the ride settings: going on closes them again.
-var _settings_for_pause: bool = false
 ## The ride options in effect (`RideOptions.options()`).
 var _options: Dictionary = {}
 var _sound: RideSound = RideSound.new()
 var _imperial: bool = false
-var _climb_panel: PanelContainer = PanelContainer.new()
-var _climb_title: Label = UiTheme.caption("")
-var _climb_left: Label = UiTheme.value(14)
+var _climb_panel: ClimbPanel = ClimbPanel.new()
+var _segment_panel: SegmentPanel = SegmentPanel.new()
 var _ghost_panel: PanelContainer = PanelContainer.new()
 var _ghost_name: Label = UiTheme.caption("")
 var _ghost_gap: Label = UiTheme.value(20)
 var _group_riders: GroupRidersPanel = GroupRidersPanel.new()
 var _assistance: GroupAssistance = GroupAssistance.new()
 var _finished: bool = false
+## How far along the route the rider is, as of this frame.
+var _position_m: float = 0.0
 var _saved: bool = false
 var _toast_left: float = 0.0
 ## The moments of the ride (R124).
@@ -64,6 +59,7 @@ var _moment_card: MomentCard = MomentCard.new()
 var _chime: MomentChime = MomentChime.new()
 ## Simulated rides (fake trainer): speed, jumps on map and profile, free camera (#53).
 var _bar: RideBar = RideBar.new()
+var _cameras: RideCameraControls = RideCameraControls.new()
 ## The group ride's riders, voice, shared workout and leaving (R180), at least as large as the
 ## ride's settings, in two columns (R196).
 var _group_window: AcceptDialog = AcceptDialog.new()
@@ -75,6 +71,7 @@ var _offer_pending: bool = false
 var _offered: bool = false
 var _group_controls: GroupRidesTab = GroupRidesTab.new()
 var _simulating: bool = false
+var _jumps: RideJumps = RideJumps.new()
 ## The workout being ridden (`WorkoutsTab.workout()`), empty on a plain ride.
 var _workout: Dictionary = {}
 var _workout_panel: WorkoutPanel = WorkoutPanel.new()
@@ -100,6 +97,7 @@ var _layout_pending: bool = false
 @onready var _minimap: Minimap = %Minimap
 @onready var _profile: ElevationProfile = %Profile
 @onready var _profile_info: Label = %ProfileInfo
+@onready var _pause_banner: Control = %PauseBanner
 @onready var _toast: PanelContainer = %Toast
 @onready var _toast_label: Label = %ToastLabel
 
@@ -107,6 +105,8 @@ var _layout_pending: bool = false
 func bind(orqwa: OrqwaApp, world: RideWorld) -> void:
 	_orqwa = orqwa
 	_world = world
+	_jumps.bind(orqwa, world)
+	_cameras.bind(world)
 	_orqwa.device_connected.connect(_on_device_connected)
 	_orqwa.device_disconnected.connect(_on_device_disconnected)
 	_orqwa.remembered_missing.connect(_on_remembered_missing)
@@ -115,6 +115,7 @@ func bind(orqwa: OrqwaApp, world: RideWorld) -> void:
 	_orqwa.ride_finished.connect(_on_ride_finished, CONNECT_DEFERRED)
 	_orqwa.ride_saved.connect(_on_ride_saved)
 	_orqwa.moment.connect(_on_moment)
+	_orqwa.group_connection.connect(func(n: Dictionary) -> void: _tell.callv(GroupNotices.card(n)))
 	_orqwa.failed.connect(_on_failed)
 	_orqwa.control_requested.connect(_on_control_requested)
 	_group_controls.bind(orqwa)
@@ -127,6 +128,7 @@ func begin(options: Dictionary) -> void:
 	_apply_sound_options(options)
 	_finished = false
 	_saved = false
+	_jumps.cancel()
 	_gear = 0
 	_moment_card.clear()
 	_assistance.show_feedback({})
@@ -138,15 +140,17 @@ func begin(options: Dictionary) -> void:
 	_workout = options.get("workout", {})
 	var on_its_own: bool = not _workout.is_empty() and not options.get("on_course", false)
 	_backdrop.visible = on_its_own
+	_cameras.begin(not on_its_own and not _orqwa.riding_along_video())
 	_chart_panel.visible = on_its_own
 	_chart.set_series(PackedVector2Array(), PackedVector2Array(), PackedVector2Array())
 	_chart_left = 0.0
 	# Heart-rate zones span half the maximum to the maximum: the chart shows all of them.
 	var max_heart_rate: float = _orqwa.profile().get("max_heart_rate_bpm", 185.0)
 	_chart.heart_rate_range = Vector2(max_heart_rate * 0.5, max_heart_rate)
-	(get_node("Attribution") as Control).visible = not on_its_own
+	AuthoredWorld.show_credits(get_node("Attribution") as Label, _orqwa, not on_its_own)
 	for panel: Control in [%Minimap.get_parent(), %Profile.get_parent().get_parent()]:
 		panel.visible = not on_its_own
+	_place_workout_panel(on_its_own)
 	_workout_panel.visible = not _workout.is_empty()
 	_workout_panel.show_workout(_workout)
 	var rider: Dictionary = _orqwa.profile()
@@ -155,15 +159,19 @@ func begin(options: Dictionary) -> void:
 	_show_plan(ftp)
 	_minimap.set_track(_orqwa.track(2000))
 	_minimap.set_map(_orqwa.minimap_mesh())
+	_profile.gradient_colours = rider.get("gradient_colours", false)
 	_profile.set_profile(_orqwa.elevation_profile(600))
 	var climb_info: Dictionary = _orqwa.climbs()
 	var climbs: Array = climb_info.get("climbs", [])
 	_profile.set_climbs(climbs)
+	var segments: Array = SegmentList.drawn(_orqwa.segments())
+	_profile.set_segments(segments)
+	_minimap.set_segments(segments)
 	_climb_panel.hide()
+	_segment_panel.hide()
 	_ghost_panel.hide()
-	var profile: Dictionary = _orqwa.profile()
-	_imperial = profile.get("units", "metric") == "imperial"
-	_hud.imperial = _imperial
+	var units: String = rider.get("units", "metric")
+	_set_imperial(units == "imperial")
 	_hud.show_layout(_orqwa.hud_layout(not _workout.is_empty()))
 	if not _orqwa.trainer_connected():
 		_show_toast(tr("Waiting for the trainer…"))
@@ -180,6 +188,8 @@ func begin(options: Dictionary) -> void:
 
 
 func _ready() -> void:
+	_pause_banner.add_theme_stylebox_override("panel", UiTheme.pause_banner())
+	(%PauseStatus as Label).add_theme_color_override("font_color", UiTheme.WARNING)
 	add_child(_sound)
 	# The map panel clips the map to its rounded shape; it must be opaque, as the clip mask
 	# also takes its transparency.
@@ -188,31 +198,27 @@ func _ready() -> void:
 	opaque.bg_color = Color(0.1, 0.11, 0.12)
 	map_panel.add_theme_stylebox_override("panel", opaque)
 	_build_backdrop()
-	_build_workout_panel()
-	_build_climb_panel()
+	_workout_panel.hide()
+	($HudColumn as VBoxContainer).add_child(_workout_panel)
+	(%RightColumn as VBoxContainer).add_child(_climb_panel)
+	(%RightColumn as VBoxContainer).add_child(_segment_panel)
 	(%RightColumn as VBoxContainer).add_child(_group_riders)
 	_build_ghost_panel()
 	resized.connect(_request_navigation_layout)
 	(%RightColumn as VBoxContainer).minimum_size_changed.connect(_request_navigation_layout)
 	($HudColumn as VBoxContainer).minimum_size_changed.connect(_request_navigation_layout)
 	_request_navigation_layout()
-	_minimap.jump_requested.connect(
-		func(position_m: Vector2) -> void: _orqwa.jump_near(position_m.x, position_m.y)
-	)
-	_profile.jump_requested.connect(
-		func(distance_m: float) -> void: _orqwa.jump_to_distance(distance_m)
-	)
+	_jumps.listen(_minimap, _profile, _show_toast)
 	add_child(_settings_dialog)
 	_settings_dialog.options_changed.connect(_on_options_changed)
 	_settings_dialog.workout_changed.connect(_on_workout_changed)
 	_settings_dialog.hud_changed.connect(_on_hud_changed)
 	_settings_dialog.profile_changed.connect(_on_profile_changed)
 	_settings_dialog.finish_requested.connect(_on_finish_requested)
-	_settings_dialog.abort_requested.connect(_on_abort_requested)
+	_settings_dialog.discard_requested.connect(_on_abort_requested)
 	_continuation_dialog.confirmed.connect(func() -> void: _finish_ride(true))
 	_continuation_dialog.canceled.connect(_finish_ride)
 	add_child(_continuation_dialog)
-	# The controls in one bar at the bottom left (#189); the keys work with it folded too.
 	_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
 	_bar.grow_horizontal = Control.GROW_DIRECTION_END
 	_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -225,6 +231,7 @@ func _ready() -> void:
 	_bar.speed_chosen.connect(_set_time_scale)
 	_bar.folded_changed.connect(func(folded: bool) -> void: _orqwa.set_ride_bar_folded(folded))
 	add_child(_bar)
+	_cameras.attach(self, _bar, _show_toast)
 	($HudColumn as VBoxContainer).add_child(_assistance)
 	_build_group_window()
 	# Above the control bar, where it covers neither the HUD, the moments nor the map.
@@ -271,15 +278,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		get_viewport().set_input_as_handled()
 		return
-	if key.keycode in [KEY_UP, KEY_DOWN] and not _world.is_free_camera():
+	if RideCameraControls.is_key(key):
+		_cameras.press(key)
+	elif key.keycode in [KEY_UP, KEY_DOWN] and not _world.is_free_camera():
 		# Virtual gears (R9); with a cassette the rider shifts on the bike.
 		_orqwa.shift(1 if key.keycode == KEY_UP else -1)
 	elif key.keycode == KEY_O and not _finished:
 		overlay_requested.emit(true)
 	elif key.keycode in [KEY_P, KEY_SPACE] and not _finished:
 		_toggle_pause()
-	elif key.keycode == KEY_C:
-		_cycle_camera()
 	elif key.keycode == KEY_S and not _finished:
 		_open_settings()
 	elif key.keycode in [KEY_H, KEY_E]:
@@ -302,7 +309,6 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _orqwa != null:
 		_show_group(_orqwa.group_status())
-	if _orqwa != null:
 		_sound.update(_orqwa, visible and not _finished)
 	if _toast_left > 0.0:
 		_toast_left -= delta
@@ -311,11 +317,13 @@ func _process(delta: float) -> void:
 	if not visible or _finished:
 		_assistance.hide()
 		return
+	_jumps.update()
 	_watch_frame_time(delta)
 	var state: Dictionary = _orqwa.ride_state()
 	_show_assistance(state)
 	if state.is_empty():
 		return
+	_position_m = state.get("position_m", _position_m)
 	var peers: Array = state.get("peers", [])
 	_group_riders.show_riders(peers, _imperial)
 	_minimap.set_group_riders(peers)
@@ -351,7 +359,8 @@ func _process(delta: float) -> void:
 	else:
 		_profile_info.text = "%d m  ·  %+.1f %%" % [roundi(elevation), grade]
 	_minimap.set_rider(Vector2(x_m, y_m), heading)
-	_show_climb(state["climb"])
+	_climb_panel.show_climb(state["climb"])
+	_segment_panel.show_segment(state["segment"])
 	_show_ghost(state["ghost"])
 	_profile.set_rider_distance(distance_m)
 
@@ -381,12 +390,10 @@ func _show_assistance(state: Dictionary) -> void:
 		card.position.x = minf(left, size.x - card.size.x - 24.0)
 
 
-## Whether the screen shows as the overlay.
 func is_overlay() -> bool:
 	return _overlay_hud.visible
 
 
-## Shows only the HUD and the workout, for the overlay window (R55), or the whole screen again.
 func set_overlay(on: bool) -> void:
 	if on == is_overlay():
 		return
@@ -403,9 +410,7 @@ func set_overlay(on: bool) -> void:
 	else:
 		_overlay_hud.hide()
 		for control: Control in _hidden_by_overlay:
-			# A message whose time ran out meanwhile stays gone.
-			if control != _toast or _toast_left > 0.0:
-				control.show()
+			control.show()
 		_hidden_by_overlay.clear()
 	_show_assistance(_orqwa.ride_state())
 
@@ -420,7 +425,6 @@ func overlay_outline() -> PackedVector2Array:
 	return _overlay_hud.clickable_outline()
 
 
-## Tells the rider of a shift (R9).
 func _show_gear(gear: Variant) -> void:
 	if gear == null:
 		return
@@ -434,12 +438,11 @@ func _show_gear(gear: Variant) -> void:
 
 func _open_settings() -> void:
 	_options["camera"] = _world.camera()
+	_options["camera_angle"] = _world.camera_angle()
 	var world: bool = not _orqwa.riding_along_video()
 	_settings_dialog.edit(_options, _orqwa.hud_layout(not _workout.is_empty()), _imperial, world)
 
 
-## Applies changed ride options at once: camera, conditions and sound in the world, difficulty
-## and descents on the trainer.
 func _on_options_changed(options: Dictionary) -> void:
 	for key: String in ["workout", "on_course"]:
 		if _options.has(key):
@@ -515,11 +518,12 @@ func _on_profile_changed(profile: Dictionary) -> void:
 		return
 	var language: String = profile.get("language", "")
 	ProfileTab.apply_language(language)
-	_imperial = profile.get("units", "metric") == "imperial"
-	_hud.imperial = _imperial
+	var units: String = profile.get("units", "metric")
+	_set_imperial(units == "imperial")
 	_hud.show_layout(_orqwa.hud_layout(not _workout.is_empty()))
 	if profile.get("map_style") != before.get("map_style"):
 		_minimap.set_map(_orqwa.minimap_mesh())
+	_profile.gradient_colours = profile.get("gradient_colours", false)
 	var max_heart_rate: float = profile.get("max_heart_rate_bpm", 185.0)
 	_chart.heart_rate_range = Vector2(max_heart_rate * 0.5, max_heart_rate)
 	var ftp: float = profile.get("ftp_w", 200.0)
@@ -527,6 +531,8 @@ func _on_profile_changed(profile: Dictionary) -> void:
 	_settings_dialog.configure_workout(_orqwa.heart_rate_zones(), ftp, plans)
 	if _workout.get("kind", "") == "zone":
 		_orqwa.change_workout(_workout)
+	elif _orqwa.group_status().get("workout_shared", false):
+		_workout["plan"] = _orqwa.group_workout()
 	elif _workout.get("kind", "") == "plan":
 		for plan: Dictionary in plans:
 			if plan["id"] == _workout.get("id", ""):
@@ -537,19 +543,20 @@ func _on_profile_changed(profile: Dictionary) -> void:
 func _on_finish_requested() -> void:
 	if _finished or _continuation_dialog.visible:
 		return
+	_settings_dialog.dismiss()
+	_orqwa.set_paused(true)
 	if _orqwa.can_save_continuation():
 		overlay_requested.emit(false)
-		_settings_dialog.hide()
-		_orqwa.set_paused(true)
+		_show_paused(true)
 		UiScale.popup(_continuation_dialog, Vector2i(600, 150))
 		return
 	_finish_ride()
 
 
 func _on_abort_requested() -> void:
+	_orqwa.set_paused(true)
 	_orqwa.abort_ride()
-	_finished = true
-	_bar.show_pause(false)
+	stop_presentation()
 	closed.emit()
 
 
@@ -596,10 +603,13 @@ func _build_backdrop() -> void:
 	move_child(_chart_panel, 1)
 
 
-func _build_workout_panel() -> void:
-	_workout_panel.hide()
-	var column: VBoxContainer = $HudColumn
-	column.add_child(_workout_panel)
+## On a course the right column holds the map, profile, climb and riders: the workout follows
+## the metrics (R236). Without a course it leads that column, leaving the metrics room (R253).
+func _place_workout_panel(on_its_own: bool) -> void:
+	var column: VBoxContainer = %RightColumn if on_its_own else $HudColumn
+	if _workout_panel.get_parent() != column:
+		_workout_panel.reparent(column, false)
+	column.move_child(_workout_panel, 0 if on_its_own else 1)
 
 
 func _build_ghost_panel() -> void:
@@ -643,47 +653,12 @@ func _show_ghost(ghost: Variant) -> void:
 	_ghost_panel.show()
 
 
-func _build_climb_panel() -> void:
-	var rows: VBoxContainer = VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 2)
-	rows.add_child(_climb_title)
-	rows.add_child(_climb_left)
-	var style: StyleBoxFlat = UiTheme.panel()
-	style.content_margin_top = 10
-	style.content_margin_bottom = 10
-	_climb_panel.add_theme_stylebox_override("panel", style)
-	_climb_panel.add_child(rows)
-	_climb_panel.hide()
-	(%RightColumn as VBoxContainer).add_child(_climb_panel)
-
-
-## Progress on the climb the rider is on (`ride_state()["climb"]`), hidden between climbs.
-func _show_climb(climb: Variant) -> void:
-	if climb == null:
-		_climb_panel.hide()
-		return
-	var info: Dictionary = climb
-	var index: int = info["index"]
-	var count: int = info["count"]
-	var category: String = info["category"]
-	var left_m: float = info["length_m"] - info["ridden_m"]
-	var grade: float = info["grade"]
-	var ascent_m: float = info["remaining_ascent_m"]
-	_climb_title.text = (tr("%s  ·  climb %d of %d") % [tr(category).to_upper(), index + 1, count])
-	var color: Color = UiTheme.CLIMB_COLORS.get(category, UiTheme.MUTED)
-	_climb_title.add_theme_color_override("font_color", color)
-	var left: String = (
-		"%.2fmi" % (left_m / 1000.0 / KM_PER_MILE)
-		if _imperial
-		else ("%.1fkm" % (left_m / 1000.0) if left_m >= 1000.0 else "%dm" % roundi(left_m))
-	)
-	var ascent: String = (
-		tr("%sft ascent") % roundi(ascent_m / METERS_PER_FOOT)
-		if _imperial
-		else tr("%sm ascent") % roundi(ascent_m)
-	)
-	_climb_left.text = tr("%s · %s · %.1f%% to go") % [ascent, left, grade]
-	_climb_panel.show()
+## Metric or imperial figures everywhere on the ride's screen.
+func _set_imperial(imperial: bool) -> void:
+	_imperial = imperial
+	_hud.imperial = imperial
+	_climb_panel.imperial = imperial
+	_segment_panel.imperial = imperial
 
 
 func _request_navigation_layout() -> void:
@@ -717,27 +692,54 @@ func _fit_navigation() -> void:
 			reserved += panel.get_combined_minimum_size().y
 	reserved += maxf(count - 1, 0) * 8.0
 	var available: float = size.y - 72.0 - reserved
-	var preferred: float = clampf(size.y - 572.0, 80.0, 300.0)
-	map.custom_minimum_size.y = maxf(64.0, minf(preferred, available))
+	# Only visible panels need room below the map, so solo rides keep the larger view.
+	map.custom_minimum_size.y = clampf(available, 64.0, 300.0)
 
 
-## Tells of a moment of the ride (R124) in the rider's voice: on a card, or in the overlay's
-## bar; not at all with the voice off.
+## Tells of a moment of the ride (R124) in the rider's voice; not at all with the voice off.
 func _on_moment(moment: Dictionary) -> void:
-	if not visible or _finished:
-		return
 	var voice: String = _orqwa.profile().get("voice", "casual")
+	if moment.get("kind", "") == "segment_ahead":
+		_tell_segment_ahead(moment, voice)
+		return
+	var line: String = "" if voice == "off" else MomentLines.line(moment, voice, _imperial)
+	_tell(MomentLines.figure(moment, _imperial), line)
+
+
+## A heads-up of a segment in its colour, with the chime but nothing to celebrate yet (R305):
+## its distance counts down while the card shows, and the card goes once the rider is there.
+func _tell_segment_ahead(moment: Dictionary, voice: String) -> void:
 	if voice == "off":
 		return
-	var line: String = MomentLines.line(moment, voice, _imperial)
-	if is_overlay():
-		_overlay_hud.tell(line)
+	var told: float = moment["distance_m"]
+	# Where the rider is now: the frame's position may still be the last ride's.
+	var at: float = _orqwa.ride_state().get("position_m", _position_m)
+	var start_m: float = at + told
+	_position_m = at
+	var left: Callable = func() -> float: return start_m - _position_m
+	var live: Callable = MomentLines.countdown(moment, voice, _imperial, left)
+	var first: PackedStringArray = live.call()
+	if first.size() == 2:
+		_tell(first[0], first[1], UiTheme.SEGMENT_COLOR, "", true, live)
+
+
+## On a card in `accent`, or as `bar` (else `line`) in the overlay's: a moment, connection
+## (R249) or `heads_up` of what is coming, counting down by `live` (see `MomentCard.tell`).
+func _tell(
+	figure: String,
+	line: String,
+	accent := UiTheme.ACCENT,
+	bar := "",
+	heads_up := false,
+	live := Callable()
+) -> void:
+	if visible and not _finished and not line.is_empty() and is_overlay():
+		_overlay_hud.tell(line if bar.is_empty() else bar)
 		_play_chime()
-	else:
-		_moment_card.tell(MomentLines.figure(moment, _imperial), line)
+	elif visible and not _finished:
+		_moment_card.tell(figure, line, accent, heads_up, live)
 
 
-## The chime of a moment, unless the app's sounds are off (R125).
 func _build_group_window() -> void:
 	_group_controls.compact = true
 	_group_window.theme = UiTheme.build()
@@ -775,7 +777,7 @@ func _show_group(status: Dictionary) -> void:
 		if offered:
 			var reach: String = status.get("reachability", "")
 			_offer.show_offer(
-				_organizer(status), _group_controls.reach_warning(reach, false), standby
+				GroupNotices.organizer(status), _group_controls.reach_warning(reach, false), standby
 			)
 			_play_chime()
 	_offer.visible = _offer_pending and not is_overlay()
@@ -794,19 +796,12 @@ func _show_listen(status: Dictionary) -> void:
 	_listen.offset_bottom = -bottom
 
 
-static func _organizer(status: Dictionary) -> String:
-	for rider: Dictionary in status.get("roster", []):
-		if rider.get("organizer", false):
-			var rider_name: String = rider.get("name", "")
-			return rider_name
-	return ""
-
-
 func _answer_offer(accept: bool) -> void:
 	_offer_pending = false
 	_orqwa.group_handover_answer(accept)
 
 
+## The chime of a moment, unless the app's sounds are off (R125).
 func _play_chime() -> void:
 	if _orqwa.sounds():
 		_chime.play()
@@ -837,15 +832,12 @@ func _step_time_scale(step: int) -> void:
 	_show_toast(tr("Simulation: %d×") % roundi(_time_scale))
 
 
-## A shifter's button asked for a control (#139): done as its key does.
 func _on_control_requested(control: String) -> void:
 	if not visible:
 		return
-	if control == "next_camera":
-		# The overlay shows no world to look at.
-		if not is_overlay():
-			_cycle_camera()
-	elif control == "overlay":
+	if not is_overlay() and _cameras.handle_control(control):
+		return
+	if control == "overlay":
 		if not _finished:
 			overlay_requested.emit(not is_overlay())
 	elif control == "pause":
@@ -901,44 +893,20 @@ func _control_music(music: Array) -> void:
 	_show_toast(tr(message))
 
 
-func _cycle_camera() -> void:
-	if _orqwa.riding_along_video() or _backdrop.visible:
-		return
-	_show_toast(tr("Camera: %s") % tr(_world.cycle_camera()))
-
-
-## Pauses the ride, or goes on with it: the clock, the road and the trainer wait (P).
 func _toggle_pause() -> void:
-	if _continuation_dialog.visible:
+	if _finished or _continuation_dialog.visible:
 		return
-	if _finished:
-		return
-	_show_paused(_orqwa.set_paused(not _orqwa.is_paused()))
+	_show_paused(_jumps.take_pause() or _orqwa.set_paused(not _orqwa.is_paused()))
 
 
-## Paused, the ride settings open, to change what the pause was for (R98); the overlay has no
-## room for them.
 func _show_paused(paused: bool) -> void:
+	_pause_banner.visible = paused
 	_bar.show_paused(paused)
 	_overlay_hud.show_paused(paused)
-	if paused:
-		_show_toast(tr("Paused"))
-		_toast_left = INF
-		if not is_overlay() and not _settings_dialog.visible:
-			_open_settings()
-			_settings_for_pause = true
-		return
-	if _toast_left == INF:
-		_toast_left = 0.0
-		_toast.hide()
-	if _settings_for_pause:
-		_settings_for_pause = false
-		_settings_dialog.hide()
 
 
 func _show_toast(message: String) -> void:
 	_toast_label.text = message
-	# The overlay has no room for messages.
 	if not is_overlay():
 		_toast.show()
 	_toast_left = TOAST_SECONDS
@@ -950,10 +918,9 @@ func _on_device_connected(device_name: String) -> void:
 
 
 func _on_device_disconnected(device_name: String) -> void:
-	_show_toast(tr("%s disconnected — reconnecting…") % tr(device_name))
+	_show_toast(tr("%s disconnected. Reconnecting…") % tr(device_name))
 
 
-## A reconnect from the ride settings (R69) did not find some devices.
 func _on_remembered_missing(names: PackedStringArray) -> void:
 	if visible:
 		_show_toast(tr("%s not found") % ", ".join(names))
@@ -967,7 +934,8 @@ func _on_ride_finished() -> void:
 ## Close activity controls when finishing or returning the saved group to its lobby.
 func stop_presentation() -> void:
 	_finished = true
-	_settings_dialog.hide()
+	_pause_banner.hide()
+	_settings_dialog.dismiss()
 	_continuation_dialog.hide()
 	_group_window.hide()
 	_assistance.show_feedback({})
@@ -996,4 +964,6 @@ func _on_ride_saved(path: String) -> void:
 
 func _on_failed(message: String) -> void:
 	if visible:
+		if not _finished and _orqwa.world_blocks_resume():
+			_show_paused(true)
 		_show_toast(message)

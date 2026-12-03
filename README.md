@@ -23,12 +23,12 @@ on your smart trainer, through a 3D world or along the video, alone or with frie
 <table align="center">
   <tr>
     <td width="50%" align="center">
-      <a href="docs/images/ride-lake.jpg"><img src="docs/images/ride-lake.jpg" alt="Riding along the Bielersee in ORQWA's 3D world" width="400"></a><br>
-      <sub>A GPX route along the Bielersee in 3D</sub>
+      <a href="docs/images/showcase/fuji-lake-spring.jpg"><img src="docs/images/showcase/fuji-lake-spring.jpg" alt="Climbing a forest road among cherry blossoms below Mount Fuji in spring in ORQWA's 3D world" width="400"></a><br>
+      <sub>A GPX route below Mount Fuji</sub>
     </td>
     <td width="50%" align="center">
-      <a href="docs/images/readme/group-ride.jpg"><img src="docs/images/readme/group-ride.jpg" alt="A group ride with a friend in ORQWA's 3D world" width="400"></a><br>
-      <sub>A group ride with a friend</sub>
+      <a href="docs/images/showcase/alpenbrevet-furka-group-climb.jpg"><img src="docs/images/showcase/alpenbrevet-furka-group-climb.jpg" alt="Climbing the Furka with friends in ORQWA's 3D world" width="400"></a><br>
+      <sub>A group ride with friends</sub>
     </td>
   </tr>
   <tr>
@@ -57,6 +57,7 @@ Gestel, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA
 
 - **[3D routes](https://github.com/ORQWA/ORQWA/wiki/Courses#import-a-course):** Import a GPX route
   and ride through scenery based on real terrain and OpenStreetMap.
+- **[Authored worlds](https://orqwa.github.io/download/#sample-world):** Ride hand-built worlds, fully offline.
 - **[Video rides](https://github.com/ORQWA/ORQWA/wiki/Video-courses):** Ride along with a video
   that plays at your speed.
 - **[Continue another day](https://github.com/ORQWA/ORQWA/wiki/Courses#continue-another-day):**
@@ -93,11 +94,20 @@ Follow the [getting-started guide](https://github.com/ORQWA/ORQWA/wiki/Getting-s
 up ORQWA and start riding. The [usage wiki](https://github.com/ORQWA/ORQWA/wiki) has guides
 for devices, courses, workouts and more.
 
+## Support ORQWA
+
+ORQWA is free and built in spare time. If you enjoy it, you can support it here:
+
+<!-- <a href="https://github.com/sponsors/ORQWA"><img src="docs/images/sponsor-button.svg" alt="Sponsor on GitHub" height="40"></a> -->
+<a href="https://buymeacoffee.com/boss.m8"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="40"></a>
+
 ## Contributing
 
 Everything runs in a dev container: setup, checks and builds are in
 [docs/development.md](docs/development.md). Conventions: [CLAUDE.md](CLAUDE.md); architecture
 decisions: [docs/adr/](docs/adr/); third-party assets: [docs/CREDITS.md](docs/CREDITS.md).
+Contributions need the [Contributor License Agreement](CLA.md); see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
@@ -105,3 +115,10 @@ decisions: [docs/adr/](docs/adr/); third-party assets: [docs/CREDITS.md](docs/CR
 the Godot engine, FFmpeg, every Rust crate, and others' models and data. The video-course
 screenshot shows a frame of a CC BY-NC-SA 4.0 video and is under that licence (see
 [docs/CREDITS.md](docs/CREDITS.md)).
+
+## Trademarks
+
+ORQWA is an independent project. It is not affiliated with or endorsed by Zwift, Strava,
+intervals.icu, Garmin, Tacx, Wahoo, Shimano, Elite, TrainerRoad, Nextcloud or any other company
+or product named in this repository or the usage wiki. All names and trademarks belong to their
+owners.
