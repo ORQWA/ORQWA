@@ -32,6 +32,14 @@ func _process(delta: float) -> void:
 		_running.refresh()
 
 
+## Shows `done` of `total` on the log's `bar`. Until a step has counted anything the bar slides
+## instead, so a long first stretch does not look frozen.
+static func fill(bar: ProgressBar, done: int, total: int) -> void:
+	bar.indeterminate = done <= 0
+	bar.value = float(done) / float(maxi(total, 1))
+	bar.show()
+
+
 ## Starts a new log: the old steps go.
 func start() -> void:
 	for row: PreparationStep in _rows.values():

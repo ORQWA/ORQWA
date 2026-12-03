@@ -79,6 +79,14 @@ func _opened(course: Dictionary) -> void:
 	await _wait_until(_world._authored.active, "the world's scene starts")
 	_check(_orqwa.world_chunk_count() == 0, "nothing is built for a world file")
 	await _wait_until(_world.surroundings_ready, "the start's sections are in the scene")
+	# The loading page counts these sections, so a large world's wait is seen to move (R315).
+	var counted: Vector2i = _world._authored.progress_around(
+		_world._streaming._current_focus(_world)
+	)
+	_check(
+		counted.y > 0 and counted.x == counted.y,
+		"the start's sections are counted, all ready: %s" % counted
+	)
 	await _wait_until(
 		func() -> bool: return _world._authored.get_node_or_null("Horizon") != null,
 		"the far landscape is in the scene"
