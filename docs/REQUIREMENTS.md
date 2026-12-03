@@ -15,6 +15,10 @@ Requirement IDs (`R<n>`) are referenced from code, tests and ADRs. The list is *
 existing requirements are never reworded or renumbered; changes are new requirements that state
 what they supersede, and the old entry only gets a short pointer.
 
+**This file is closed at R319.** New requirements are one file each in
+[requirements/](requirements/), so parallel PRs don't conflict here; R316 and R318 are there
+too. Some early IDs appear twice below (two PRs took the same one); cite those with their topic.
+
 ## Vision
 
 ORQWA is a modern, **offline-first**, open-source indoor cycling app. Import a GPX route and ride it

@@ -20,6 +20,7 @@ i18n=true
 wiki=true
 perf=true
 checks=true
+requirements=true
 gd_files=""
 godot=true
 if $quick; then
@@ -33,6 +34,7 @@ if $quick; then
     wiki=false
     perf=false
     checks=false
+    requirements=false
     godot=false
     for path in $changed; do
         case "$path" in
@@ -65,6 +67,10 @@ if $quick; then
             scripts/perf/*) perf=true ;;
         esac
         case "$path" in
+            docs/REQUIREMENTS.md | docs/requirements/* | scripts/checks/requirements.py)
+                requirements=true ;;
+        esac
+        case "$path" in
             wiki | docs/* | README.md | scripts/wiki/*) wiki=true ;;
         esac
         case "$path" in
@@ -83,6 +89,9 @@ fi
 cd "$root/core"
 if $checks; then
     python3 -m unittest discover -s "$root/scripts/checks" -p 'test_*.py'
+fi
+if $requirements; then
+    python3 "$root/scripts/checks/requirements.py"
 fi
 if $wiki; then
     python3 "$root/scripts/wiki/check.py"
