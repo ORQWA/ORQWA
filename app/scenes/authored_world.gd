@@ -260,26 +260,40 @@ func update(camera: Vector3, view_m: float, lens: Camera3D = null) -> void:
 ## Every section near `focus` (metres east, north) shows its nearest level of detail, and the
 ## assets placed there are in the scene: the ride can start or go on there.
 func ready_around(focus: Vector2) -> bool:
+	var counted: Vector2i = progress_around(focus)
+	return counted.x == counted.y
+
+
+## How many of the sections near `focus` are ready as `ready_around` requires, of how many: the
+## loading page counts them, so a large world's wait is seen to move.
+func progress_around(focus: Vector2) -> Vector2i:
+	var counted: Vector2i = Vector2i.ZERO
 	if _orqwa == null:
-		return true
+		return counted
 	_plan(Vector3(focus.x, 0.0, -focus.y))
 	var here: Vector2 = Vector2(focus.x, -focus.y)
 	for index: int in _wanted:
-		var wanted: int = _wanted[index]
-		if wanted == 0 and not _shown.has(index):
-			return false
-		# A coarser level still standing in for the nearest one is not ready yet, where the
-		# nearest is clearly wanted: at the edge of its reach the camera's own plan may differ.
-		var lods: Array = _sections[index]["lods"]
-		var nearest: Dictionary = lods[0]
-		var reach: float = nearest.get("until_m", INF) * _reach
-		var inside: bool = _distance(_sections[index], here) < reach - 2.0 * REPLAN_M
-		if wanted == 0 and _shown[index] != 0 and inside:
-			return false
-		var instances: String = _sections[index]["instances"]
-		if wanted == 0 and not instances.is_empty() and not _placed.has(index):
-			return false
-	return true
+		if _wanted[index] != 0:
+			continue
+		counted.y += 1
+		if _near_section_ready(index, here):
+			counted.x += 1
+	return counted
+
+
+func _near_section_ready(index: int, here: Vector2) -> bool:
+	if not _shown.has(index):
+		return false
+	# A coarser level still standing in for the nearest one is not ready yet, where the nearest
+	# is clearly wanted: at the edge of its reach the camera's own plan may differ.
+	var lods: Array = _sections[index]["lods"]
+	var nearest: Dictionary = lods[0]
+	var reach: float = nearest.get("until_m", INF) * _reach
+	var inside: bool = _distance(_sections[index], here) < reach - 2.0 * REPLAN_M
+	if _shown[index] != 0 and inside:
+		return false
+	var instances: String = _sections[index]["instances"]
+	return instances.is_empty() or _placed.has(index)
 
 
 ## How far `here` (x, z) lies from a section's edge, as its levels of detail are chosen by.
