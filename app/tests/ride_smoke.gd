@@ -217,7 +217,7 @@ func _run() -> void:
 	var page: CourseDetail = CourseDetail.new()
 	root.add_child(page)
 	page.bind(_orqwa)
-	var spinner: Spinner = page.get("_spinner")
+	var spinner: LogoSpinner = page.get("_spinner")
 	var ride: Button = page.get("_ride_button")
 	page.open(found)
 	_check(not spinner.visible and not ride.disabled, "a loaded course is ready at once")
