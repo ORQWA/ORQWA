@@ -1839,6 +1839,10 @@ msgstr ""
 msgid "Form is fitness minus fatigue: fresh above zero, tired below it."
 msgstr ""
 
+#: app/scenes/course_detail.gd
+msgid "Forward"
+msgstr ""
+
 #: app/scenes/devices_tab.gd
 msgid "Found %d device(s)"
 msgstr ""
@@ -3275,6 +3279,14 @@ msgstr ""
 msgid "Ride descents like flat roads"
 msgstr ""
 
+#: app/scenes/course_detail.gd
+msgid "Ride from its finish to its start"
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Ride from its start to its finish"
+msgstr ""
+
 #: app/scenes/profile_tab.gd app/ui/profile_form.gd
 msgid "Ride map"
 msgstr ""
@@ -3293,10 +3305,6 @@ msgstr ""
 
 #: app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd
 msgid "Ride summary"
-msgstr ""
-
-#: app/scenes/course_detail.gd
-msgid "Ride the course the other way, from its finish to its start"
 msgstr ""
 
 #: app/scenes/course_edit_dialog.gd

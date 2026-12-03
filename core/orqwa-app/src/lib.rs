@@ -1469,8 +1469,9 @@ impl App {
     /// to the video.
     ///
     /// # Errors
-    /// [`AppError::Reported`] if no course is loaded, it has a video already, the video does
-    /// not fit the marks, or the course file cannot be updated.
+    /// [`AppError::Reported`] if no course is loaded, it has a video already, it is loaded the
+    /// other way (R316), the video does not fit the marks, or the course file cannot be
+    /// updated.
     pub fn add_video(&mut self, video: &Path, marks: &[SyncMark]) -> Result<(), AppError> {
         let (Some(route), Some(path), Some((name, gpx))) =
             (&self.route, &self.course, &self.loaded)
@@ -1484,6 +1485,14 @@ impl App {
             return Err(AppError::Reported(Failure::new(
                 Kind::AlreadyVideo,
                 "this course has a video already",
+            )));
+        }
+        // A video runs the way the course was made: marks set along the course turned round
+        // would place it backwards (R316).
+        if self.reversed {
+            return Err(AppError::Reported(Failure::new(
+                Kind::OpenCourse,
+                "open the course the way it was made to add a video",
             )));
         }
         let source = video::VideoSource {
@@ -5168,9 +5177,6 @@ fn poll_sensor(
     }
 }
 
-/// A course's route `imported` again, named as the course `carried` it. Older shared courses
-/// may know their country without having bundled the border tiles: a single known country
-/// gives a useful offline fallback for the side traffic keeps to.
 /// A course file's GPX as it is ridden: as it is, or the other way if `reversed` (R316).
 ///
 /// # Errors
@@ -5214,6 +5220,9 @@ fn course_video(
     }))
 }
 
+/// A course's route `imported` again, named as the course `carried` it. Older shared courses
+/// may know their country without having bundled the border tiles: a single known country
+/// gives a useful offline fallback for the side traffic keeps to.
 fn as_carried(mut imported: Imported, carried: &Manifest) -> Imported {
     if let Some(countries) = &carried.countries
         && let [country] = countries.as_slice()
@@ -5635,6 +5644,8 @@ mod tests {
         assert_eq!(route.name(), Some("Hill"));
         // Records of its own: another line than the course's.
         assert_ne!(route.key(), forward_key);
+        // A video is added only the way the course was made, which it runs along.
+        assert!(app.add_video(&dir.join("ride.mp4"), &[]).is_err());
         // The course file keeps its own direction.
         assert_eq!(std::fs::read(&path).unwrap(), stored);
 

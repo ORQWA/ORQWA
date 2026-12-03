@@ -52,8 +52,15 @@ var _log: PreparationLog = PreparationLog.new()
 var _status: Label = Label.new()
 ## Asks Android to let ORQWA read a synced course video (R149), where it may not yet.
 var _videos_button: Button = Button.new()
-## Rides the course the other way, from its end to its start (R316); never a video course.
-var _reverse: CheckButton = CheckButton.new()
+## Which way the course is ridden (R316), over the map that shows it; not for a video course.
+var _direction: HBoxContainer = HBoxContainer.new()
+var _forward: Button = UiTheme.toggle_chip(tr("Forward"))
+var _reverse: Button = UiTheme.toggle_chip(tr("Reverse"))
+## Ridden the other way, from its finish to its start (R316).
+var _reversed: bool = false
+## The figures of the last course loaded the other way, from its `route_loaded`, with its
+## `path`: the library knows a course's figures only the way it was made.
+var _reversed_figures: Dictionary = {}
 ## Turns beside the status while the route is prepared: climbs, records, the estimated time
 ## and Ride wait for it.
 var _spinner: Spinner = Spinner.new()
@@ -88,23 +95,20 @@ func open(course: Dictionary) -> void:
 	_preparing_scene = false
 	_regenerating = false
 	_regenerate.hide()
-	# Each course is first shown the way it was made.
-	_reverse.set_pressed_no_signal(false)
+	# The way the course was made, unless the rider has it loaded the other way still.
+	_reversed = (
+		_orqwa.loaded_course() == _path
+		and _orqwa.loaded_reversed()
+		and str(course.get("video", "")).is_empty()
+	)
+	_direction.visible = str(course.get("video", "")).is_empty()
+	_set_direction_disabled(false)
 	_title.text = course["name"]
 	var world: Dictionary = course.get("world", {})
 	_show_world(world)
-	_show_figures()
-	var track: PackedVector2Array = course.get("track", PackedVector2Array())
-	var profile: PackedVector2Array = course.get("profile", PackedVector2Array())
-	_path_card.set_track(track)
 	_path_card.set_map(_orqwa.course_preview(_path))
 	_profile.gradient_colours = _orqwa.profile().get("gradient_colours", false)
-	_profile.set_profile(profile)
-	_profile.set_climbs([])
-	_profile.set_segments([])
-	_path_card.set_segments([], Rect2())
-	_segments.clear()
-	_records.text = ""
+	_show_direction()
 	_status.text = ""
 	# The rider's own default difficulty (#175); the ride's settings may change it later.
 	var rider: Dictionary = _orqwa.profile()
@@ -113,20 +117,17 @@ func open(course: Dictionary) -> void:
 	# Likewise the sounds chosen in the settings (#619), whatever the last ride changed.
 	_options.set_default_volumes()
 	_loading_bar.hide()
-	_continuation.hide()
-	_ride_button.show()
 	_log.clear()
-	_ride_button.disabled = true
-	_loading_route = true
-	_spinner.show()
-	_status.text = tr("Loading the course") + " …"
-	_videos_button.hide()
 	if _is_loaded():
+		_ride_button.disabled = true
+		_loading_route = true
+		_spinner.show()
+		_videos_button.hide()
 		_show_route()
 	else:
 		# Also when it is the loaded course but has no route: it failed to open, perhaps for a
 		# missing video the rider has put back since.
-		_orqwa.open_course_reversed(_path, _reverse.button_pressed)
+		_load_route()
 
 
 ## After a ride on it: the rider's records may have changed.
@@ -166,6 +167,7 @@ func show_scene_progress(done: int, total: int) -> void:
 	_preparing_scene = true
 	_ride_button.disabled = true
 	_set_continuation_disabled(true)
+	_set_direction_disabled(true)
 	_loading_bar.value = float(done) / float(maxi(total, 1))
 	_loading_bar.show()
 	_status.text = tr("Preparing the 3D scene") + " …"
@@ -181,6 +183,7 @@ func finish_preparation() -> void:
 	_status.text = ""
 	_ride_button.disabled = _loading_route or _regenerating
 	_set_continuation_disabled(_ride_button.disabled)
+	_set_direction_disabled(_regenerating)
 
 
 ## Back to the gallery must not enter a ride when preparation finishes later.
@@ -204,6 +207,7 @@ func _regenerate_world() -> void:
 func _show_building() -> void:
 	_ride_button.disabled = true
 	_set_continuation_disabled(true)
+	_set_direction_disabled(true)
 	_loading_bar.value = 0.0
 	_loading_bar.show()
 	_log.start()
@@ -239,6 +243,19 @@ func _init() -> void:
 	_world.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_world.add_theme_color_override("font_color", UiTheme.MUTED)
 	left.add_child(_world)
+	var directions: ButtonGroup = ButtonGroup.new()
+	_forward.tooltip_text = tr("Ride from its start to its finish")
+	_reverse.tooltip_text = tr("Ride from its finish to its start")
+	for chip: Button in [_forward, _reverse]:
+		# Body size, as the figures beside them.
+		chip.remove_theme_font_size_override("font_size")
+		chip.button_group = directions
+		_direction.add_child(chip)
+	_forward.button_pressed = true
+	_forward.pressed.connect(_turn.bind(false))
+	_reverse.pressed.connect(_turn.bind(true))
+	_direction.add_theme_constant_override("separation", 6)
+	left.add_child(_direction)
 	# The figures beside the map, or under it in a small window (R94).
 	var overview: ReflowGrid = ReflowGrid.new()
 	overview.expand_room = MAP_ROOM
@@ -281,10 +298,6 @@ func _init() -> void:
 	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 14)
 	right.add_child(UiTheme.caption(tr("Ride options")))
-	_reverse.text = tr("Reverse")
-	_reverse.tooltip_text = tr("Ride the course the other way, from its finish to its start")
-	_reverse.toggled.connect(_on_reverse_toggled)
-	right.add_child(_reverse)
 	_options.changed.connect(_on_options_changed)
 	right.add_child(_options)
 	right.add_child(UiTheme.caption(tr("Race against")))
@@ -390,7 +403,7 @@ func _show_figures() -> void:
 		_figures.remove_child(child)
 		child.queue_free()
 	var imperial: bool = _orqwa.profile().get("units", "metric") == "imperial"
-	var grid: GridContainer = CourseCard.figure_rows(_course, imperial)
+	var grid: GridContainer = CourseCard.figure_rows(_ridden_course(), imperial)
 	_add_estimate(grid)
 	_figures.add_child(grid)
 
@@ -420,7 +433,8 @@ func _open_editor() -> void:
 	var loaded: bool = not _loading_route and _is_loaded()
 	var video: Dictionary = _orqwa.video() if loaded else {}
 	var course_name: String = _course.get("name", "")
-	_edit_dialog.edit(_orqwa, course_name, video, loaded)
+	# A video runs the way the course was made: it is added and aligned only that way.
+	_edit_dialog.edit(_orqwa, course_name, video, loaded and not _reversed)
 
 
 ## A world's route keeps its author's name. Deleting the world is handled on its own page.
@@ -471,13 +485,16 @@ func _size_continuation_actions() -> void:
 		button.custom_minimum_size.x = width
 
 
-func _on_route_loaded(_route: Dictionary) -> void:
+func _on_route_loaded(route: Dictionary) -> void:
 	# Not a load the rider has turned round from since.
-	if (
-		_loading_route
-		and _orqwa.loaded_course() == _path
-		and _orqwa.loaded_reversed() == _reverse.button_pressed
-	):
+	if _loading_route and _orqwa.loaded_course() == _path and _orqwa.loaded_reversed() == _reversed:
+		if _reversed:
+			_reversed_figures = {
+				"path": _path,
+				"length_m": route["length_m"],
+				"elevation_gain_m": route["elevation_gain_m"],
+				"max_grade": route["max_grade"],
+			}
 		_show_route()
 
 
@@ -490,16 +507,14 @@ func _show_route() -> void:
 	_ride_button.disabled = _regenerating
 	# A course ridden the other way is built each time: it has no kept world to build again.
 	_regenerate.visible = (
-		not _regenerating and not _reverse.button_pressed and _orqwa.kept_world_outdated(_path)
+		not _regenerating and not _reversed and _orqwa.kept_world_outdated(_path)
 	)
 	_show_option_groups()
-	# Its start and finish change places on the map.
-	var track: PackedVector2Array = _course.get("track", PackedVector2Array())
-	if _reverse.button_pressed:
-		# A copy: the library's course keeps its own order.
-		track = track.duplicate()
-		track.reverse()
-	_path_card.set_track(track)
+	if _reversed:
+		# The loaded route's own track, in the coordinates its map frame and segments use.
+		_path_card.set_track(_orqwa.track(2000))
+		var frame: Rect2 = _orqwa.course_position(0.0).get("frame", Rect2())
+		_path_card.mark_ends(frame)
 	_show_figures()
 	var climbs: Dictionary = _orqwa.climbs()
 	var climb_list: Array = climbs.get("climbs", [])
@@ -579,7 +594,7 @@ func _on_world_ready(_info: Dictionary) -> void:
 ## with it.
 func _keep_preview() -> void:
 	# The library's picture shows the course the way it was made.
-	if _path.is_empty() or _reverse.button_pressed or not _orqwa.course_preview_outdated(_path):
+	if _path.is_empty() or _reversed or not _orqwa.course_preview_outdated(_path):
 		return
 	var png: PackedByteArray = await MapPreview.capture(
 		get_tree(), _orqwa.course_map(_path), _orqwa.track(2000)
@@ -598,6 +613,7 @@ func _on_failed(message: String) -> void:
 		_regenerating = false
 		_spinner.hide()
 		_loading_bar.hide()
+		_set_direction_disabled(false)
 		_status.text = message
 		_videos_button.visible = _video_refused()
 
@@ -627,31 +643,100 @@ func _on_videos_allowed(allowed: bool) -> void:
 			"Not allowed. In Android's settings for ORQWA, set Photos and videos to Allow all."
 		)
 		return
-	_videos_button.hide()
+	_load_route()
+
+
+## Opens the course the way the page shows it; `route_loaded` follows.
+func _load_route() -> void:
+	_ride_button.disabled = true
 	_loading_route = true
 	_spinner.show()
+	_videos_button.hide()
 	_status.text = tr("Loading the course") + " …"
-	_orqwa.open_course_reversed(_path, _reverse.button_pressed)
+	_orqwa.open_course_reversed(_path, _reversed)
 
 
 ## Whether this course is loaded, the way the page shows it.
 func _is_loaded() -> bool:
 	return (
 		_orqwa.loaded_course() == _path
-		and _orqwa.loaded_reversed() == _reverse.button_pressed
+		and _orqwa.loaded_reversed() == _reversed
 		and _orqwa.has_route()
 	)
 
 
-## Loads the course again the other way, or back the way it was made.
-func _on_reverse_toggled(reversed: bool) -> void:
-	if _path.is_empty() or _building or _preparing_scene or _regenerating:
+## Turns the course round, or back the way it was made (R316), and loads it that way.
+func _turn(reversed: bool) -> void:
+	if reversed == _reversed or _path.is_empty():
 		return
-	_ride_button.disabled = true
-	_loading_route = true
-	_spinner.show()
-	_status.text = tr("Loading the course") + " …"
-	_orqwa.open_course_reversed(_path, reversed)
+	# The map of the way the page showed until now places the ends at once.
+	var frame: Rect2 = Rect2()
+	if _is_loaded():
+		frame = _orqwa.course_position(0.0).get("frame", Rect2())
+	_reversed = reversed
+	_show_direction(frame)
+	_load_route()
+
+
+## The course the way it is ridden, as far as the library knows it before its route is in: map
+## and profile turned round with it, without the climbs, records, segments and saved place of
+## a way the route has not given yet. `frame` places the turned ends on the map picture, in the
+## coordinates of the course's own track (`OrqwaApp.course_position()`'s).
+func _show_direction(frame: Rect2 = Rect2()) -> void:
+	_forward.set_pressed_no_signal(not _reversed)
+	_reverse.set_pressed_no_signal(_reversed)
+	var track: PackedVector2Array = _course.get("track", PackedVector2Array())
+	var profile: PackedVector2Array = _course.get("profile", PackedVector2Array())
+	if _reversed:
+		# Copies: the library's course keeps its own order.
+		track = track.duplicate()
+		track.reverse()
+		profile = _turned_profile(profile)
+	_path_card.set_track(track)
+	if _reversed:
+		_path_card.mark_ends(frame)
+	_profile.set_profile(profile)
+	_profile.set_climbs([])
+	_profile.set_segments([])
+	_profile.set_rider_distance(0.0)
+	_path_card.set_segments([], Rect2())
+	_segments.clear()
+	_records.text = ""
+	_regenerate.hide()
+	_continuation.hide()
+	_ride_button.show()
+	_show_figures()
+
+
+## `profile` (distance, elevation) ridden from its end.
+static func _turned_profile(profile: PackedVector2Array) -> PackedVector2Array:
+	var turned: PackedVector2Array = PackedVector2Array()
+	if profile.is_empty():
+		return turned
+	var length: float = profile[profile.size() - 1].x
+	for i: int in range(profile.size() - 1, -1, -1):
+		turned.append(Vector2(length - profile[i].x, profile[i].y))
+	return turned
+
+
+## The course's figures the way it is ridden: climbing and the steepest climb are another
+## way's, unknown until the route is in.
+func _ridden_course() -> Dictionary:
+	if not _reversed:
+		return _course
+	var ridden: Dictionary = _course.duplicate()
+	if _reversed_figures.get("path", "") == _path:
+		ridden.merge(_reversed_figures, true)
+	else:
+		ridden["elevation_gain_m"] = null
+		ridden["max_grade"] = null
+	return ridden
+
+
+## While a world is built for the page's course, it keeps the way it is built for.
+func _set_direction_disabled(disabled: bool) -> void:
+	for chip: Button in [_forward, _reverse]:
+		chip.disabled = disabled
 
 
 func _show_option_groups() -> void:
@@ -661,7 +746,7 @@ func _show_option_groups() -> void:
 	var located: bool = video.get("located", true)
 	_options.show_option_groups(located, not video.is_empty())
 	# A video plays forward: its course is ridden only along it.
-	_reverse.visible = video.is_empty()
+	_direction.visible = video.is_empty()
 
 
 func _on_ride_pressed() -> void:
