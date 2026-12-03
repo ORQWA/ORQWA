@@ -42,6 +42,15 @@ static func capture(main: Control, out: String) -> void:
 		await tree.create_timer(0.4).timeout
 		_save(main, out, "world-routes-" + locale)
 		var world: WorldDetail = start.get("_world_detail")
+		# The pointer on the last route, which is not the one the page rests on in a world of
+		# several.
+		var routes: Array[Node] = world.find_children("*", "Button", true, false).filter(
+			func(button: Node) -> bool: return button.has_meta("course")
+		)
+		var pointed: Button = routes[routes.size() - 1]
+		pointed.mouse_entered.emit()
+		await tree.create_timer(0.3).timeout
+		_save(main, out, "world-route-hover-" + locale)
 		var route: Button = world.get("_selected_route")
 		route.pressed.emit()
 		var detail: CourseDetail = start.get("_detail")

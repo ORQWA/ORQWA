@@ -61,17 +61,26 @@ func _init() -> void:
 ## Shows the course's map under the track, `png` as the app drew it (with the track on it);
 ## empty for the plain black card.
 func set_map(png: PackedByteArray) -> void:
+	set_map_texture(map_texture(png))
+
+
+## Shows a map picture [method map_texture] made, so a page that switches between pictures
+## decodes each once; null for the plain black card.
+func set_map_texture(texture: Texture2D) -> void:
+	_map.texture = texture
+	_map.visible = texture != null
+	_lines.queue_redraw()
+	queue_redraw()
+
+
+## The map picture `png` as a texture; null when it is empty or not a PNG.
+static func map_texture(png: PackedByteArray) -> Texture2D:
 	var image: Image = Image.new()
 	# Only a PNG is tried: anything else would have Godot report an error for a bad picture.
 	var signature: PackedByteArray = PackedByteArray([137, 80, 78, 71, 13, 10, 26, 10])
 	if png.slice(0, 8) != signature or image.load_png_from_buffer(png) != OK:
-		_map.texture = null
-		_map.hide()
-	else:
-		_map.texture = ImageTexture.create_from_image(image)
-		_map.show()
-	_lines.queue_redraw()
-	queue_redraw()
+		return null
+	return ImageTexture.create_from_image(image)
 
 
 ## Whether a map shows under the track.

@@ -94,6 +94,13 @@ func set_map(png: PackedByteArray) -> void:
 	_path_card.set_map(png)
 
 
+## Shows `texture` ([method PathCard.map_texture]) as the map and `track` on it, as a world's
+## page does for the route the rider points at; a null texture draws the track on black.
+func show_route(texture: Texture2D, track: PackedVector2Array) -> void:
+	_path_card.set_map_texture(texture)
+	_path_card.set_track(track)
+
+
 ## The route as tall as the map is for the card's width, so it fills the card uncropped.
 func _fit_map() -> void:
 	_path_card.custom_minimum_size.y = roundf(_path_card.size.x * MAP_ASPECT)

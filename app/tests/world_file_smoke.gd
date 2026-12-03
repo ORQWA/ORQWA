@@ -166,6 +166,21 @@ func _page(course: Dictionary) -> void:
 	var dialog: ConfirmationDialog = world.get("_confirm_delete")
 	_check("Test loop" in dialog.dialog_text, "deleting names the world's routes")
 	var button: Button = world.get("_selected_route")
+	var profile: ElevationProfile = world.get("_profile")
+	var profile_name: Label = world.get("_profile_name")
+	profile.set_profile(PackedVector2Array())
+	button.mouse_entered.emit()
+	var route: Dictionary = button.get_meta("course")
+	var points: PackedVector2Array = profile.get("_profile")
+	var route_profile: PackedVector2Array = route["profile"]
+	var route_name: String = route["route_name"]
+	_check(
+		points.size() >= 2 and points == route_profile and profile_name.text == route_name,
+		"pointing at a route shows its elevation profile"
+	)
+	var summary: CourseCard = world.get("_summary")
+	var map: PathCard = summary.get("_path_card")
+	_check(map.has_map(), "a route without its own picture keeps the world's cover")
 	button.pressed.emit()
 	_check(page.visible and not world.visible, "choosing the route opens its course page")
 	var path: String = course["path"]
