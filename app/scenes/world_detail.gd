@@ -1,6 +1,8 @@
 class_name WorldDetail
 extends VBoxContainer
-## A world's shared cover and figures beside the routes a rider can open.
+## A world's shared cover and figures beside the routes a rider can open. Pointing at a route
+## (or moving the focus onto it) shows its elevation profile under the list and its own picture
+## in place of the cover (R318), before the rider opens it.
 
 signal back_requested
 signal route_opened(course: Dictionary)
@@ -12,6 +14,17 @@ var _confirm_delete: ConfirmationDialog = ConfirmationDialog.new()
 var _selected_route: Button
 var _selected_path: String = ""
 var _path: String = ""
+var _orqwa: OrqwaApp
+var _summary: CourseCard
+var _cover_png: PackedByteArray = PackedByteArray()
+var _cover: Texture2D
+var _cover_track: PackedVector2Array = PackedVector2Array()
+## Each route's picture by its path, decoded the first time the rider points at it.
+var _pictures: Dictionary = {}
+var _profile_name: Label
+var _profile: ElevationProfile
+## The focus [method focus_route] gives: it shows the route's profile but keeps the cover.
+var _focusing: bool = false
 
 
 func _init() -> void:
@@ -50,6 +63,10 @@ func _init() -> void:
 	add_child(_confirm_delete)
 
 
+func bind(orqwa: OrqwaApp) -> void:
+	_orqwa = orqwa
+
+
 func open(card: Dictionary, cover: PackedByteArray, imperial: bool) -> void:
 	if _path != card["path"]:
 		_selected_path = ""
@@ -60,13 +77,18 @@ func open(card: Dictionary, cover: PackedByteArray, imperial: bool) -> void:
 		_overview.remove_child(child)
 		child.queue_free()
 	_selected_route = null
-	var summary: CourseCard = CourseCard.new(card, imperial, false)
-	summary.set_map(cover)
-	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	summary.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_overview.add_child(summary)
+	_cover_png = cover
+	_cover = PathCard.map_texture(cover)
+	_cover_track = card.get("track", PackedVector2Array())
+	_pictures.clear()
+	_summary = CourseCard.new(card, imperial, false)
+	_summary.show_route(_cover, _cover_track)
+	_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_summary.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_overview.add_child(_summary)
 	var routes: Array = card["routes"]
 	_overview.add_child(_route_list(routes, imperial))
+	_rest()
 	var world: Dictionary = card["world"]
 	var names: PackedStringArray = world["routes"]
 	_confirm_delete.dialog_text = (
@@ -81,7 +103,9 @@ func selected_path() -> String:
 
 func focus_route() -> void:
 	if is_instance_valid(_selected_route) and is_visible_in_tree():
+		_focusing = true
 		_selected_route.grab_focus()
+		_focusing = false
 
 
 func _route_list(routes: Array, imperial: bool) -> PanelContainer:
@@ -89,6 +113,7 @@ func _route_list(routes: Array, imperial: bool) -> PanelContainer:
 	panel.add_theme_stylebox_override("panel", UiTheme.panel())
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	panel.mouse_exited.connect(_rest)
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 12)
 	panel.add_child(content)
@@ -118,6 +143,9 @@ func _route_list(routes: Array, imperial: bool) -> PanelContainer:
 			button.icon = UiIcons.texture("pause", 16)
 			button.tooltip_text += " · " + tr("In progress")
 		button.pressed.connect(_open_route.bind(course, button))
+		button.set_meta("course", course)
+		button.mouse_entered.connect(_preview.bind(course, true))
+		button.focus_entered.connect(func() -> void: _preview(course, not _focusing))
 		grid.add_child(button)
 		if _selected_route == null or course["path"] == _selected_path:
 			_selected_route = button
@@ -130,7 +158,55 @@ func _route_list(routes: Array, imperial: bool) -> PanelContainer:
 			var seconds: float = course["estimated_s"]
 			estimate = CourseCard.estimate(seconds)
 		_add_cell(grid, estimate)
+	# One place for the profile, below the list rather than below each row, so the rows stay
+	# where they are while the pointer moves over them.
+	_profile_name = Label.new()
+	_profile_name.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_profile_name.add_theme_color_override("font_color", UiTheme.MUTED)
+	_profile_name.add_theme_font_size_override("font_size", 13)
+	_profile_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	content.add_child(_profile_name)
+	_profile = ElevationProfile.new()
+	_profile.custom_minimum_size = Vector2(0, 120)
+	if _orqwa != null:
+		_profile.gradient_colours = _orqwa.profile().get("gradient_colours", false)
+	content.add_child(_profile)
 	return panel
+
+
+## Shows `course`'s elevation profile, and with `on_map` its picture in place of the cover.
+func _preview(course: Dictionary, on_map: bool) -> void:
+	var profile: PackedVector2Array = course.get("profile", PackedVector2Array())
+	_profile.set_profile(profile)
+	_profile_name.text = course["route_name"]
+	if on_map:
+		var path: String = course["path"]
+		var track: PackedVector2Array = course.get("track", PackedVector2Array())
+		_summary.show_route(_picture(path), track)
+
+
+## With the pointer off the routes: the cover, and the profile of the route with the focus (the
+## one last opened, or the first).
+func _rest() -> void:
+	if not is_instance_valid(_summary):
+		return
+	_summary.show_route(_cover, _cover_track)
+	var route: Button = _selected_route
+	var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focused is Button and focused.has_meta("course") and is_ancestor_of(focused):
+		route = focused as Button
+	if is_instance_valid(route):
+		var course: Dictionary = route.get_meta("course")
+		_preview(course, false)
+
+
+## The route's own picture where the world has one for it that can be read, else the cover.
+func _picture(path: String) -> Texture2D:
+	if not _pictures.has(path):
+		var png: PackedByteArray = _orqwa.course_preview(path) if _orqwa != null else _cover_png
+		var texture: Texture2D = null if png == _cover_png else PathCard.map_texture(png)
+		_pictures[path] = texture if texture != null else _cover
+	return _pictures[path]
 
 
 func _open_route(course: Dictionary, button: Button) -> void:

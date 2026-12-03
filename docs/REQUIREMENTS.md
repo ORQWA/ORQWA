@@ -892,3 +892,9 @@ residency even when generation finishes the whole course before riding.
 | ID | Requirement |
 |---|---|
 | R314 | Refines R284 and R299 (2026-12-01). Authored worlds can opt individual cutout assets into a continuous per-copy distance fade. ORQWA loads them ahead of the fade and ramps in late arrivals. Graphics presets scale the fade with the distance cutoff. Earlier app versions draw the same assets at their authored cutoff. |
+
+## World pages
+
+| ID | Requirement |
+|---|---|
+| R318 | Extends R282 (2026-12-03): on a world's page, pointing at a route shows its elevation profile under the list of routes, with the route's name, and puts the route's own picture (`ORQWA_route_previews`) in place of the world's cover. Moving the focus onto a route with the keyboard or the remote does the same. Off the routes, the cover returns and the profile shows the route with the focus. A route with no picture of its own leaves the cover in place. Nothing loads for this: the profile and picture come from the library. |

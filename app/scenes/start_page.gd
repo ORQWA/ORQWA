@@ -50,6 +50,7 @@ func bind(orqwa: OrqwaApp, world: RideWorld) -> void:
 	_world = world
 	_courses.bind(orqwa)
 	_detail.bind(orqwa)
+	_world_detail.bind(orqwa)
 	_workouts.bind(orqwa)
 	_history.bind(orqwa)
 	_analysis.bind(orqwa)
