@@ -352,7 +352,23 @@ fn manifest(
 /// The picture of the world file at `path`, if it has one.
 #[must_use]
 pub fn preview(path: &Path) -> Option<Vec<u8>> {
-    let file = WorldFile::open(path, &trust()).ok()?;
+    world_preview(&WorldFile::open(path, &trust()).ok()?)
+}
+
+/// The picture of the route `which`: its own (`ORQWA_route_previews`), else its world's. An
+/// unreadable picture of its own falls back to the world's, as an optional extension does.
+#[must_use]
+pub fn route_preview(which: &WorldRoute) -> Option<Vec<u8>> {
+    let file = WorldFile::open(&which.file, &trust()).ok()?;
+    match file.route_preview(&which.route) {
+        Ok(Some(png)) => return Some(png),
+        Ok(None) => {}
+        Err(error) => warn!(%error, "the route's own picture cannot be read; showing the world's"),
+    }
+    world_preview(&file)
+}
+
+fn world_preview(file: &WorldFile) -> Option<Vec<u8>> {
     let name = file.description().preview.clone()?;
     file.image(&name).ok()
 }

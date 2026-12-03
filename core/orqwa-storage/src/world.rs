@@ -370,13 +370,15 @@ impl Part {
 pub use serde_json::Value;
 
 /// The world extensions this ORQWA knows; an optional one it does not know is ignored.
-pub const KNOWN_EXTENSIONS: &[&str] = &[ASSET_FADE, MAP_EXTENSION];
+pub const KNOWN_EXTENSIONS: &[&str] = &[ASSET_FADE, MAP_EXTENSION, ROUTE_PREVIEWS];
 
 /// Optional distance fades for sets of authored cutout instances.
 pub const ASSET_FADE: &str = "ORQWA_asset_fade";
 /// The world's own map for the minimap and the course's picture (`docs/world-files.md`,
 /// `ORQWA_map`).
 pub const MAP_EXTENSION: &str = "ORQWA_map";
+/// Each route's own picture for its page (`docs/world-files.md`, `ORQWA_route_previews`).
+pub const ROUTE_PREVIEWS: &str = "ORQWA_route_previews";
 const MAX_EXTENSIONS: usize = 64;
 
 impl Description {
@@ -1251,6 +1253,29 @@ impl WorldFile {
             )));
         }
         self.read(name)
+    }
+
+    /// The picture of the route `id`, if the world gives it one of its own
+    /// (`ORQWA_route_previews`): a PNG of at most 8 MiB, as the preview is.
+    ///
+    /// # Errors
+    /// [`WorldError`] if the picture it names cannot be read, or is no such PNG.
+    pub fn route_preview(&self, id: &str) -> Result<Option<Vec<u8>>, WorldError> {
+        let Some(name) = self
+            .description
+            .extensions
+            .get(ROUTE_PREVIEWS)
+            .and_then(|pictures| pictures.get(id))
+            .and_then(Value::as_str)
+        else {
+            return Ok(None);
+        };
+        let bytes = self.extension(name)?;
+        if bytes.len() as u64 > MAX_PREVIEW_BYTES {
+            return Err(invalid(format!("{name}: larger than the preview may be")));
+        }
+        image(&mut bytes.as_slice(), true).map_err(|e| prefixed(name, e))?;
+        Ok(Some(bytes))
     }
 
     /// The bytes of an image the description names: the preview, a sky panorama or a texture.
