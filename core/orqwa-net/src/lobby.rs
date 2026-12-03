@@ -107,6 +107,12 @@ pub enum LobbyEvent {
     /// The organizer's drafting and keep-together choices changed before the countdown,
     /// also while nothing is selected (#557).
     Assistance(crate::activity::Assistance),
+    /// The organizer refused this rider's readiness for `revision`: another rider in the group
+    /// rides the paid world with the same licence key (R324).
+    LicenceInUse {
+        /// Selection the refused readiness was for.
+        revision: u64,
+    },
     /// One current participant verified/prepared this revision, or withdrew readiness.
     Readiness {
         /// Authenticated roster slot, including the local rider.
@@ -350,8 +356,13 @@ enum Command {
         crate::activity::Assistance,
         oneshot::Sender<Result<(), LobbyError>>,
     ),
-    Ready(u64, bool, oneshot::Sender<Result<(), LobbyError>>),
-    PeerReady(Membership, u64, bool),
+    Ready(
+        u64,
+        bool,
+        Option<crate::activity::LicenceTag>,
+        oneshot::Sender<Result<(), LobbyError>>,
+    ),
+    PeerReady(Membership, u64, bool, Option<crate::activity::LicenceTag>),
     Preparation(u64, Stage, u8),
     PeerPreparation(Membership, u64, Stage, u8),
     Enter(Membership, u64),
@@ -550,9 +561,24 @@ impl HostLobby {
     /// # Errors
     /// Returns [`LobbyError`] for obsolete selection or a disconnected actor.
     pub async fn ready(&self, revision: u64, ready: bool) -> Result<(), LobbyError> {
+        self.ready_licensed(revision, ready, None).await
+    }
+    /// [`HostLobby::ready`] on a paid world, with the licence tag of the organizer's key
+    /// (R324).
+    ///
+    /// # Errors
+    /// As [`HostLobby::ready`], and
+    /// [`LicenceInUse`](crate::activity::ActivityError::LicenceInUse) if a rider readied with
+    /// the same key.
+    pub async fn ready_licensed(
+        &self,
+        revision: u64,
+        ready: bool,
+        licence: Option<crate::activity::LicenceTag>,
+    ) -> Result<(), LobbyError> {
         let (send, receive) = oneshot::channel();
         self.commands
-            .try_send(Command::Ready(revision, ready, send))
+            .try_send(Command::Ready(revision, ready, licence, send))
             .map_err(|_| LobbyError::Lost)?;
         receive.await.map_err(|_| LobbyError::Lost)?
     }
@@ -999,11 +1025,24 @@ impl JoinerLobby {
     /// # Errors
     /// Returns [`LobbyError`] in legacy mode or if the control queue is full/stopped.
     pub fn ready(&self, revision: u64, ready: bool) -> Result<(), LobbyError> {
+        self.ready_licensed(revision, ready, None)
+    }
+    /// [`JoinerLobby::ready`] on a paid world, with the licence tag of this rider's key
+    /// (R324); the organizer answers a key in use with [`LobbyEvent::LicenceInUse`].
+    ///
+    /// # Errors
+    /// As [`JoinerLobby::ready`].
+    pub fn ready_licensed(
+        &self,
+        revision: u64,
+        ready: bool,
+        licence: Option<crate::activity::LicenceTag>,
+    ) -> Result<(), LobbyError> {
         if !self.app_lobby {
             return Err(LobbyError::Protocol);
         }
         self.readiness
-            .try_send(Message::Ready(revision, ready))
+            .try_send(Message::Ready(revision, ready, licence))
             .map_err(|_| LobbyError::Lost)
     }
     /// Tells the group how far this rider has prepared `revision` (#419); `percent` is 0–100.
@@ -1444,7 +1483,7 @@ fn activated(
 ) -> Result<(), LobbyError> {
     for (slot, rider) in roster.iter().enumerate() {
         if rider.is_some() {
-            activities.ready(rider_id(slot), revision, true)?;
+            activities.ready(rider_id(slot), revision, true, None)?;
         }
     }
     {
@@ -1722,7 +1761,7 @@ async fn host_loop(
     if let Some(prepared) = &prepared {
         let replacement = &prepared.replacement;
         activities.select(replacement.activity.clone())?;
-        activities.ready(organizer, replacement.plan.context.revision, true)?;
+        activities.ready(organizer, replacement.plan.context.revision, true, None)?;
         activities.start()?;
         timeline = replacement
             .plan
@@ -1801,8 +1840,8 @@ async fn host_loop(
                     }
                     let _ = result.send(answer);
                 }
-                Some(Command::Ready(revision,ready,result)) => {
-                    let answer = activities.ready(organizer,revision,ready);
+                Some(Command::Ready(revision,ready,licence,result)) => {
+                    let answer = activities.ready(organizer,revision,ready,licence);
                     if answer.is_ok() {
                         broadcast(&peers,&Message::Readiness(organizer,revision,ready));
                         event(controls,LobbyEvent::Readiness {id:organizer,revision,ready})?;
@@ -1823,12 +1862,21 @@ async fn host_loop(
                         event(controls,LobbyEvent::Preparation {id,revision,stage,percent})?;
                     }
                 }
-                Some(Command::PeerReady(member,revision,ready)) => {
+                Some(Command::PeerReady(member,revision,ready,licence)) => {
                     let id = member.rider();
-                    if peers[usize::from(id.value())].as_ref().is_some_and(|p| p.member==member)
-                        && activities.ready(id,revision,ready).is_ok() {
-                        broadcast(&peers,&Message::Readiness(id,revision,ready));
-                        event(controls,LobbyEvent::Readiness {id,revision,ready})?;
+                    let Some(peer) = peers[usize::from(id.value())].as_ref().filter(|p| p.member==member) else {continue;};
+                    match activities.ready(id,revision,ready,licence) {
+                        Ok(()) => {
+                            broadcast(&peers,&Message::Readiness(id,revision,ready));
+                            event(controls,LobbyEvent::Readiness {id,revision,ready})?;
+                        }
+                        // Not ready, and told why: everyone else saw nothing change (R324).
+                        Err(LobbyError::Activity(crate::activity::ActivityError::LicenceInUse)) => {
+                            if peer.control.try_send(Control::Message(Message::LicenceInUse(revision))).is_err() {peer.connection.close();}
+                            broadcast(&peers,&Message::Readiness(id,revision,false));
+                            event(controls,LobbyEvent::Readiness {id,revision,ready:false})?;
+                        }
+                        Err(_) => {}
                     }
                 }
                 Some(Command::Enter(member, revision)) => {
@@ -2114,8 +2162,8 @@ async fn serve_peer(
                 Message::Enter(revision) => commands
                     .try_send(Command::Enter(member, revision))
                     .map_err(|_| LobbyError::Lost)?,
-                Message::Ready(revision, ready) => commands
-                    .try_send(Command::PeerReady(member, revision, ready))
+                Message::Ready(revision, ready, licence) => commands
+                    .try_send(Command::PeerReady(member, revision, ready, licence))
                     .map_err(|_| LobbyError::Lost)?,
                 Message::Preparation(revision, stage, percent) => commands
                     .try_send(Command::PeerPreparation(member, revision, stage, percent))
@@ -2282,6 +2330,9 @@ async fn client_actor(
                         Message::Assistance(rules) if app_lobby => if start.is_none() {event(controls,LobbyEvent::Assistance(rules))?;},
                         Message::Readiness(id,revision,ready) if app_lobby && revision==selection_revision && roster[usize::from(id.value())].is_some() => {
                             event(controls,LobbyEvent::Readiness {id,revision,ready})?;
+                        }
+                        Message::LicenceInUse(revision) if app_lobby && revision==selection_revision => {
+                            event(controls,LobbyEvent::LicenceInUse {revision})?;
                         }
                         Message::Preparations(id,revision,stage,percent) if app_lobby && revision==selection_revision && percent <= 100 && roster[usize::from(id.value())].is_some() => {
                             event(controls,LobbyEvent::Preparation {id,revision,stage,percent})?;
@@ -2608,6 +2659,7 @@ mod tests {
                 name: "Together".into(),
                 course: None,
                 course_key: None,
+                world: None,
                 workout: Some(id),
                 assistance: Assistance::default(),
             },
@@ -2757,6 +2809,7 @@ mod tests {
             name: "Together".into(),
             course: None,
             course_key: None,
+            world: None,
             workout: Some(source.id()),
             assistance: Assistance::default(),
         };
@@ -2882,6 +2935,7 @@ mod tests {
             name: "Together".into(),
             course: Some(ContentId::of(ContentKind::Course, b"selected course").unwrap()),
             course_key: Some(CourseKey([1; 32])),
+            world: None,
             workout: Some(ContentId::of(ContentKind::Workout, b"selected workout").unwrap()),
             assistance: Assistance::default(),
         };
@@ -2993,6 +3047,7 @@ mod tests {
                 name: "Balmberg".into(),
                 course: Some(source.id()),
                 course_key: Some(CourseKey::of(b"Balmberg")),
+                world: None,
                 workout: None,
                 assistance: Assistance::default(),
             },
@@ -3072,6 +3127,7 @@ mod tests {
             name: "Together".into(),
             course: None,
             course_key: None,
+            world: None,
             workout: Some(source.id()),
             assistance: Assistance::default(),
         };

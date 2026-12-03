@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use orqwa_routes::{Route, Surface, WorldPoint};
@@ -17,6 +18,7 @@ use crate::CourseEntry;
 
 pub mod copies;
 pub mod cutout;
+pub mod licence;
 
 /// The world file format, for the scene to read descriptions with.
 pub use orqwa_storage::world::{ASSET_FADE, Description, Lod, Sky};
@@ -64,6 +66,8 @@ impl WorldRoute {
 /// What the library tells of a world's route beyond a course's manifest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorldInfo {
+    /// The world's id, the same in all its versions.
+    pub id: String,
     /// The world's name.
     pub world: String,
     /// The author's version of the world.
@@ -74,6 +78,19 @@ pub struct WorldInfo {
     pub licence: String,
     /// The names of all its routes, deleted with it.
     pub routes: Vec<String>,
+    /// Whether it is ridden only with a licence key (R323).
+    pub needs_key: bool,
+    /// The last group of the key this device keeps for it, if it needs one and one was
+    /// entered: [`App::courses`](crate::App::courses) fills it in.
+    pub key: Option<String>,
+}
+
+impl WorldInfo {
+    /// Whether it needs a licence key this device does not have.
+    #[must_use]
+    pub fn locked(&self) -> bool {
+        self.needs_key && self.key.is_none()
+    }
 }
 
 /// A world's route opened for riding.
@@ -89,6 +106,8 @@ pub struct Authored {
     parts: Mutex<HashMap<String, Result<Part, String>>>,
     /// Parts asked for and not taken yet.
     asked: Mutex<HashSet<String>>,
+    /// Whether this device may ride it: no key needed, or the key kept here opens it (R323).
+    unlocked: AtomicBool,
 }
 
 /// A part of a world read for the scene.
@@ -107,6 +126,17 @@ impl Authored {
         self.file.description().origin.located
     }
 
+    /// Whether this device may ride it (R323).
+    #[must_use]
+    pub fn unlocked(&self) -> bool {
+        self.unlocked.load(Ordering::Relaxed)
+    }
+
+    /// Notes the key the rider just entered for it.
+    pub(crate) fn unlock(&self) {
+        self.unlocked.store(true, Ordering::Relaxed);
+    }
+
     /// Notes that the scene wants the part `name`; false if it was asked for already.
     pub(crate) fn ask(&self, name: &str) -> bool {
         lock(&self.asked).insert(name.to_owned())
@@ -116,7 +146,11 @@ impl Authored {
     pub(crate) fn read(&self, name: &str) {
         // The format names each kind of part by its extension (docs/world-files.md).
         let extension = Path::new(name).extension().and_then(|e| e.to_str());
+        // The route and its page are free to see; the world itself opens with its key.
         let part = match extension {
+            _ if !self.unlocked() => Err(world::WorldError::Invalid(
+                "the world needs its licence key".to_owned(),
+            )),
             Some("bin") => self.file.instances(name).map(Part::Instances),
             Some("glb") => self.file.glb(name).map(Part::Bytes),
             _ => self.file.image(name).map(Part::Bytes),
@@ -154,12 +188,14 @@ pub fn trust() -> world::Trust {
     world::Trust::builtin()
 }
 
-/// Opens the route `which` of a world file for riding, the other way if `reversed` (R316).
+/// Opens the route `which` of a world file for riding, the other way if `reversed` (R316),
+/// unlocked if it needs no licence key or `data` keeps one that opens it (R323).
 ///
 /// # Errors
 /// A readable message if the file or its route cannot be read.
-pub fn open(which: &WorldRoute, reversed: bool) -> Result<Opened, String> {
+pub fn open(which: &WorldRoute, reversed: bool, data: &Path) -> Result<Opened, String> {
     let file = WorldFile::open(&which.file, &trust()).map_err(|e| e.to_string())?;
+    let unlocked = licence::opening(&file, data).is_ok();
     let (route, widths, name) = route_of(&file, &which.route, reversed)?;
     let left = file.description().drives_on == DrivesOn::Left;
     let driving_left = vec![Some(left); route.points().len()];
@@ -172,6 +208,7 @@ pub fn open(which: &WorldRoute, reversed: bool) -> Result<Opened, String> {
             widths,
             parts: Mutex::new(HashMap::new()),
             asked: Mutex::new(HashSet::new()),
+            unlocked: AtomicBool::new(unlocked),
         },
         name,
     ))
@@ -296,15 +333,18 @@ impl Library {
 }
 
 /// Each route of the world file at `path`, as the library lists it.
-fn routes_of(path: &Path) -> Result<Vec<CourseEntry>, String> {
+pub(crate) fn routes_of(path: &Path) -> Result<Vec<CourseEntry>, String> {
     let file = WorldFile::open(path, &trust()).map_err(|e| e.to_string())?;
     let description = file.description();
     let info = WorldInfo {
+        id: description.id.clone(),
         world: description.name.clone(),
         version: description.version.clone(),
         publisher: description.publisher.clone(),
         licence: description.licence.clone(),
         routes: description.routes.iter().map(|r| r.name.clone()).collect(),
+        needs_key: description.needs_licence_key(),
+        key: None,
     };
     description
         .routes

@@ -2,7 +2,9 @@
 //!
 //! Admission authenticates a lobby, not its mutable activity. File names never select a
 //! local path: content is identified by its complete SHA-256 and byte length. A course also
-//! carries a [`CourseKey`], so a joiner rides a copy they already have instead (#435).
+//! carries a [`CourseKey`], so a joiner rides a copy they already have instead (#435). A
+//! world's route is named by its world and route ([`WorldChoice`]) and never sent: each rider
+//! rides their own copy, and two riders cannot ready with the same licence key (R324).
 
 use crate::code::{MAX_NAME_BYTES, valid_name};
 use crate::crypto::sha256;
@@ -14,7 +16,7 @@ pub const MAX_COURSE_BYTES: u64 = 512 * 1024 * 1024;
 pub const MAX_WORKOUT_BYTES: u64 = 1024 * 1024;
 /// Maximum selection payload, independent of the lobby's existing control framing.
 pub const MAX_SELECTION_BYTES: usize = 256;
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 
 /// Whether content is a portable course archive or a normalized structured workout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +144,22 @@ impl CourseKey {
     }
 }
 
+/// A route of a world file (ADR 0042), which a group never sends (R324): each rider rides their
+/// own copy of the world, found by its id, and of the route, by its key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorldChoice {
+    /// The world's id, a UUID.
+    pub world: [u8; 16],
+    /// The route's key ([`CourseKey::of`] its route key), the same in every copy and version
+    /// of the world that rides the same road.
+    pub route: CourseKey,
+}
+
+/// What a rider's ORQWA tells the organizer of the licence key they ride a paid world with:
+/// the same for two riders with the same key in one ride, so the second is refused, and
+/// meaningless outside it.
+pub type LicenceTag = [u8; 32];
+
 /// Independent group rules. Assistance amounts are computed individually, not sent by peers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assistance {
@@ -170,6 +188,8 @@ pub struct Selection {
     pub course: Option<ContentId>,
     /// The course's key, present exactly when `course` is.
     pub course_key: Option<CourseKey>,
+    /// A world's route instead of a course, never sent (R324).
+    pub world: Option<WorldChoice>,
     /// Normalized structured workout, if the ride has one.
     pub workout: Option<ContentId>,
     /// Shared rules, frozen together with this selection at countdown.
@@ -183,7 +203,8 @@ impl Selection {
     pub fn validate(&self) -> Result<(), ActivityError> {
         if self.revision == 0
             || !valid_name(&self.name)
-            || (self.course.is_none() && self.workout.is_none())
+            || (self.course.is_none() && self.world.is_none() && self.workout.is_none())
+            || (self.course.is_some() && self.world.is_some())
             || self.course.is_some() != self.course_key.is_some()
             || self.course.is_some_and(|id| id.kind != ContentKind::Course)
             || self
@@ -211,6 +232,11 @@ impl Selection {
         if let (Some(id), Some(key)) = (self.course, self.course_key) {
             id.write(&mut out);
             out.extend_from_slice(&key.0);
+        }
+        out.push(u8::from(self.world.is_some()));
+        if let Some(world) = self.world {
+            out.extend_from_slice(&world.world);
+            out.extend_from_slice(&world.route.0);
         }
         out.push(u8::from(self.workout.is_some()));
         if let Some(id) = self.workout {
@@ -244,6 +270,14 @@ impl Selection {
             ),
             _ => return Err(ActivityError::Invalid),
         };
+        let world = match input.byte()? {
+            0 => None,
+            1 => Some(WorldChoice {
+                world: input.take()?,
+                route: CourseKey(input.take()?),
+            }),
+            _ => return Err(ActivityError::Invalid),
+        };
         let workout = match input.byte()? {
             0 => None,
             1 => Some(ContentId::read(&mut input)?),
@@ -254,6 +288,7 @@ impl Selection {
             name,
             course,
             course_key,
+            world,
             workout,
             assistance: Assistance {
                 drafting: flags & 1 != 0,
@@ -286,6 +321,9 @@ pub enum ActivityError {
     /// Countdown has frozen activity selection and group rules.
     #[error("The activity cannot change after the countdown starts.")]
     Started,
+    /// Another rider in the group is ready with the same licence key (R324).
+    #[error("Another rider in the group rides with the same licence key.")]
+    LicenceInUse,
 }
 
 /// Opaque membership generation; old preparation jobs cannot ready a reused roster slot.
@@ -295,11 +333,20 @@ pub struct Participant {
     generation: u64,
 }
 
+/// A roster slot's membership generation, readiness and, while ready on a paid world, the
+/// licence tag it readied with.
+#[derive(Clone, Copy, Debug)]
+struct Slot {
+    generation: u64,
+    ready: bool,
+    licence: Option<LicenceTag>,
+}
+
 /// Pure host-owned readiness state; it never operates devices or starts network tasks.
 pub struct ActivityLobby {
     organizer: RiderId,
     selection: Option<Selection>,
-    slots: [Option<(u64, bool)>; MAX_RIDERS],
+    slots: [Option<Slot>; MAX_RIDERS],
     next_generation: u64,
     revision: u64,
     started: bool,
@@ -342,8 +389,9 @@ impl ActivityLobby {
         }
         self.revision = selection.revision;
         self.selection = Some(selection);
-        for (_, ready) in self.slots.iter_mut().flatten() {
-            *ready = false;
+        for slot in self.slots.iter_mut().flatten() {
+            slot.ready = false;
+            slot.licence = None;
         }
         Ok(())
     }
@@ -360,7 +408,11 @@ impl ActivityLobby {
             .next_generation
             .checked_add(1)
             .ok_or(ActivityError::Membership)?;
-        *slot = Some((self.next_generation, false));
+        *slot = Some(Slot {
+            generation: self.next_generation,
+            ready: false,
+            licence: None,
+        });
         Ok(Participant {
             id,
             generation: self.next_generation,
@@ -369,19 +421,24 @@ impl ActivityLobby {
     /// Removes exactly this membership, without affecting a successor in the same slot.
     pub fn leave(&mut self, member: Participant) {
         let slot = &mut self.slots[usize::from(member.id.value())];
-        if slot.is_some_and(|(generation, _)| generation == member.generation) {
+        if slot.is_some_and(|slot| slot.generation == member.generation) {
             *slot = None;
         }
     }
-    /// Acknowledges local verification and preparation for the selected revision.
+    /// Acknowledges local verification and preparation for the selected revision, with the
+    /// licence tag of the key a paid world is ridden with. A tag another member readied with
+    /// is refused: each rider needs a key of their own (R324). Riders whose tags are unknown,
+    /// as after an organizer's takeover, are not compared.
     ///
     /// # Errors
-    /// Returns [`ActivityError`] for departed/replaced members or obsolete content.
+    /// Returns [`ActivityError`] for departed/replaced members, obsolete content or a licence
+    /// key in use.
     pub fn ready(
         &mut self,
         member: Participant,
         revision: u64,
         ready: bool,
+        licence: Option<LicenceTag>,
     ) -> Result<(), ActivityError> {
         if self
             .selection
@@ -390,13 +447,26 @@ impl ActivityLobby {
         {
             return Err(ActivityError::Revision);
         }
-        let slot = self.slots[usize::from(member.id.value())]
-            .as_mut()
-            .ok_or(ActivityError::Membership)?;
-        if slot.0 != member.generation {
+        let index = usize::from(member.id.value());
+        if self.slots[index].is_none_or(|slot| slot.generation != member.generation) {
             return Err(ActivityError::Membership);
         }
-        slot.1 = ready;
+        let in_use =
+            ready
+                && licence.is_some()
+                && self.slots.iter().enumerate().any(|(other, slot)| {
+                    other != index && slot.is_some_and(|s| s.licence == licence)
+                });
+        let slot = self.slots[index]
+            .as_mut()
+            .ok_or(ActivityError::Membership)?;
+        if in_use {
+            slot.ready = false;
+            slot.licence = None;
+            return Err(ActivityError::LicenceInUse);
+        }
+        slot.ready = ready;
+        slot.licence = licence.filter(|_| ready);
         Ok(())
     }
     /// Whether initial countdown may begin; late joiners never gate an existing ride.
@@ -405,7 +475,7 @@ impl ActivityLobby {
         !self.started
             && self.selection.is_some()
             && self.slots[usize::from(self.organizer.value())].is_some()
-            && self.slots.iter().flatten().all(|(_, ready)| *ready)
+            && self.slots.iter().flatten().all(|slot| slot.ready)
     }
     /// Freezes selection and settings only once all current participants are prepared.
     ///
@@ -426,8 +496,9 @@ impl ActivityLobby {
     pub fn end(&mut self) {
         self.started = false;
         self.selection = None;
-        for (_, ready) in self.slots.iter_mut().flatten() {
-            *ready = false;
+        for slot in self.slots.iter_mut().flatten() {
+            slot.ready = false;
+            slot.licence = None;
         }
     }
 }
@@ -475,6 +546,7 @@ mod tests {
             name: "Twann – Chasseral".into(),
             course: Some(ContentId::of(ContentKind::Course, b"course").unwrap()),
             course_key: Some(CourseKey::of(b"course")),
+            world: None,
             workout: None,
             assistance: Assistance::default(),
         }
@@ -515,6 +587,65 @@ mod tests {
         assert!(ContentId::new(ContentKind::Workout, 0, [1; 32]).is_err());
     }
     #[test]
+    fn a_world_route_is_named_never_sent() {
+        let world = WorldChoice {
+            world: [3; 16],
+            route: CourseKey::of(b"route"),
+        };
+        let mut s = selection(1);
+        s.course = None;
+        s.course_key = None;
+        s.world = Some(world);
+        let bytes = s.encode().unwrap();
+        assert!(bytes.len() <= MAX_SELECTION_BYTES);
+        assert_eq!(Selection::decode(&bytes), Ok(s.clone()));
+        s.workout = Some(ContentId::of(ContentKind::Workout, b"workout").unwrap());
+        assert_eq!(Selection::decode(&s.encode().unwrap()), Ok(s.clone()));
+        // A course or a world, never both.
+        s.course = Some(ContentId::of(ContentKind::Course, b"course").unwrap());
+        s.course_key = Some(CourseKey::of(b"course"));
+        assert!(s.encode().is_err());
+        // The longest selection still fits.
+        s.course = None;
+        s.course_key = None;
+        s.name = "x".repeat(MAX_NAME_BYTES);
+        assert!(s.encode().unwrap().len() <= MAX_SELECTION_BYTES);
+    }
+
+    #[test]
+    fn two_riders_cannot_ready_with_one_licence_key() {
+        let mut lobby = ActivityLobby::default();
+        let host = lobby.join(RiderId::HOST).unwrap();
+        let anna = lobby.join(RiderId::new(1).unwrap()).unwrap();
+        let ben = lobby.join(RiderId::new(2).unwrap()).unwrap();
+        lobby.select(selection(1)).unwrap();
+        lobby.ready(host, 1, true, Some([1; 32])).unwrap();
+        assert_eq!(
+            lobby.ready(anna, 1, true, Some([1; 32])),
+            Err(ActivityError::LicenceInUse)
+        );
+        lobby.ready(ben, 1, true, Some([2; 32])).unwrap();
+        assert!(!lobby.can_start(), "Anna is not ready");
+        // Once the organizer takes theirs back, Anna's key is free.
+        lobby.ready(host, 1, false, None).unwrap();
+        lobby.ready(anna, 1, true, Some([1; 32])).unwrap();
+        assert_eq!(
+            lobby.ready(host, 1, true, Some([1; 32])),
+            Err(ActivityError::LicenceInUse)
+        );
+        // Readying again with one's own key is no conflict.
+        lobby.ready(anna, 1, true, Some([1; 32])).unwrap();
+        // Leaving frees the key; a new choice forgets every key.
+        lobby.leave(anna);
+        lobby.ready(host, 1, true, Some([1; 32])).unwrap();
+        lobby.select(selection(2)).unwrap();
+        lobby.ready(ben, 2, true, Some([1; 32])).unwrap();
+        // Riders with no key, or none told, are never compared.
+        lobby.ready(host, 2, true, None).unwrap();
+        assert!(lobby.can_start());
+    }
+
+    #[test]
     fn selection_revisions_and_membership_generations_gate_start() {
         let mut lobby = ActivityLobby::default();
         let host = lobby.join(RiderId::HOST).unwrap();
@@ -522,32 +653,41 @@ mod tests {
         let old = lobby.join(id).unwrap();
         assert!(!lobby.can_start());
         lobby.select(selection(1)).unwrap();
-        lobby.ready(host, 1, true).unwrap();
-        lobby.ready(old, 1, true).unwrap();
+        lobby.ready(host, 1, true, None).unwrap();
+        lobby.ready(old, 1, true, None).unwrap();
         assert!(lobby.can_start());
         lobby.select(selection(2)).unwrap();
         assert!(!lobby.can_start());
-        assert_eq!(lobby.ready(old, 1, true), Err(ActivityError::Revision));
+        assert_eq!(
+            lobby.ready(old, 1, true, None),
+            Err(ActivityError::Revision)
+        );
         lobby.leave(old);
         let new = lobby.join(id).unwrap();
-        assert_eq!(lobby.ready(old, 2, true), Err(ActivityError::Membership));
+        assert_eq!(
+            lobby.ready(old, 2, true, None),
+            Err(ActivityError::Membership)
+        );
         lobby.leave(old);
-        lobby.ready(new, 2, true).unwrap();
-        lobby.ready(host, 2, true).unwrap();
+        lobby.ready(new, 2, true, None).unwrap();
+        lobby.ready(host, 2, true, None).unwrap();
         lobby.start().unwrap();
         assert_eq!(lobby.select(selection(3)), Err(ActivityError::Started));
         assert_eq!(lobby.start(), Err(ActivityError::Started));
         let late = lobby.join(RiderId::new(2).unwrap()).unwrap();
-        lobby.ready(late, 2, true).unwrap();
+        lobby.ready(late, 2, true, None).unwrap();
         lobby.end();
         assert!(lobby.selection().is_none());
         assert!(!lobby.can_start());
         assert_eq!(lobby.select(selection(2)), Err(ActivityError::Revision));
-        assert_eq!(lobby.ready(new, 2, true), Err(ActivityError::Revision));
+        assert_eq!(
+            lobby.ready(new, 2, true, None),
+            Err(ActivityError::Revision)
+        );
         lobby.select(selection(3)).unwrap();
         assert!(!lobby.can_start());
         for member in [host, new, late] {
-            lobby.ready(member, 3, true).unwrap();
+            lobby.ready(member, 3, true, None).unwrap();
         }
         lobby.start().unwrap();
     }

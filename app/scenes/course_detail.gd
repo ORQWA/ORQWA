@@ -64,6 +64,12 @@ var _delete_button: Button = Button.new()
 var _confirm_delete: ConfirmationDialog = ConfirmationDialog.new()
 ## A world's route (R282): its world, publisher and licence.
 var _world: Label = Label.new()
+## A paid world's licence key (R323), asked for until one opens the world.
+var _key_box: VBoxContainer = VBoxContainer.new()
+var _key_field: LineEdit = LineEdit.new()
+var _key_error: Label = Label.new()
+## A paid world this computer has no key for: its route shows, Ride waits for the key.
+var _locked: bool = false
 var _edit_dialog: CourseEditDialog = CourseEditDialog.new()
 ## Courses with a video are ridden along it or in 3D, as chosen when riding (#44).
 var _view_dialog: AcceptDialog = AcceptDialog.new()
@@ -178,7 +184,7 @@ func finish_preparation() -> void:
 	if _log.visible:
 		_log.finish()
 	_status.text = ""
-	_ride_button.disabled = _loading_route or _regenerating
+	_ride_button.disabled = _loading_route or _regenerating or _locked
 	_set_continuation_disabled(_ride_button.disabled)
 	_options.set_direction_disabled(_regenerating)
 
@@ -290,6 +296,8 @@ func _init() -> void:
 	var fill: Control = Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(fill)
+	_build_key_box()
+	right.add_child(_key_box)
 	_loading_bar.max_value = 1.0
 	_loading_bar.show_percentage = false
 	_loading_bar.custom_minimum_size = Vector2(0, 8)
@@ -422,11 +430,59 @@ func _open_editor() -> void:
 	_edit_dialog.edit(_orqwa, course_name, video, loaded and not _reversed)
 
 
+## Asks for a paid world's licence key in the ride's panel, beside Ride (R323).
+func _build_key_box() -> void:
+	_key_box.add_theme_constant_override("separation", 8)
+	var explanation: Label = Label.new()
+	explanation.text = tr("Enter the licence key you received with this world to ride it.")
+	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_key_box.add_child(explanation)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_key_field.placeholder_text = tr("Licence key")
+	_key_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_key_field.text_submitted.connect(func(_text: String) -> void: _unlock())
+	_key_field.text_changed.connect(func(_text: String) -> void: _key_error.hide())
+	row.add_child(_key_field)
+	var unlock: Button = Button.new()
+	unlock.text = tr("Unlock")
+	unlock.pressed.connect(_unlock)
+	row.add_child(unlock)
+	_key_box.add_child(row)
+	_key_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_key_error.add_theme_color_override("font_color", UiTheme.DANGER)
+	_key_error.hide()
+	_key_box.add_child(_key_error)
+	_key_box.hide()
+
+
+## Checks the key typed in and keeps it: the world opens at once, on this computer for good.
+func _unlock() -> void:
+	var refusal: String = _orqwa.unlock_world(_path, _key_field.text)
+	if not refusal.is_empty():
+		_key_error.text = refusal
+		_key_error.show()
+		return
+	for entry: Dictionary in _orqwa.courses():
+		if entry["path"] == _path:
+			_course = entry
+	var world: Dictionary = _course.get("world", {})
+	_show_world(world)
+	_ride_button.disabled = _loading_route or _regenerating or _building or _preparing_scene
+	_set_continuation_disabled(_ride_button.disabled)
+	course_changed.emit()
+
+
 ## A world's route keeps its author's name. Deleting the world is handled on its own page.
 func _show_world(world: Dictionary) -> void:
 	_world.visible = not world.is_empty()
 	_title.set_editable(world.is_empty())
 	_delete_button.visible = world.is_empty()
+	_locked = world.get("locked", false)
+	_key_box.visible = _locked
+	_key_field.text = ""
+	_key_error.hide()
+	_ride_button.tooltip_text = tr("Enter your licence key first") if _locked else ""
 	if world.is_empty():
 		return
 	var parts: PackedStringArray = PackedStringArray()
@@ -437,6 +493,10 @@ func _show_world(world: Dictionary) -> void:
 	if not publisher.is_empty():
 		parts.append(tr("By %s") % publisher)
 	parts.append(tr("Licence: %s") % world["licence"])
+	var key: String = world.get("key", "")
+	if not key.is_empty():
+		# Only its last five characters: enough to tell keys apart, too few to pass on.
+		parts.append(tr("Licence key …%s") % key)
 	_world.text = " · ".join(parts)
 
 
@@ -482,7 +542,7 @@ func _show_route() -> void:
 		_status.text = ""
 	_loading_route = false
 	_spinner.visible = _building or _regenerating or _preparing_scene
-	_ride_button.disabled = _regenerating
+	_ride_button.disabled = _regenerating or _locked
 	# A course ridden the other way is built each time: it has no kept world to build again.
 	_regenerate.visible = (
 		not _regenerating and not _reversed and _orqwa.kept_world_outdated(_path)

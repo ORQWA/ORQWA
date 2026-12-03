@@ -713,3 +713,22 @@ downloads end, and their apps cancel world building as for any end. The organize
 drops a newer choice still being hashed, so nothing ended is shared afterwards. A delayed or
 repeated end still cannot touch a later revision. The control and its meaning are unchanged, so
 no protocol or invitation version change; no endpoint, service or dependency changes.
+
+### World routes and licence keys — 2026-12-03
+
+R324 lets the organizer choose a route of a world file (ADR 0042), which is never sent. A
+selection may name a world's route instead of a course: the world's 16-byte UUID and the
+route's `CourseKey`, the SHA-256 of its route key, which every copy and version riding the
+same road shares. Course and world exclude each other; the selection stays within its
+256 bytes. A friend finds their own copy in their library and is told to import the world if
+they have none; nothing is transferred and the organizer serves no file for it. Any world with
+that route key will do, the organizer's world first (R325): a route sold as a world of its own
+rides the same points as in the whole world it was cut from.
+
+A paid world is ridden with a licence key (ADR 0043). `Ready` carries an optional 32-byte tag
+of the rider's key for the ride, taken from the ride's root id, so it stays the same when a
+fallback takes over. The organizer's activity lobby refuses a tag another member readied with;
+the refused rider stays not ready, everyone sees them not ready, and they alone receive a new
+`LicenceInUse(revision)` control. Riders whose tags are unknown, as after a takeover, are not
+compared. Selection version 3, protocol and invitation version 20 and ALPN `orqwa-group/20`.
+No endpoint, service or dependency changes.

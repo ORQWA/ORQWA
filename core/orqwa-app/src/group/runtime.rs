@@ -4,16 +4,20 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use orqwa_domain::workout::Plan;
-use orqwa_net::activity::{Assistance, ContentId, ContentKind, CourseKey, Selection};
+use orqwa_net::activity::{
+    ActivityError, Assistance, ContentId, ContentKind, CourseKey, LicenceTag, Selection,
+    WorldChoice,
+};
 use orqwa_net::code::{Invite, Reply};
 use orqwa_net::content::{self, Source};
 use orqwa_net::link::{ConnectOptions, Credential, Ending, Host, Joiner};
 use orqwa_net::lobby::{
-    HostLobby, JoinerLobby, LobbyEvent, RideProgress, Rider, SharedActivity, Stage,
+    HostLobby, JoinerLobby, LobbyError, LobbyEvent, RideProgress, Rider, SharedActivity, Stage,
 };
 use orqwa_net::preview::Preview;
 use orqwa_net::state::{RiderId, RiderState};
 use orqwa_net::voice::VoicePort;
+use orqwa_storage::world::KeyHash;
 use orqwa_voice::audio_test::{AudioTest, TestKind};
 use orqwa_voice::{VoiceChat, device::DeviceOptions};
 use tokio::sync::{mpsc, watch};
@@ -22,6 +26,8 @@ use tokio::task::JoinSet;
 use super::preview::Choice;
 use super::{Phase, Previewed, Refusal, Snapshot, VoiceControls};
 use crate::Kind;
+use crate::authored::{self, WorldRoute};
+use crate::failure::Failure;
 use std::sync::{Arc, atomic::Ordering};
 
 pub(super) enum Command {
@@ -93,11 +99,28 @@ impl Session {
         }
         .map_err(|error| error.to_string())
     }
-    async fn ready(&self, revision: u64, ready: bool) -> Result<(), String> {
+    /// Readiness for `revision`, with the per-ride tag of the licence key `licence` a paid
+    /// world is ridden with (R324).
+    async fn ready(
+        &self,
+        revision: u64,
+        ready: bool,
+        licence: Option<KeyHash>,
+    ) -> Result<(), LobbyError> {
+        let tag = licence.map(|hash| self.licence_tag(&hash));
         match self {
-            Self::Host(l) => l.ready(revision, ready).await.map_err(|e| e.to_string()),
-            Self::Join(l) => l.ready(revision, ready).map_err(|e| e.to_string()),
+            Self::Host(l) => l.ready_licensed(revision, ready, tag).await,
+            Self::Join(l) => l.ready_licensed(revision, ready, tag),
         }
+    }
+    /// What this ride's organizer is told of a licence key: tied to the ride, which keeps its
+    /// id when another rider takes over organizing.
+    fn licence_tag(&self, hash: &KeyHash) -> LicenceTag {
+        let root = match self {
+            Self::Host(l) => l.root(),
+            Self::Join(l) => l.root(),
+        };
+        hash.in_ride(&root.0)
     }
     fn preparation(&self, revision: u64, stage: Stage, percent: u8) {
         // Advisory: the next report, or readiness, supersedes a lost one.
@@ -261,9 +284,37 @@ async fn browse(
     });
 }
 
+/// A prepared activity: for the organizer, what to share and the course it rides itself (a
+/// world's route is shared by name only); for a friend, their course and workout.
 enum Prepared {
-    Host(SharedActivity),
+    Host(Box<SharedActivity>, Option<PathBuf>),
     Join(Option<PathBuf>, Option<PathBuf>),
+}
+
+/// Why an activity is not prepared: a reason of its own the rider can act on, such as a world
+/// they do not have, or any other, shown as the activity failing.
+#[derive(Debug)]
+enum Unprepared {
+    Refused(Failure),
+    Failed(String),
+}
+impl From<String> for Unprepared {
+    fn from(error: String) -> Self {
+        Self::Failed(error)
+    }
+}
+impl From<&str> for Unprepared {
+    fn from(error: &str) -> Self {
+        Self::Failed(error.to_owned())
+    }
+}
+impl Unprepared {
+    fn report(self, snapshot: &mut Snapshot) {
+        match self {
+            Self::Refused(failure) => snapshot.activity_refused(failure),
+            Self::Failed(error) => snapshot.activity_error(error),
+        }
+    }
 }
 struct Audio {
     generation: u64,
@@ -570,14 +621,22 @@ async fn run_inner(
                         next_revision = next_revision.checked_add(1).ok_or("Activity revision exhausted.")?;
                         let revision = next_revision; let dir = temp.0.clone();
                         snapshot.phase = Phase::Downloading; snapshot.error.clear();snapshot.activity_failed=false; snapshot.prepared = false;
-                        jobs.spawn(async move {chosen(course,plan,dir,revision).await.map(Prepared::Host)}); Ok(())
+                        let data = request.data.clone();
+                        jobs.spawn(async move {chosen(course,plan,dir,&data,revision).await.map(|(shared,own)|Prepared::Host(Box::new(shared),own))}); Ok(())
                     }
                     Command::Assistance(rules) => change_rules(&session,snapshot,&mut next_revision,rules,jobs.is_empty()).await,
                     Command::Prepared(revision) => {if snapshot.selection.as_ref().is_some_and(|s|s.revision==revision) {snapshot.prepared = true; snapshot.phase = Phase::Ready; reported.report(&session,revision,Stage::Preparing,100);} Ok(())}
                     Command::Preparing(percent) => {if snapshot.phase==Phase::Preparing && let Some(selection)=&snapshot.selection {reported.report(&session,selection.revision,Stage::Preparing,percent.min(99));} Ok(())}
                     Command::Ready(ready) => {
                         if !snapshot.prepared {continue;}
-                        session.ready(snapshot.selection.as_ref().ok_or("Select an activity first.")?.revision,ready).await
+                        let revision = snapshot.selection.as_ref().ok_or("Select an activity first.")?.revision;
+                        // The key as entered now: a friend told theirs is in use enters their own.
+                        let licence = if ready {licence_of(snapshot.course.as_deref(), &request.data).await} else {Ok(None)};
+                        let licence = match licence {Ok(licence) => licence, Err(failure) => {snapshot.report_failure(failure); continue;}};
+                        match session.ready(revision,ready,licence).await {
+                            Err(LobbyError::Activity(ActivityError::LicenceInUse)) => {snapshot.report(Kind::LicenceInGroup,"licence key in use"); Ok(())}
+                            answer => answer.map_err(|error| error.to_string()),
+                        }
                     }
                     Command::Start => start(&session,snapshot).await,
                     Command::End(revision) => async {
@@ -594,7 +653,9 @@ async fn run_inner(
                     Command::Enter => {
                         if let Session::Join(lobby) = &session && snapshot.can_enter() {
                             let revision = snapshot.selection.as_ref().ok_or("Select an activity first.")?.revision;
-                            lobby.ready(revision, true).map_err(|error| error.to_string())?;
+                            let licence = match licence_of(snapshot.course.as_deref(), &request.data).await {Ok(licence) => licence, Err(failure) => {snapshot.report_failure(failure); continue;}};
+                            let tag = licence.map(|hash| session.licence_tag(&hash));
+                            lobby.ready_licensed(revision, true, tag).map_err(|error| error.to_string())?;
                             lobby.enter(revision).map_err(|error| error.to_string())?;
                             snapshot.entering = true;
                         }
@@ -789,7 +850,7 @@ async fn run_inner(
                 Some(LobbyEvent::Selection(selection)) => {
                     if snapshot.start.is_some() {continue;}
                     if snapshot.selection.as_ref().is_some_and(|s|s.revision==selection.revision) {continue;}
-                    let retained=snapshot.prepared && snapshot.selection.as_ref().is_some_and(|s|s.course==selection.course&&s.workout==selection.workout);
+                    let retained=snapshot.prepared && snapshot.selection.as_ref().is_some_and(|s|s.course==selection.course&&s.world==selection.world&&s.workout==selection.workout);
                     snapshot.assistance=selection.assistance;
                     if retained && jobs.is_empty() {
                         snapshot.selection=Some(selection);snapshot.ready.fill(false);snapshot.preparation.fill(None);snapshot.phase=Phase::Ready;continue;
@@ -803,6 +864,11 @@ async fn run_inner(
                         progress.send_replace(content::Progress {received:0,total:0});let progress=progress.clone();jobs.spawn(async move {download(&link,&selection,&data,&progress).await.map(|(c,w)|Prepared::Join(c,w))});
                     }
                 }
+                Some(LobbyEvent::LicenceInUse {revision}) => if snapshot.selection.as_ref().is_some_and(|s| s.revision == revision) {
+                    // A late joiner's entry is refused with it: that answer is no other reason.
+                    snapshot.entering = false;
+                    snapshot.report(Kind::LicenceInGroup, "licence key in use");
+                },
                 Some(LobbyEvent::Preview(id)) => previews.named(snapshot, id),
                 Some(LobbyEvent::Assistance(rules)) => if snapshot.start.is_none() {snapshot.assistance = rules;},
                 Some(LobbyEvent::Start {at}) => {snapshot.start = Some(at.into_std()); snapshot.phase = Phase::Countdown; previews.named(snapshot, None);}
@@ -877,15 +943,15 @@ async fn run_inner(
             Some(result) = previews.fetching.join_next(), if !previews.fetching.is_empty() => if let Ok((id, preview)) = result {previews.fetched(snapshot, id, preview);},
             result = jobs.join_next(), if !jobs.is_empty() => {
                 match result {
-                    Some(Ok(Ok(Prepared::Host(mut selected)))) => {
+                    Some(Ok(Ok(Prepared::Host(mut selected, own)))) => {
                         selected.selection.assistance=snapshot.assistance;
-                        if let Session::Host(l) = &session {l.select(selected.clone()).await.map_err(|e|e.to_string())?;}
-                        snapshot.selection = Some(selected.selection); snapshot.course = selected.course; snapshot.workout = selected.workout;
+                        if let Session::Host(l) = &session {l.select((*selected).clone()).await.map_err(|e|e.to_string())?;}
+                        snapshot.selection = Some(selected.selection); snapshot.course = own; snapshot.workout = selected.workout;
                         snapshot.plan = load_plan(snapshot.workout.as_ref()).await?;
                         snapshot.ready.fill(false); snapshot.phase = Phase::Preparing;
                     }
                     Some(Ok(Ok(Prepared::Join(course,workout)))) => {snapshot.course = course; snapshot.workout_id=workout.as_ref().map_or(String::new(),|p|p.display().to_string()); snapshot.workout = workout; snapshot.plan=load_plan(snapshot.workout.as_ref()).await?; snapshot.phase = Phase::Preparing;}
-                    Some(Ok(Err(error))) => {snapshot.activity_error(error);}
+                    Some(Ok(Err(why))) => why.report(snapshot),
                     Some(Err(error)) if !error.is_cancelled() => {snapshot.activity_error(error);}
                     _=>{}
                 }
@@ -966,7 +1032,7 @@ async fn run_inner(
 async fn download_again(
     session: &Session,
     snapshot: &mut Snapshot,
-    jobs: &mut JoinSet<Result<Prepared, String>>,
+    jobs: &mut JoinSet<Result<Prepared, Unprepared>>,
     progress: &watch::Sender<content::Progress>,
     data: &Path,
 ) -> Result<(), String> {
@@ -1106,18 +1172,27 @@ async fn load_plan(path: Option<&PathBuf>) -> Result<Option<std::sync::Arc<Plan>
     )))
 }
 
+/// What the organizer shares of their choice and the course they ride themselves. A world's
+/// route is shared by name only: every rider rides their own copy (R324).
 async fn chosen(
     course: Option<PathBuf>,
     plan: Option<Plan>,
     directory: PathBuf,
+    data: &Path,
     revision: u64,
-) -> Result<SharedActivity, String> {
+) -> Result<(SharedActivity, Option<PathBuf>), Unprepared> {
     let mut name = String::new();
-    let (course_id, course_key) = if let Some(path) = &course {
-        // Worlds are not shared from ORQWA (R285).
-        if crate::authored::WorldRoute::parse(path).is_some() {
-            return Err(crate::failure::Kind::WorldGroup.message().to_owned());
-        }
+    let mut world = None;
+    let (course_id, course_key) = if let Some(which) = course.as_deref().and_then(WorldRoute::parse)
+    {
+        let data = data.to_owned();
+        let (choice, shown) = tokio::task::spawn_blocking(move || world_choice(&which, &data))
+            .await
+            .map_err(|e| e.to_string())??;
+        world = Some(choice);
+        name = shown;
+        (None, None)
+    } else if let Some(path) = &course {
         let file = path.clone();
         let (manifest, key) = tokio::task::spawn_blocking(move || {
             let manifest = orqwa_storage::course::shared::validate(&file)?;
@@ -1157,15 +1232,118 @@ async fn chosen(
         name,
         course: course_id,
         course_key,
+        world,
         workout: workout_id,
         assistance: Assistance::default(),
     };
     selection.validate().map_err(|e| e.to_string())?;
-    Ok(SharedActivity {
-        selection,
+    // A world is never served to friends.
+    let served = if world.is_some() {
+        None
+    } else {
+        course.clone()
+    };
+    Ok((
+        SharedActivity {
+            selection,
+            course: served,
+            workout,
+        },
         course,
-        workout,
-    })
+    ))
+}
+
+/// The world `id` as a group names it: the 16 bytes of its UUID.
+fn world_id(id: &str) -> Option<[u8; 16]> {
+    let hex: String = id.chars().filter(|c| *c != '-').collect();
+    let bytes = (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
+        .collect::<Option<Vec<u8>>>()?;
+    bytes.try_into().ok()
+}
+
+/// What the group is told of the route `which` the organizer chose, and its name. The organizer
+/// needs a key too, if the world asks for one. Blocking.
+fn world_choice(which: &WorldRoute, data: &Path) -> Result<(WorldChoice, String), Unprepared> {
+    let entries = authored::routes_of(&which.file)?;
+    let entry = entries
+        .iter()
+        .find(|entry| entry.path == which.path())
+        .ok_or("The world has no such route.")?;
+    let file = orqwa_storage::world::WorldFile::open(&which.file, &authored::trust())
+        .map_err(|e| e.to_string())?;
+    authored::licence::opening(&file, data).map_err(Unprepared::Refused)?;
+    let id = world_id(&file.description().id).ok_or("The world's id is not a UUID.")?;
+    let route = entry
+        .manifest
+        .route_key
+        .as_deref()
+        .ok_or("The route has no key.")?;
+    let choice = WorldChoice {
+        world: id,
+        route: CourseKey::of(route.as_bytes()),
+    };
+    Ok((choice, entry.manifest.name.clone()))
+}
+
+/// The rider's own copy of the world route `choice`, named `name` by the organizer, which must
+/// open on this device: from the organizer's world or from any other with the same route, as a
+/// route sold as a world of its own rides the same points as in the whole world (R325). The
+/// organizer's world comes first. Blocking.
+fn own_world(
+    worlds: &Path,
+    choice: WorldChoice,
+    name: &str,
+    data: &Path,
+) -> Result<PathBuf, Unprepared> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(worlds)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|e| e == orqwa_storage::world::EXTENSION)
+        })
+        .collect();
+    files.sort();
+    let trust = authored::trust();
+    let mut found = Vec::new();
+    for path in files {
+        let Ok(description) = orqwa_storage::world::read_description(&path, &trust) else {
+            continue;
+        };
+        let Ok(entries) = authored::routes_of(&path) else {
+            continue;
+        };
+        if let Some(entry) = entries.into_iter().find(|entry| {
+            entry
+                .manifest
+                .route_key
+                .as_deref()
+                .is_some_and(|key| CourseKey::of(key.as_bytes()) == choice.route)
+        }) {
+            let theirs = world_id(&description.id) == Some(choice.world);
+            found.push((!theirs, path, entry.path));
+        }
+    }
+    found.sort_by_key(|(other, ..)| *other);
+    // The first copy this device has a key for; else why the first does not open.
+    let mut locked = None;
+    for (_, file, route) in found {
+        let file =
+            orqwa_storage::world::WorldFile::open(&file, &trust).map_err(|e| e.to_string())?;
+        match authored::licence::opening(&file, data) {
+            Ok(_) => return Ok(route),
+            Err(failure) => {
+                locked.get_or_insert(failure);
+            }
+        }
+    }
+    Err(Unprepared::Refused(locked.unwrap_or_else(|| {
+        Failure::new(Kind::GroupWorldMissing, "no copy of the route").arg(name)
+    })))
 }
 
 async fn download(
@@ -1173,8 +1351,15 @@ async fn download(
     selection: &Selection,
     data: &Path,
     progress: &watch::Sender<content::Progress>,
-) -> Result<(Option<PathBuf>, Option<PathBuf>), String> {
+) -> Result<(Option<PathBuf>, Option<PathBuf>), Unprepared> {
     let mut files = [None, None];
+    if let Some(choice) = selection.world {
+        let (worlds, data, name) = (data.join("worlds"), data.to_owned(), selection.name.clone());
+        let path = tokio::task::spawn_blocking(move || own_world(&worlds, choice, &name, &data))
+            .await
+            .map_err(|e| e.to_string())??;
+        files[0] = Some(path);
+    }
     for (index, id) in [selection.course, selection.workout]
         .into_iter()
         .enumerate()
@@ -1237,6 +1422,22 @@ async fn download(
     }
     let [course, workout] = files;
     Ok((course, workout))
+}
+
+/// The hash of the key this device rides `course` with, if it is a paid world's route (R324):
+/// read anew each time, as the rider may have entered another since.
+async fn licence_of(course: Option<&Path>, data: &Path) -> Result<Option<KeyHash>, Failure> {
+    let Some(which) = course.and_then(WorldRoute::parse) else {
+        return Ok(None);
+    };
+    let data = data.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let file = orqwa_storage::world::WorldFile::open(&which.file, &authored::trust())
+            .map_err(|e| Failure::new(Kind::OpenFile, e).arg(which.file.display()))?;
+        authored::licence::opening(&file, &data)
+    })
+    .await
+    .map_err(|e| Failure::new(Kind::GroupActivity, e))?
 }
 
 fn course_key(path: &Path) -> Result<CourseKey, orqwa_storage::course::CourseError> {

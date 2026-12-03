@@ -160,7 +160,7 @@ new format, the way glTF does:
   refused.
 - An ORQWA that does not know an extension ignores it, and shows the world without it. If the
   extension is required, ORQWA does not open the world and asks for an update instead.
-- The optional world extensions this version supports are specified below.
+- The world extensions this version supports are specified below.
 
 #### `ORQWA_map`: the world's map
 
@@ -216,6 +216,39 @@ names no picture for, and a picture that cannot be read show the world's cover i
   that no route has are ignored.
 - Each picture is a PNG of at most 8 MiB, drawn as `preview.png` is: 1072 × 640 pixels fills
   the course card; other aspect ratios keep theirs.
+
+#### `ORQWA_licence_keys`: a paid world's licence keys
+
+A paid world opens only with one of its licence keys (R323,
+[ADR 0043](adr/0043-signed-licensed-worlds.md)). The world carries the hashes of its keys, never
+the keys, so ORQWA checks a key offline. It must be **required**: a world listing it only in
+`extensions_used` is refused, so an ORQWA that does not know keys asks for an update instead of
+opening the world without one. A world without it, such as the free demo, opens without a key.
+
+```json
+"extensions_used": ["ORQWA_licence_keys"],
+"extensions_required": ["ORQWA_licence_keys"],
+"extensions": { "ORQWA_licence_keys": { "file": "ext/ORQWA_licence_keys/keys.bin" } }
+```
+
+`file` names the list under `ext/ORQWA_licence_keys/`, in little-endian binary:
+
+```
+"OQXK"              4 bytes
+version             u32 = 1
+count               u32, at most 4,194,304
+count × 32 bytes    the keys' hashes, strictly ascending
+```
+
+- A key is 25 symbols of Crockford's base32 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`), 125 random
+  bits, shown in groups of five: `ABCDE-FGHJK-MNPQR-STVWX-YZ012`. Riders may type it in any
+  case, with dashes, spaces or line breaks, and with O for 0 and I or L for 1.
+- Its hash is the first 32 bytes of SHA-512 over `"ORQWA licence key 1\0"`, the world's `id` in
+  lowercase, `"\0"` and the 25 symbols in uppercase. A key opens only its own world.
+- The list only ever grows: every later version of a world lists every key of the earlier
+  ones, so every key sold keeps opening it.
+- The list is signed with the rest of the world: taking it out, or the extension out of
+  `world.json`, breaks the signature.
 
 ### Sections and levels of detail
 
@@ -487,12 +520,14 @@ Every world file is signed by a maintainers' world key; ORQWA refuses any other
 - `signature.json` holds the world key's certificate, signed by one of ORQWA's roots, and an
   Ed25519 and an ML-DSA-65 signature over the exact bytes of `manifest.json`. Both must hold.
 - Nothing is encrypted. A sold world is a download under its own licence (`licence` in
-  `world.json`), usable on all of the buyer's devices.
+  `world.json`), usable on all of the buyer's devices with its licence key
+  (`ORQWA_licence_keys`).
 
 ## Checking a file
 
 `orqwa-cli world-check <file.oqx>` checks a file as importing it does and shows what it holds,
-and who signed it, for tools that write world files.
+and who signed it, for tools that write world files. With `--key <key>` it also says whether
+that licence key opens the world, and prints the entry that withdraws it.
 
 `orqwa-cli world-seal <folder> <file.oqx> --key <world key> --certificate <certificate>`
 streams a folder holding `world.json` and the parts it names into a world file, signs it and
@@ -508,11 +543,15 @@ lists what riders use:
 |---|---|
 | `key-new <file>` | A new key, encrypted, with its public half in `<file>.pub.json`. Roots and world keys are both made this way. |
 | `key-certify --root <root> --key <public> --name <name> <out>` | A root's certificate for a world key. A new world key needs no ORQWA update. |
+| `world-keys <folder> --add <n> --out <file>` | `n` new licence keys for the world in `folder`: the keys into a new `file`, one per line, their hashes into its list, which is made required. Seal the world again afterwards. |
+| `world-keys --list <file> --world <id> --add <n> --out <file>` | The same into a list kept outside the world's folder, for a build to copy in and declare. |
 
 Keys and certificates are never overwritten. A root's public key is built into ORQWA by adding
 its `.pub.json` to `RELEASE_ROOTS` in `orqwa-licence`. A key or a world version is withdrawn by
 adding it to `core/orqwa-licence/revocations.json` (`{"keys": [key id], "worlds": [{"id",
-"version"}]}`, without `version` for every version) before a release.
+"version"}]}`, without `version` for every version) before a release. A licence key, a refunded
+one for instance, is withdrawn as `"licence_keys": [{"world": id, "hash": hex}]`, its hash
+as the list holds it, never the key.
 
 ## What ORQWA does with a world file
 
@@ -523,4 +562,10 @@ adding it to `core/orqwa-licence/revocations.json` (`{"keys": [key id], "worlds"
   ORQWA makes as it loads them: keep them as small as the view allows.
 - Rides on a world's route are saved and compared like rides on courses. Records and ghosts
   belong to the route's line: a new version of the world with the same line keeps them.
-- ORQWA offers no export of world files, and their routes cannot be chosen for group rides.
+- A paid world asks for its licence key on its page once (R323). ORQWA keeps it in
+  `licence-keys.json` in the data directory, by the world's `id`, so later versions open with it.
+- ORQWA offers no export of world files. Their routes can be chosen for group rides once they
+  open on the organizer's computer; the group names the world and route and never sends the
+  file, so every rider needs their own copy and, for a paid world, their own key (R324). A
+  route sold as a world of its own matches the same route in the whole world when its points
+  are the same: cut it from the whole world's build, as orqwa-worlds does (R325).

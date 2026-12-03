@@ -313,6 +313,7 @@ impl Others {
             | LobbyEvent::Preview(_)
             | LobbyEvent::Assistance(_)
             | LobbyEvent::Readiness { .. }
+            | LobbyEvent::LicenceInUse { .. }
             | LobbyEvent::Preparation { .. }
             | LobbyEvent::Running { .. }
             | LobbyEvent::Entry { .. }

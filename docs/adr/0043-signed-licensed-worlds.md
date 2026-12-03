@@ -176,3 +176,59 @@ contents is not allowed. The data sources it is made from (swisstopo, the canton
 cadastral survey, the building register) allow this with their credits, which the world
 carries in `attribution`. R47 governs the GPL project's own assets, not world files, and is
 not affected. Riders still get it from the website and release pages, as before.
+
+## Amendment 2026-12-03: licence keys without a server, and group rides on worlds
+
+Signed downloads left one kind of sharing open: friends sharing one purchase and riding the
+world together in a group ride. Group rides could not offer worlds at all until this was
+decided (ADR 0042).
+
+Options considered:
+
+- **The shop's licence API, with a limit per key.** The shop can count a key's uses, but every
+  call needs the product's secret key, which a GPL client would publish: anyone holding a key
+  could reset its count or disable others'. Keeping the secret means a server of ours, the
+  activation server this ADR dropped, and bought worlds would then depend on the shop's API
+  staying as it is.
+- **A key inside the world file.** The shop gives every buyer the same file; a copy made for
+  each buyer needs our own server, and a key travelling with the file tells nothing when the
+  file is shared.
+- **Keys made by the maintainers, checked offline.** Chosen.
+
+Decision (R323, R324):
+
+- The maintainers make random keys for a paid world, far more than they expect to sell, with
+  `orqwa-cli world-keys`. The world carries only their hashes, in the required world
+  extension `ORQWA_licence_keys` ([world-files.md](../world-files.md)), signed with the rest of
+  the world. The keys go to the shop in batches as pre-generated licence keys; the shop hands
+  one to each buyer. The maintainers may hand out keys they never uploaded, to friends for
+  instance. Keys not yet sold are kept offline, as the signing keys are.
+- A key is 25 symbols of Crockford's base32 (125 bits) in groups of five, short enough for the
+  shop's 100 characters a key and to type. Its hash is SHA-512, cut to 32 bytes, over a fixed
+  prefix, the world's id and the key, so a key belongs to one world and the list reveals none.
+- ORQWA asks for the key on the world's page, checks it against the list and keeps it in the
+  data directory by world id. A key opens the world on any number of devices, with no
+  activation and no server. Until then the route shows but the world is not drawn, and Ride
+  waits.
+- The list only grows: a world running out of keys gets a new version listing every earlier
+  key and the new ones, so every key sold opens every later version. Withdrawn keys, refunded
+  ones for instance, are listed by hash in `revocations.json` with each release.
+- Free worlds, the demo among them, carry no keys and open as before. Removing the extension
+  from a paid world changes `world.json` and breaks its signature. The extension must be
+  required, so an ORQWA from before it asks for an update instead of opening a paid world
+  without a key.
+- In a group ride, the organizer can choose a world's route once the world opens on their
+  computer. The group names the world and the route and never sends the world: each rider rides
+  their own copy, with their own key. On readiness each rider's ORQWA sends a tag of its key,
+  a hash of the key's hash and the ride's id, which is the same for two riders with the same key
+  in that ride and means nothing outside it. The organizer refuses a tag already in the group.
+
+Consequences:
+
+- Sharing becomes deliberate: a world copied with its key still rides solo, and a patched ORQWA
+  can skip the check. The licence and takedowns still handle copies, as before; the key stops
+  the casual case of friends riding one purchase together.
+- Nothing contacts the shop or any server; buyers keep their worlds if the shop changes.
+- A refunded key keeps opening its world offline until a release withdraws it.
+- After a fallback takes over a group ride, the tags of the riders already riding are not known
+  to the new organizer, so only riders who ready afterwards are compared.

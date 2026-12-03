@@ -192,6 +192,10 @@ msgid "%s not found. Wake it, then reconnect."
 msgstr ""
 
 #: core/orqwa-app/src/failure.rs
+msgid "%s opens only with your licence key. Enter it on the world's page."
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
 msgid "%s was not found. It holds the course's slopes: put it next to the RLV file."
 msgstr ""
 
@@ -1599,8 +1603,16 @@ msgstr ""
 msgid "Enter a name for the course."
 msgstr ""
 
+#: app/scenes/course_detail.gd
+msgid "Enter the licence key you received with this world to ride it."
+msgstr ""
+
 #: app/ui/group_connection_dialog.gd
 msgid "Enter up to four servers, each as name or name:port, separated by commas."
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Enter your licence key first"
 msgstr ""
 
 #: app/scenes/world_detail.gd
@@ -2337,6 +2349,14 @@ msgstr ""
 
 #: app/scenes/ride_camera.gd
 msgid "Level"
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Licence key"
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Licence key …%s"
 msgstr ""
 
 #: app/scenes/course_detail.gd
@@ -3407,10 +3427,6 @@ msgstr ""
 msgid "Routes"
 msgstr ""
 
-#: core/orqwa-app/src/failure.rs
-msgid "Routes of worlds cannot be ridden in group rides."
-msgstr ""
-
 #: app/scenes/courses_tab.gd
 msgid "Routes, videos, courses and worlds"
 msgstr ""
@@ -3653,6 +3669,10 @@ msgstr ""
 
 #: app/ui/group_connection_dialog.gd
 msgid "Some together, some elsewhere"
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "Someone in this group already rides with your licence key. Every rider needs a key of their own."
 msgstr ""
 
 #: app/scenes/courses_tab.gd
@@ -4015,6 +4035,18 @@ msgstr ""
 msgid "This invitation is from an older ORQWA version. Ask the organizer to update ORQWA and send a new invitation."
 msgstr ""
 
+#: core/orqwa-app/src/failure.rs
+msgid "This is not a licence key. A key has 25 letters and digits, in groups of five."
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "This licence key has been withdrawn."
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "This licence key is not one of this world's."
+msgstr ""
+
 #: app/scenes/main.gd
 msgid "This ride hasn't been saved."
 msgstr ""
@@ -4069,6 +4101,10 @@ msgstr ""
 
 #: core/orqwa-app/src/hud.rs
 msgid "To go"
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "To ride %s with the group, import its world first: every rider rides their own copy."
 msgstr ""
 
 #: app/ui/course_settings.gd
@@ -4153,6 +4189,10 @@ msgstr ""
 
 #: app/ui/graphics_settings.gd
 msgid "Unlimited"
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Unlock"
 msgstr ""
 
 #: app/scenes/group_rides_tab.gd

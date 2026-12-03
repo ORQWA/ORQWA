@@ -40,8 +40,22 @@ pub(super) fn build(choice: &Choice) -> Result<Preview, String> {
 }
 
 fn course_preview(path: &Path) -> Result<CoursePreview, String> {
-    let manifest = course::read_manifest(path).map_err(|error| error.to_string())?;
-    let picture = course::preview(path)
+    // A world's route shows as a course would, from the world the organizer has (R324).
+    let (manifest, picture) = match crate::authored::WorldRoute::parse(path) {
+        Some(which) => {
+            let manifest = crate::authored::routes_of(&which.file)?
+                .into_iter()
+                .find(|entry| entry.path == path)
+                .ok_or("The world has no such route.")?
+                .manifest;
+            (manifest, crate::authored::route_preview(&which))
+        }
+        None => (
+            course::read_manifest(path).map_err(|error| error.to_string())?,
+            course::preview(path),
+        ),
+    };
+    let picture = picture
         .and_then(|png| smaller(&png))
         .filter(|png| png.len() <= MAX_PICTURE_BYTES)
         .unwrap_or_default();

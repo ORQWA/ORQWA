@@ -171,8 +171,19 @@ pub enum Kind {
     ReadMemory,
     /// A world's routes keep the names their author gave them.
     WorldName,
-    /// Routes of worlds cannot be ridden in group rides.
-    WorldGroup,
+    /// %s opens only with your licence key. Enter it on the world's page.
+    WorldLocked,
+    /// This is not a licence key. A key has 25 letters and digits, in groups of five.
+    LicenceKeyInvalid,
+    /// This licence key is not one of this world's.
+    LicenceKeyOther,
+    /// This licence key has been withdrawn.
+    LicenceKeyWithdrawn,
+    /// To ride %s with the group, import its world first: every rider rides their own copy.
+    GroupWorldMissing,
+    /// Someone in this group already rides with your licence key. Every rider needs a key of
+    /// their own.
+    LicenceInGroup,
     /// Could not save the segment.
     SaveSegment,
     /// %s does not follow this course.
@@ -291,7 +302,20 @@ impl Kind {
                 "Could not check Android's available memory. Reopen ORQWA and try again."
             }
             Self::WorldName => "A world's routes keep the names their author gave them.",
-            Self::WorldGroup => "Routes of worlds cannot be ridden in group rides.",
+            Self::WorldLocked => {
+                "%s opens only with your licence key. Enter it on the world's page."
+            }
+            Self::LicenceKeyInvalid => {
+                "This is not a licence key. A key has 25 letters and digits, in groups of five."
+            }
+            Self::LicenceKeyOther => "This licence key is not one of this world's.",
+            Self::LicenceKeyWithdrawn => "This licence key has been withdrawn.",
+            Self::GroupWorldMissing => {
+                "To ride %s with the group, import its world first: every rider rides their own copy."
+            }
+            Self::LicenceInGroup => {
+                "Someone in this group already rides with your licence key. Every rider needs a key of their own."
+            }
             Self::SaveSegment => "Could not save the segment.",
             Self::SegmentRoute => "%s does not follow this course.",
             Self::SaveSegmentTimes => {

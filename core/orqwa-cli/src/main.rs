@@ -107,6 +107,9 @@ enum Command {
         /// Also trust this root (`*.pub.json`), for roots not yet built into ORQWA.
         #[arg(long)]
         trust: Option<PathBuf>,
+        /// Also check whether this licence key opens the world.
+        #[arg(long)]
+        key: Option<String>,
     },
     // The maintainers' tools for world files (ADR 0043) work in every build but stay out of
     // the help: riders have no use for them.
@@ -134,6 +137,29 @@ enum Command {
         #[arg(long)]
         name: String,
         /// Where to write the certificate.
+        out: PathBuf,
+    },
+    /// Make new licence keys for a paid world: their hashes go into the world folder's list, or
+    /// into the list file `--list` for the world `--world`, which only ever grows, and the keys
+    /// into a new file, one per line, for the shop. Keep that file offline: anyone holding a key
+    /// opens the world.
+    #[command(hide = true)]
+    WorldKeys {
+        /// The folder holding the world's `world.json`.
+        #[arg(required_unless_present = "list", conflicts_with = "list")]
+        folder: Option<PathBuf>,
+        /// A list kept outside the world's folder (`licence-keys.bin`), which its build copies
+        /// in and declares.
+        #[arg(long, requires = "world")]
+        list: Option<PathBuf>,
+        /// The id of the world the list is for, with `--list`.
+        #[arg(long, requires = "list")]
+        world: Option<String>,
+        /// How many keys to make.
+        #[arg(long)]
+        add: usize,
+        /// Where to write the keys; never overwritten.
+        #[arg(long)]
         out: PathBuf,
     },
     /// Store the images several of a world folder's glTF files embed once, under `textures/`,
@@ -301,7 +327,23 @@ async fn main() -> Result<()> {
         Command::Detail { pbf, out, region } => detail(pbf, out, region).await,
         Command::BuildingCensus { pbf } => building_census(pbf).await,
         Command::Workout { workout, ftp } => workout_info(&workout, Watts(ftp)),
-        Command::WorldCheck { file, trust } => worlds::check(&file, trust.as_deref()),
+        Command::WorldCheck { file, trust, key } => {
+            worlds::check(&file, trust.as_deref(), key.as_deref())
+        }
+        Command::WorldKeys {
+            folder,
+            list,
+            world,
+            add,
+            out,
+        } => {
+            let into = match (folder, list, world) {
+                (Some(folder), _, _) => worlds::KeysInto::Folder(folder),
+                (None, Some(list), Some(world)) => worlds::KeysInto::List(list, world),
+                _ => anyhow::bail!("name a world folder, or --list and --world"),
+            };
+            worlds::licence_keys(&into, add, &out)
+        }
         Command::WorldSeal(args) => worlds::seal(&args),
         Command::WorldShare { folder } => worlds::share(&folder),
         Command::KeyNew { out } => worlds::key_new(&out),

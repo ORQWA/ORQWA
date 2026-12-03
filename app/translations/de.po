@@ -610,8 +610,38 @@ msgstr "%s konnte nicht importiert werden."
 msgid "A world's routes keep the names their author gave them."
 msgstr "Die Routen einer Welt behalten die Namen, die ihnen ihr Autor gegeben hat."
 
-msgid "Routes of worlds cannot be ridden in group rides."
-msgstr "Routen von Welten können nicht in Gruppenfahrten gefahren werden."
+msgid "%s opens only with your licence key. Enter it on the world's page."
+msgstr "%s lässt sich nur mit deinem Lizenzschlüssel öffnen. Gib ihn auf der Seite der Welt ein."
+
+msgid "Enter the licence key you received with this world to ride it."
+msgstr "Gib den Lizenzschlüssel ein, den du mit dieser Welt erhalten hast, um sie zu fahren."
+
+msgid "Enter your licence key first"
+msgstr "Gib zuerst deinen Lizenzschlüssel ein"
+
+msgid "Licence key"
+msgstr "Lizenzschlüssel"
+
+msgid "Licence key …%s"
+msgstr "Lizenzschlüssel …%s"
+
+msgid "Someone in this group already rides with your licence key. Every rider needs a key of their own."
+msgstr "Jemand in dieser Gruppe fährt bereits mit deinem Lizenzschlüssel. Alle brauchen einen eigenen Schlüssel."
+
+msgid "This is not a licence key. A key has 25 letters and digits, in groups of five."
+msgstr "Das ist kein Lizenzschlüssel. Ein Schlüssel hat 25 Buchstaben und Ziffern in Fünfergruppen."
+
+msgid "This licence key has been withdrawn."
+msgstr "Dieser Lizenzschlüssel wurde zurückgezogen."
+
+msgid "This licence key is not one of this world's."
+msgstr "Dieser Lizenzschlüssel gehört nicht zu dieser Welt."
+
+msgid "To ride %s with the group, import its world first: every rider rides their own copy."
+msgstr "Um %s mit der Gruppe zu fahren, importiere zuerst ihre Welt: Alle fahren mit ihrer eigenen Kopie."
+
+msgid "Unlock"
+msgstr "Freischalten"
 
 msgid "Could not import the workout."
 msgstr "Das Training konnte nicht importiert werden."

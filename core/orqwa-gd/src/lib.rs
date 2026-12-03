@@ -982,6 +982,30 @@ impl OrqwaApp {
         self.command(|app| app.rename_course(&path, &name))
     }
 
+    /// Checks the licence key `key` for the world whose route is `path` and keeps it on this
+    /// device (R323): empty once the key opens the world, else why not, translated, to show
+    /// beside the field. A mistyped key is no failure to record.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn unlock_world(&mut self, path: GString, key: GString) -> GString {
+        let path = PathBuf::from(path.to_string());
+        let result = match self.app.as_mut() {
+            Some(app) => app.unlock_world(&path, &key.to_string()),
+            None => return GString::from("…"),
+        };
+        match result {
+            Ok(()) => GString::new(),
+            Err(error) => {
+                let failure = Failure::from(error);
+                tracing::info!(kind = ?failure.kind, details = %failure.details, "licence key refused");
+                let translated = TranslationServer::singleton()
+                    .translate(failure.kind.message())
+                    .to_string();
+                GString::from(format_failure(&translated, &failure.args).as_str())
+            }
+        }
+    }
+
     /// Deletes a course from the library; rides on it stay in the history.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot

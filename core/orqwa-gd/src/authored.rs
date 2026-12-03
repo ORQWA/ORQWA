@@ -109,7 +109,9 @@ pub fn description(world: &Description) -> VarDictionary {
     }
 }
 
-/// What the library tells of a world's route: `{world, version, publisher, licence, routes}`.
+/// What the library tells of a world's route: `{world, version, publisher, licence, routes,
+/// needs_key, locked, key}`, `key` the last group of the licence key this device keeps for it
+/// (R323).
 pub fn info(world: &WorldInfo) -> VarDictionary {
     let routes: PackedStringArray = world.routes.iter().map(GString::from).collect();
     vdict! {
@@ -118,6 +120,9 @@ pub fn info(world: &WorldInfo) -> VarDictionary {
         "publisher" => world.publisher.as_deref().unwrap_or(""),
         "licence" => world.licence.as_str(),
         "routes" => &routes,
+        "needs_key" => world.needs_key,
+        "locked" => world.locked(),
+        "key" => world.key.as_deref().unwrap_or(""),
     }
 }
 

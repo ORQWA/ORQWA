@@ -12,6 +12,7 @@
 mod archive;
 pub mod glb;
 pub mod instances;
+mod licence;
 mod share;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ use std::sync::Mutex;
 
 use orqwa_licence::LicenceError;
 use orqwa_licence::keys::{KeyId, KeyPair};
+use orqwa_licence::licence_key::KeyList;
 use orqwa_licence::manifest::{
     self as signing, Hashing, HashingWriter, MANIFEST, Manifest, SIGNATURE,
 };
@@ -33,9 +35,11 @@ use thiserror::Error;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+pub use licence::{add_licence_keys, add_to_licence_list};
 pub use share::{Shared, share_textures};
 
 pub use instances::InstanceGroup;
+pub use orqwa_licence::licence_key::{KeyHash, LicenceKey};
 pub use orqwa_licence::trust::Trust;
 
 /// File extension of world files.
@@ -370,7 +374,7 @@ impl Part {
 pub use serde_json::Value;
 
 /// The world extensions this ORQWA knows; an optional one it does not know is ignored.
-pub const KNOWN_EXTENSIONS: &[&str] = &[ASSET_FADE, MAP_EXTENSION, ROUTE_PREVIEWS];
+pub const KNOWN_EXTENSIONS: &[&str] = &[ASSET_FADE, MAP_EXTENSION, ROUTE_PREVIEWS, LICENCE_KEYS];
 
 /// Optional distance fades for sets of authored cutout instances.
 pub const ASSET_FADE: &str = "ORQWA_asset_fade";
@@ -379,6 +383,9 @@ pub const ASSET_FADE: &str = "ORQWA_asset_fade";
 pub const MAP_EXTENSION: &str = "ORQWA_map";
 /// Each route's own picture for its page (`docs/world-files.md`, `ORQWA_route_previews`).
 pub const ROUTE_PREVIEWS: &str = "ORQWA_route_previews";
+/// A paid world's licence keys, as hashes: it is ridden only with one of them
+/// (`docs/world-files.md`, `ORQWA_licence_keys`, ADR 0043).
+pub const LICENCE_KEYS: &str = "ORQWA_licence_keys";
 const MAX_EXTENSIONS: usize = 64;
 
 impl Description {
@@ -392,6 +399,20 @@ impl Description {
             .is_some_and(|(extension, file)| {
                 !file.is_empty() && self.extensions_used.iter().any(|used| used == extension)
             })
+    }
+
+    /// Whether the world is ridden only with a licence key (`ORQWA_licence_keys`).
+    #[must_use]
+    pub fn needs_licence_key(&self) -> bool {
+        self.extensions_used.iter().any(|used| used == LICENCE_KEYS)
+    }
+
+    /// The file listing the world's licence keys, if it needs one.
+    fn licence_key_file(&self) -> Option<&str> {
+        self.extensions
+            .get(LICENCE_KEYS)
+            .and_then(|data| data.get("file"))
+            .and_then(Value::as_str)
     }
 
     /// Extensions follow glTF's rules: every one used is listed in `extensions_used`, once;
@@ -418,6 +439,20 @@ impl Description {
             }
             if !KNOWN_EXTENSIONS.contains(&name.as_str()) {
                 return Err(WorldError::NeedsExtension(name.clone()));
+            }
+        }
+        if self.needs_licence_key() {
+            // Optional, an ORQWA that does not know it would open the world without a key.
+            if !self.extensions_required.iter().any(|r| r == LICENCE_KEYS) {
+                return Err(invalid(format!("extension {LICENCE_KEYS}: not required")));
+            }
+            let named = self.licence_key_file().is_some_and(|file| {
+                self.extension_file(file) && file.starts_with("ext/ORQWA_licence_keys/")
+            });
+            if !named {
+                return Err(invalid(format!(
+                    "extension {LICENCE_KEYS}: names no file of its own"
+                )));
             }
         }
         Ok(())
@@ -906,7 +941,12 @@ pub fn read_description(path: &Path, trust: &Trust) -> Result<Description, World
 /// # Errors
 /// [`WorldError`] naming the first rule the file breaks.
 pub fn validate(path: &Path, trust: &Trust) -> Result<Description, WorldError> {
-    check(path, Some(trust))
+    let description = check(path, Some(trust))?;
+    // Required: a world whose keys cannot be read could never be ridden.
+    if description.needs_licence_key() {
+        WorldFile::open(path, trust)?.licence_keys()?;
+    }
+    Ok(description)
 }
 
 /// [`validate`] without the signature and hashes, for the fuzzer to reach the parsers.
@@ -1253,6 +1293,21 @@ impl WorldFile {
             )));
         }
         self.read(name)
+    }
+
+    /// The hashes of the world's licence keys, if it is ridden only with one
+    /// (`ORQWA_licence_keys`).
+    ///
+    /// # Errors
+    /// [`WorldError`] if the list cannot be read or breaks its format.
+    pub fn licence_keys(&self) -> Result<Option<KeyList>, WorldError> {
+        let Some(name) = self.description.licence_key_file() else {
+            return Ok(None);
+        };
+        let bytes = self.extension(name)?;
+        KeyList::parse(&bytes)
+            .map(Some)
+            .map_err(|e| invalid(format!("{name}: {e}")))
     }
 
     /// The picture of the route `id`, if the world gives it one of its own

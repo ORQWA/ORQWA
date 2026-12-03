@@ -9,9 +9,12 @@ use orqwa_domain::units::{Meters, Percent, Rpm, Watts};
 use orqwa_physics::DescentMode;
 use serde_json::json;
 
+use orqwa_storage::world::LicenceKey;
+
+use crate::failure::Kind;
 use crate::library::{CourseKind, CourseQuery, Group, GroupKey, View};
 use crate::tests::{run_until, temp_dir};
-use crate::{App, AppEvent, GhostChoice, TrainerChoice, WHOLE_WORLD, authored};
+use crate::{App, AppError, AppEvent, GhostChoice, TrainerChoice, WHOLE_WORLD, authored};
 
 /// A glTF binary of one triangle: the least a section can be.
 fn glb() -> Vec<u8> {
@@ -54,6 +57,29 @@ fn world(dir: &Path, name: &str, version: &str, located: bool) -> PathBuf {
     world_with(dir, name, version, located, None, false)
 }
 
+/// A world as [`world`] makes it, ridden only with one of `keys` (`ORQWA_licence_keys`).
+pub(crate) fn paid_world(dir: &Path, name: &str, version: &str, keys: &[LicenceKey]) -> PathBuf {
+    let sale = Sale { keys, route: None };
+    sealed_world(dir, name, version, true, None, false, &sale)
+}
+
+/// The route `route` of the world [`paid_world`] makes, sold as a world of its own, as
+/// orqwa-worlds packs one: another world id, that route alone, the same points.
+pub(crate) fn paid_route_world(dir: &Path, route: &str, keys: &[LicenceKey]) -> PathBuf {
+    let sale = Sale {
+        keys,
+        route: Some(route),
+    };
+    sealed_world(dir, route, "1.0", true, None, false, &sale)
+}
+
+/// What is sold of a world: with `keys`, the whole world or, with `route`, that route of it as a
+/// world of its own.
+struct Sale<'a> {
+    keys: &'a [LicenceKey],
+    route: Option<&'a str>,
+}
+
 /// A world as [`world`] makes it, with its own map (`ORQWA_map`) if `map` is given, and with
 /// `pictures` a cover ([`COVER`]) and the climb's own picture ([`CLIMB_PICTURE`],
 /// `ORQWA_route_previews`).
@@ -64,6 +90,22 @@ fn world_with(
     located: bool,
     map: Option<&serde_json::Value>,
     pictures: bool,
+) -> PathBuf {
+    let free = Sale {
+        keys: &[],
+        route: None,
+    };
+    sealed_world(dir, name, version, located, map, pictures, &free)
+}
+
+fn sealed_world(
+    dir: &Path,
+    name: &str,
+    version: &str,
+    located: bool,
+    map: Option<&serde_json::Value>,
+    pictures: bool,
+    sale: &Sale<'_>,
 ) -> PathBuf {
     let folder = dir.join(format!("{name}-{version}"));
     let write = |file: &str, bytes: Vec<u8>| {
@@ -128,7 +170,19 @@ fn world_with(
             "climb": "ext/ORQWA_route_previews/climb.png"
         }});
     }
+    if let Some(route) = sale.route {
+        // Each route sold on its own is a world of its own.
+        let id = if route == "climb" { "2b" } else { "2c" };
+        description["id"] = json!(format!("7d1e5b2a-9c34-4f6e-8a1b-3c5d7e9f0a{id}"));
+        description["routes"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|entry| entry["id"] == route);
+    }
     write("world.json", serde_json::to_vec(&description).unwrap());
+    if !sale.keys.is_empty() {
+        orqwa_storage::world::add_licence_keys(&folder, sale.keys).unwrap();
+    }
     let file = dir.join(format!("{name}-{version}.oqx"));
     let key = orqwa_licence::dev::world_key();
     let sealer = orqwa_storage::world::Sealer {
@@ -491,6 +545,112 @@ fn a_route_shows_its_own_picture_and_its_world_the_cover() {
     // The world's card and page show its cover, whichever route names it.
     assert_eq!(App::world_preview(&climb).as_deref(), Some(COVER));
     assert_eq!(App::world_preview(&flat).as_deref(), Some(COVER));
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The kind of failure `result` reports, if it reports one.
+fn refused<T: std::fmt::Debug>(result: Result<T, AppError>) -> Kind {
+    match result {
+        Err(AppError::Reported(failure)) => failure.kind,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn a_paid_world_is_ridden_only_with_one_of_its_licence_keys() {
+    let dir = temp_dir("world-paid");
+    let keys: Vec<LicenceKey> = (0..3).map(|_| LicenceKey::generate().unwrap()).collect();
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    app.import_course(paid_world(&dir, "Pass", "1.0", &keys[..2]));
+    added(&mut app).unwrap();
+    let climb = |app: &App| {
+        app.courses()
+            .into_iter()
+            .find(|c| c.manifest.name.ends_with("Up the hill"))
+            .unwrap()
+    };
+    let info = climb(&app).world.unwrap();
+    assert!(info.needs_key && info.locked());
+    let path = climb(&app).path;
+
+    // Its page shows the route; the world itself and a ride on it wait for the key.
+    app.open_course(path.clone());
+    run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+    assert!(!app.build_world(false, WHOLE_WORLD));
+    run_until(&mut app, |e| matches!(e, AppEvent::WorldReady { .. }));
+    let world = app.authored().unwrap();
+    assert!(!world.unlocked());
+    world.read("sections/0/lod0.glb");
+    assert!(world.take("sections/0/lod0.glb").unwrap().is_err());
+    app.connect_trainer(TrainerChoice::Fake(FakeRider {
+        power: Watts(250.0),
+        cadence: Rpm(90.0),
+        heart: None,
+    }))
+    .unwrap();
+    assert_eq!(
+        refused(app.start_ride(Percent(100.0), DescentMode::Coast, &GhostChoice::None)),
+        Kind::WorldLocked
+    );
+
+    // Typos, another world's key and a key made but not yet listed open nothing.
+    assert_eq!(
+        refused(app.unlock_world(&path, "hello")),
+        Kind::LicenceKeyInvalid
+    );
+    assert_eq!(
+        refused(app.unlock_world(&path, &keys[2].to_string())),
+        Kind::LicenceKeyOther
+    );
+    assert!(climb(&app).world.unwrap().locked());
+
+    // One of its keys, typed in lowercase with spaces, opens it at once and for good.
+    let typed = keys[1].to_string().to_lowercase().replace('-', " ");
+    app.unlock_world(&path, &typed).unwrap();
+    assert!(app.authored().unwrap().unlocked());
+    let info = climb(&app).world.unwrap();
+    assert!(!info.locked());
+    assert_eq!(info.key.as_deref(), Some(keys[1].last_group()));
+    app.start_ride(Percent(100.0), DescentMode::Coast, &GhostChoice::None)
+        .unwrap();
+    app.finish_ride();
+
+    // A later version lists more keys and still opens with the one kept.
+    app.import_course(paid_world(&dir, "Pass", "1.1", &keys));
+    added(&mut app).unwrap();
+    assert!(!climb(&app).world.unwrap().locked());
+    let opened = authored::open(
+        &authored::WorldRoute::parse(&path).unwrap(),
+        false,
+        &dir.join("data"),
+    )
+    .unwrap();
+    assert!(opened.2.unlocked());
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_free_world_needs_no_key() {
+    let dir = temp_dir("world-free");
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    app.import_course(world(&dir, "Free", "1.0", true));
+    let path = added(&mut app).unwrap();
+    let info = app.courses()[0].world.clone().unwrap();
+    assert!(!info.needs_key && !info.locked());
+    let opened = authored::open(
+        &authored::WorldRoute::parse(&path).unwrap(),
+        false,
+        &dir.join("data"),
+    )
+    .unwrap();
+    assert!(opened.2.unlocked());
+    // There is nothing to unlock.
+    assert_eq!(
+        refused(app.unlock_world(&path, &LicenceKey::generate().unwrap().to_string())),
+        Kind::LicenceKeyOther
+    );
     app.shutdown();
     std::fs::remove_dir_all(dir).unwrap();
 }

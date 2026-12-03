@@ -659,11 +659,14 @@ mod tests {
         let mut authored = course("Authored", 20.0, 400.0);
         authored.entry.path = "/worlds/lake.oqx#authored".into();
         authored.entry.world = Some(crate::authored::WorldInfo {
+            id: "lake".into(),
             world: "Lake".into(),
             version: None,
             publisher: None,
             licence: "CC0-1.0".into(),
             routes: vec!["Authored".into()],
+            needs_key: false,
+            key: None,
         });
         let courses = vec![
             course("Generated", 20.0, 400.0),
@@ -708,11 +711,14 @@ mod tests {
         let route = |file: &str, id: &str, mut course: LibraryCourse| {
             course.entry.path = format!("/worlds/{file}.oqx#{id}").into();
             course.entry.world = Some(crate::authored::WorldInfo {
+                id: "lake".into(),
                 world: "Lake".into(),
                 version: None,
                 publisher: None,
                 licence: "CC0-1.0".into(),
                 routes: vec!["Outbound".into(), "Return".into()],
+                needs_key: false,
+                key: None,
             });
             course
         };

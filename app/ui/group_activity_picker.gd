@@ -186,8 +186,9 @@ func refresh() -> void:
 	for entry: Dictionary in _courses:
 		var video: String = entry.get("video", "")
 		var world: Dictionary = entry.get("world", {})
-		# Worlds are not shared (R285).
-		if not video.is_empty() or not world.is_empty():
+		# A world is ridden on everyone's own copy, and a paid one with the organizer's own
+		# key too (R324): one this computer has no key for cannot be chosen.
+		if not video.is_empty() or world.get("locked", false):
 			continue
 		var course_name: String = entry["name"]
 		_course.add_item(course_name)
