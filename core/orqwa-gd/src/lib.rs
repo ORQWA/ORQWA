@@ -4403,6 +4403,25 @@ impl OrqwaApp {
         self.points(max_points, view::track)
     }
 
+    /// The loaded route's figures `{length_m, elevation_gain_m, max_grade}`, as it is ridden or,
+    /// with `other_way`, ridden from its finish to its start (R316); empty without a route.
+    #[func]
+    fn route_figures(&self, other_way: bool) -> VarDictionary {
+        let Some(route) = self.app.as_ref().and_then(|app| app.route()) else {
+            return VarDictionary::new();
+        };
+        let (gain, grade) = if other_way {
+            (route.elevation_loss(), route.max_descent_grade())
+        } else {
+            (route.elevation_gain(), route.max_grade())
+        };
+        vdict! {
+            "length_m" => route.length().0,
+            "elevation_gain_m" => gain.0,
+            "max_grade" => grade.0,
+        }
+    }
+
     /// A loaded course position for its map marker: `{position, frame}` in metres east/north
     /// of the start. The frame is empty without map data. Empty for an invalid distance.
     #[func]

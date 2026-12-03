@@ -439,6 +439,17 @@ impl Route {
         )
     }
 
+    /// Sum of all descents: the route's climbing when ridden the other way (R316).
+    #[must_use]
+    pub fn elevation_loss(&self) -> Meters {
+        Meters(
+            self.points
+                .windows(2)
+                .map(|w| (w[0].elevation.0 - w[1].elevation.0).max(0.0))
+                .sum(),
+        )
+    }
+
     /// Total climbing still ahead from `distance` along the route: the rises between its
     /// points from there to the end, the first one from the height at `distance`.
     #[must_use]
@@ -483,6 +494,19 @@ impl Route {
             .windows(2)
             .filter(|w| w[1].distance.0 > w[0].distance.0)
             .map(|w| (w[1].elevation.0 - w[0].elevation.0) / (w[1].distance.0 - w[0].distance.0))
+            .fold(0.0, f64::max);
+        GradePercent(steepest * 100.0)
+    }
+
+    /// The steepest descending gradient anywhere on the route, as a positive percentage: its
+    /// steepest climb when ridden the other way (R316).
+    #[must_use]
+    pub fn max_descent_grade(&self) -> GradePercent {
+        let steepest = self
+            .points
+            .windows(2)
+            .filter(|w| w[1].distance.0 > w[0].distance.0)
+            .map(|w| (w[0].elevation.0 - w[1].elevation.0) / (w[1].distance.0 - w[0].distance.0))
             .fold(0.0, f64::max);
         GradePercent(steepest * 100.0)
     }
@@ -964,6 +988,28 @@ mod tests {
 
     async fn import(xml: &str) -> Route {
         Route::from_gpx(xml, None).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_routes_descents_are_its_climbing_the_other_way() {
+        // 2 km up at 5 %, then 1 km down at 8 %: the other way, it starts 80 m up at 8 %.
+        let elevations: Vec<_> = (0..=30)
+            .map(|i| {
+                Some(if i <= 20 {
+                    f64::from(i) * 5.0
+                } else {
+                    100.0 - f64::from(i - 20) * 8.0
+                })
+            })
+            .collect();
+        let xml = gpx_north(&elevations, 100.0);
+        let route = import(&xml).await;
+        let turned = import(&reversed_gpx(&xml).unwrap()).await;
+        // Its 80 m down, a little less where the top is smoothed, not its 100 m up.
+        assert!((75.0..=80.0).contains(&route.elevation_loss().0));
+        assert!((route.elevation_loss().0 - turned.elevation_gain().0).abs() < 1e-6);
+        assert!((route.max_descent_grade().0 - 8.0).abs() < 0.1);
+        assert!((route.max_descent_grade().0 - turned.max_grade().0).abs() < 1e-6);
     }
 
     #[tokio::test]
