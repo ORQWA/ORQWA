@@ -63,10 +63,10 @@ static func _prepare_authored(
 	world._camera.global_position = entry_camera
 	while requested.call() and course == orqwa.loaded_course() and world._authored.active():
 		world._authored.update(Vector3(focus.x, 0.0, -focus.y), world.view_distance())
-		if world._authored.ready_around(focus):
-			progress.call(1, 1)
+		var counted: Vector2i = world._authored.progress_around(focus)
+		progress.call(counted.x, counted.y)
+		if counted.x == counted.y:
 			return true
-		progress.call(0, 1)
 		await world.get_tree().process_frame
 	return false
 
