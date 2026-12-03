@@ -3026,8 +3026,8 @@ impl OrqwaApp {
             .collect()
     }
 
-    /// The current ride so far as `(elapsed_s, value)` points, for a live chart: `power` and
-    /// `heart_rate`, at most `max_points` each.
+    /// The current ride so far as `(elapsed_s, value)` points, for a live chart: `power`,
+    /// `heart_rate` and `cadence`, at most `max_points` each.
     #[func]
     fn ride_chart(&self, max_points: i64) -> VarDictionary {
         let samples = self.app.as_ref().map_or(&[][..], App::ride_samples);
@@ -3041,6 +3041,7 @@ impl OrqwaApp {
         vdict! {
             "power" => &series(|s| s.power.map(|p| p.0)),
             "heart_rate" => &series(|s| s.heart_rate.map(|h| h.0)),
+            "cadence" => &series(|s| s.cadence.map(|c| c.0)),
         }
     }
 
