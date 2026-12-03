@@ -182,6 +182,39 @@ class PublicationTests(unittest.TestCase):
     def branches(self):
         return git(self.wiki_remote, "for-each-ref", "--format=%(refname:short)", "refs/heads").split()
 
+    def test_named_branch_is_published_without_a_pin_and_the_pointer_follows_by_pr(self):
+        target = self.prepare()
+        self.assertEqual(publish(str(self.app_remote), self.api, ["docs/change"]), target)
+        self.assertEqual(self.published(), target)
+        self.assertNotIn("docs/change", self.branches())
+        self.assertEqual(git(self.app_remote, "rev-parse", f"{SYNC_BRANCH}:wiki"), target)
+        self.assertTrue(self.api.open)
+
+    def test_rerun_after_the_named_branch_was_pruned_changes_nothing(self):
+        target = self.prepare()
+        publish(str(self.app_remote), self.api, ["docs/change"])
+        self.assertEqual(publish(str(self.app_remote), self.api, ["docs/change"]), target)
+        self.assertEqual(self.api.created, 1)
+
+    def test_named_branch_merges_with_published_edits(self):
+        self.prepare()
+        git(self.wiki, "checkout", "master")
+        (self.wiki / "Home.md").write_text(f"# Home\n\nExisting published edit.\n[Guide]({WIKI_URL}/Guide)\n")
+        edit = self.commit(self.wiki, "Existing wiki edit", "master")
+        published = publish(str(self.app_remote), self.api, ["docs/change"])
+        self.assertTrue(publisher.ancestor(self.wiki_remote, edit, published))
+        self.assertIn("Updated usage.", git(self.wiki_remote, "show", f"{published}:Guide.md"))
+
+    def test_conflicting_named_branch_leaves_published_branch_unchanged(self):
+        self.prepare("Prepared conflicting usage.\n")
+        git(self.wiki, "checkout", "master")
+        (self.wiki / "Guide.md").write_text("# Guide\n\nPublished conflicting usage.\n")
+        before = self.commit(self.wiki, "Published conflict", "master")
+        with self.assertRaisesRegex(RuntimeError, "merge conflict"):
+            publish(str(self.app_remote), self.api, ["docs/change"])
+        self.assertEqual(self.published(), before)
+        self.assertIn("docs/change", self.branches())
+
     def test_published_preparation_branches_are_deleted(self):
         target = self.prepare()
         git(self.wiki, "checkout", "-B", "docs/pending", self.base)

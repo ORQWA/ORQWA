@@ -366,11 +366,19 @@ impl Part {
     }
 }
 
+/// An extension's data, as `world.json` and its files hold it.
+pub use serde_json::Value;
+
 /// The world extensions this ORQWA knows; an optional one it does not know is ignored.
-pub const KNOWN_EXTENSIONS: &[&str] = &[ASSET_FADE];
+pub const KNOWN_EXTENSIONS: &[&str] = &[ASSET_FADE, MAP_EXTENSION, ROUTE_PREVIEWS];
 
 /// Optional distance fades for sets of authored cutout instances.
 pub const ASSET_FADE: &str = "ORQWA_asset_fade";
+/// The world's own map for the minimap and the course's picture (`docs/world-files.md`,
+/// `ORQWA_map`).
+pub const MAP_EXTENSION: &str = "ORQWA_map";
+/// Each route's own picture for its page (`docs/world-files.md`, `ORQWA_route_previews`).
+pub const ROUTE_PREVIEWS: &str = "ORQWA_route_previews";
 const MAX_EXTENSIONS: usize = 64;
 
 impl Description {
@@ -1112,6 +1120,19 @@ impl WorldFile {
                 },
             );
         }
+        // An extension's files, signed like the rest: readable for the extensions this ORQWA
+        // knows (`WorldFile::extension`).
+        for (name, signed) in manifest.entries {
+            if description.extension_file(&name) {
+                parts.insert(
+                    name,
+                    Known {
+                        limit: Part::Extension.limit(),
+                        signed,
+                    },
+                );
+            }
+        }
         let textures = description.textures.iter().cloned().collect();
         Ok(Self {
             path: path.to_owned(),
@@ -1210,6 +1231,51 @@ impl WorldFile {
         let route: RoutePoints = parse(&entry.file, &bytes)?;
         route.check().map_err(|e| prefixed(&entry.file, e))?;
         Ok(route)
+    }
+
+    /// A JSON file of an extension the world uses (`ext/<extension>/…`), as signed.
+    ///
+    /// # Errors
+    /// [`WorldError`] if it is no such file, cannot be read, or is not JSON.
+    pub fn extension_json(&self, name: &str) -> Result<Value, WorldError> {
+        let bytes = self.extension(name)?;
+        serde_json::from_slice(&bytes).map_err(|e| invalid(format!("{name}: {e}")))
+    }
+
+    /// The bytes of a file of an extension the world uses (`ext/<extension>/…`), as signed.
+    ///
+    /// # Errors
+    /// [`WorldError`] if it is no such file, or cannot be read.
+    pub fn extension(&self, name: &str) -> Result<Vec<u8>, WorldError> {
+        if !self.description.extension_file(name) {
+            return Err(invalid(format!(
+                "{name}: not a file of an extension the world uses"
+            )));
+        }
+        self.read(name)
+    }
+
+    /// The picture of the route `id`, if the world gives it one of its own
+    /// (`ORQWA_route_previews`): a PNG of at most 8 MiB, as the preview is.
+    ///
+    /// # Errors
+    /// [`WorldError`] if the picture it names cannot be read, or is no such PNG.
+    pub fn route_preview(&self, id: &str) -> Result<Option<Vec<u8>>, WorldError> {
+        let Some(name) = self
+            .description
+            .extensions
+            .get(ROUTE_PREVIEWS)
+            .and_then(|pictures| pictures.get(id))
+            .and_then(Value::as_str)
+        else {
+            return Ok(None);
+        };
+        let bytes = self.extension(name)?;
+        if bytes.len() as u64 > MAX_PREVIEW_BYTES {
+            return Err(invalid(format!("{name}: larger than the preview may be")));
+        }
+        image(&mut bytes.as_slice(), true).map_err(|e| prefixed(name, e))?;
+        Ok(Some(bytes))
     }
 
     /// The bytes of an image the description names: the preview, a sky panorama or a texture.

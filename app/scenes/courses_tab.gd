@@ -646,7 +646,12 @@ func _add_group(group: Dictionary) -> void:
 		card.custom_minimum_size.x = width
 		var course_path: String = course["path"]
 		if not _maps.has(course_path):
-			_maps[course_path] = _orqwa.course_preview(course_path)
+			# A world's card shows its cover; each route's own picture is on its page.
+			_maps[course_path] = (
+				_orqwa.world_preview(course_path)
+				if course.has("routes")
+				else _orqwa.course_preview(course_path)
+			)
 		card.set_map(_maps[course_path])
 		card.pressed.connect(_open_card.bind(course))
 		cards.add_child(card)
@@ -656,7 +661,7 @@ func _add_group(group: Dictionary) -> void:
 func _open_card(card: Dictionary) -> void:
 	if card.has("routes"):
 		var path: String = card["path"]
-		world_opened.emit(card, _orqwa.course_preview(path))
+		world_opened.emit(card, _orqwa.world_preview(path))
 	else:
 		course_opened.emit(card)
 
