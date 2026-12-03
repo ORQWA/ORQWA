@@ -264,7 +264,8 @@ func _ready() -> void:
 		var series: String = entry[0]
 		var key_name: String = entry[1]
 		var key_color: Color = entry[2]
-		var key: Button = _legend_key(series, key_name, key_color)
+		# The choice holds for the other rides until the screen closes.
+		var key: Button = _chart.legend_key(series, key_name, key_color)
 		_legend[series] = key
 		legend.add_child(key)
 	_detail.add_child(legend)
@@ -312,39 +313,6 @@ func _ready() -> void:
 	_actions.hide()
 	right_rows.add_child(_actions)
 	_apply_embedded()
-
-
-## A legend key in the series' colour that hides its line from the chart and shows it again;
-## a hidden one is dimmed. The choice holds for the other rides until the screen closes.
-func _legend_key(series: String, key_name: String, key_color: Color) -> Button:
-	var key: Button = Button.new()
-	key.toggle_mode = true
-	key.button_pressed = true
-	# Without a button's padding, so the keys line up with the chart as labels would.
-	for state: String in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
-		key.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	key.focus_mode = Control.FOCUS_NONE
-	key.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	# As `UiTheme.caption()`: translated before upper-casing.
-	key.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	key.text = tr(key_name).to_upper()
-	key.tooltip_text = tr("Show or hide in the chart")
-	key.add_theme_font_size_override("font_size", 11)
-	_color_key(key, key_color)
-	key.toggled.connect(
-		func(shown: bool) -> void:
-			_chart.set_shown(series, shown)
-			_color_key(key, key_color)
-	)
-	return key
-
-
-func _color_key(key: Button, key_color: Color) -> void:
-	var color: Color = key_color if key.button_pressed else Color(UiTheme.MUTED, 0.4)
-	for state: String in [
-		"font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"
-	]:
-		key.add_theme_color_override(state, color)
 
 
 func _apply_embedded() -> void:

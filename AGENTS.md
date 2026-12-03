@@ -19,12 +19,15 @@ override this wiki scope; do not invent a usage-guide section to satisfy it.
 Keep developer documentation, requirements, roadmap, ADRs and credits current too.
 
 - Run `make wiki-init` before reading/editing the wiki. Preserve all local changes.
-- Create or resume a wiki documentation branch before editing; do not work on a detached HEAD.
+- Create or resume a wiki documentation branch before editing, a new one per change, from the
+  published wiki (`origin/HEAD`); do not work on a detached HEAD.
 - Run `make wiki-prepare BRANCH=docs/<change>` to validate, commit and push the wiki branch.
-  Explicitly stage the new pointer with `git add wiki` and include the wiki comparison link
-  in the application PR. Do not stage unrelated application changes.
-- Never push directly to the published wiki branch. GitHub Actions publishes the prepared
-  revision after the application PR merges into `main`; any pointer reconciliation gets a PR.
+  Name it in the application PR's description on a line `Wiki: docs/<change>` and include the
+  wiki comparison link. Never commit the `wiki` pointer: two PRs' pointers never merge
+  ([ADR 0046](docs/adr/0046-conflict-free-prs.md)).
+  Do not stage unrelated application changes.
+- Never push directly to the published wiki branch. GitHub Actions publishes the named branch
+  after the application PR merges into `main`; the pointer then follows in a sync PR.
 - If checks, access or publication fail, preserve prepared work and report the remaining action.
   Do not claim publication succeeded without checking the workflow result.
 

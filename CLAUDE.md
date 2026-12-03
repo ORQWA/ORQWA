@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 ORQWA — offline-first, open-source (GPL-3.0) indoor cycling app. Read before working:
-[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md), [docs/PLAN.md](docs/PLAN.md), [docs/adr/](docs/adr/).
+[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) and [docs/requirements/](docs/requirements/),
+[docs/PLAN.md](docs/PLAN.md), [docs/adr/](docs/adr/).
 
 ## Environment — containers only
 
@@ -94,16 +95,20 @@ prose: use it on docs, the wiki and UI strings.
   and review images. Do not invent a usage-guide section to satisfy a general docs-update rule.
   When editing the wiki:
   Run `make wiki-init` before reading or editing guides. Preserve local changes; never reset
-  a dirty wiki checkout or edit on a detached HEAD: create/resume a documentation branch.
-  Run `make wiki-prepare BRANCH=docs/<change>`, explicitly stage `git add wiki`, and include
-  the wiki comparison link in the application PR. Never push to the published wiki branch:
-  the workflow publishes only after the application change reaches `main`.
+  a dirty wiki checkout or edit on a detached HEAD: create/resume a documentation branch, a new
+  one per change, from the published wiki (`origin/HEAD`). Run
+  `make wiki-prepare BRANCH=docs/<change>`, then put `Wiki: docs/<change>` on a line of its own
+  in the application PR's description, with the wiki comparison link. Never commit the `wiki`
+  pointer (ADR 0046). Never push to the published wiki branch: the workflow publishes the named
+  branch only after the application change reaches `main`.
   See [the wiki workflow](docs/development.md#usage-wiki) for setup and recovery.
 - **Update affected docs with the change, in the same PR.** Update only the documents whose
   subject changed; the wiki is affected only when rider usage instructions change, as scoped
   above. A change is not done until every affected doc says what the code now does: the usage
   wiki (`wiki/*.md`, only for usage changes), README,
-  `docs/PLAN.md`, `docs/REQUIREMENTS.md` (append-only), ADR amendments, `docs/CREDITS.md`,
+  `docs/PLAN.md`, requirements (append-only; new ones each a file
+  `docs/requirements/R<n>.md`, ID from `scripts/next-requirement.sh`, never added to
+  `docs/REQUIREMENTS.md`), ADR amendments, `docs/CREDITS.md`,
   `docs/OPEN-QUESTIONS.md` (remove what is settled), `art/README.md` and the skills in
   `.claude/skills/`.
 - **Every server ORQWA contacts is listed** in the wiki's

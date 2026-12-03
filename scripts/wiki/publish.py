@@ -1,4 +1,4 @@
-"""Publish only wiki history referenced by application main; reconcile its gitlink via a PR."""
+"""Publish the wiki history main pins and the merged PR names; reconcile main's gitlink via a PR."""
 
 import json
 import os
@@ -35,12 +35,15 @@ def identity(path):
     git(path, "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
 
 
-def publish_history(wiki, target, published_branch):
+def publish_history(wiki, targets, published_branch):
     """Merge locally first; a conflicting or rejected push never overwrites remote edits."""
     before = git(wiki, "rev-parse", f"origin/{published_branch}")
     git(wiki, "checkout", "--detach", before)
-    if not ancestor(wiki, target, before):
-        if ancestor(wiki, before, target):
+    for target in targets:
+        head = git(wiki, "rev-parse", "HEAD")
+        if ancestor(wiki, target, head):
+            continue
+        if ancestor(wiki, head, target):
             git(wiki, "merge", "--ff-only", target)
         else:
             try:
@@ -49,6 +52,17 @@ def publish_history(wiki, target, published_branch):
                 git(wiki, "merge", "--abort")
                 raise RuntimeError("Wiki merge conflict: reconcile the wiki preparation branch and retry") from None
     return before, git(wiki, "rev-parse", "HEAD")
+
+
+def named_revisions(wiki, branches):
+    """The prepared branches' commits; a missing branch was published and pruned by an earlier run."""
+    revisions = []
+    for branch in branches:
+        try:
+            revisions.append(git(wiki, "rev-parse", "--verify", f"refs/remotes/origin/{branch}^{{commit}}"))
+        except subprocess.CalledProcessError:
+            print(f"Wiki branch {branch} is gone: an earlier run published and deleted it")
+    return revisions
 
 
 def prune_branches(wiki, published):
@@ -100,7 +114,7 @@ WIKI_REMOTES = (
 )
 
 
-def publish(application_remote, api):
+def publish(application_remote, api, branches=()):
     # Work in disposable clones: local agent work and the workflow checkout remain untouched.
     with tempfile.TemporaryDirectory(prefix="orqwa-wiki-publish-") as directory:
         app = Path(directory) / "application"
@@ -124,7 +138,8 @@ def publish(application_remote, api):
             git(wiki, "fetch", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*")
             published_branch = git(wiki, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")
             git(wiki, "cat-file", "-e", f"{target}^{{commit}}")
-            before, published = publish_history(wiki, target, published_branch)
+            targets = [target, *named_revisions(wiki, branches)]
+            before, published = publish_history(wiki, targets, published_branch)
             failures = check(app)
             if failures:
                 raise RuntimeError("Wiki validation failed:\n" + "\n".join(failures))
@@ -170,4 +185,6 @@ if __name__ == "__main__":
     token = os.environ.get("GH_TOKEN")
     if not token:
         raise SystemExit("Pass the workflow's automatic GitHub token in GH_TOKEN")
-    publish(f"https://github.com/{repository}.git", GitHub(repository, token))
+    # The branches the merged PR named (scope.py), checked there to be docs/<change> branches.
+    branches = os.environ.get("WIKI_BRANCHES", "").split()
+    publish(f"https://github.com/{repository}.git", GitHub(repository, token), branches)

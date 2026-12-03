@@ -162,6 +162,61 @@ new format, the way glTF does:
   extension is required, ORQWA does not open the world and asks for an update instead.
 - The optional world extensions this version supports are specified below.
 
+#### `ORQWA_map`: the world's map
+
+The minimap and the course's picture draw a course's land from map data around its route
+(R70). A world is ridden offline (R282), so ORQWA fetches none for it: with this extension the
+world brings its own (R319). Optional, never required: an ORQWA without it, or a world whose map
+cannot be read, shows the route alone.
+
+```json
+"extensions_used": ["ORQWA_map"],
+"extensions": { "ORQWA_map": { "file": "ext/ORQWA_map/map.json" } }
+```
+
+`file` names a JSON file under `ext/ORQWA_map/`, points in the world's metres `[east, north]`
+as route points are, only for a world on Earth (`origin.located`):
+
+```json
+{
+  "areas": [{ "cover": "forest", "outer": [[[0, 0], [500, 0], [500, 400]]], "inner": [] }],
+  "buildings": [[[10, 10], [20, 10], [20, 18], [10, 18]]],
+  "roads": [{ "class": "major", "line": [[0, 0], [0, 900]] }],
+  "railways": [{ "line": [[40, 0], [40, 900]] }],
+  "waterways": [{ "width": 12, "line": [[-80, 0], [-80, 900]] }],
+  "places": [{ "name": "Brienz", "kind": "village", "at": [300, 800] }]
+}
+```
+
+- Every key is optional. `areas` are polygons: `outer` rings and `inner` holes, each of three
+  corners or more, closed or not. `cover` is one of `forest`, `meadow`, `farmland`, `orchard`,
+  `residential`, `industrial`, `commercial`, `public`, `water`, `rock`.
+- `buildings` are footprints. `roads` are centre lines with a `class`: `major`, `street`,
+  `service`, `track` or `path`. `waterways` are streams' centre lines, `width` in metres (4 if
+  left out). `places` name cities, towns and villages (`kind` `city`, `town`, `village`),
+  most important first.
+- A feature of a kind ORQWA does not know, or that it cannot read, is left out; keys it does
+  not know are ignored, so later versions of the map may carry more.
+
+#### `ORQWA_route_previews`: each route's own picture
+
+`preview.png` is the world's cover: its card in the library and its page show it, with every
+route on it. With this extension a route has a picture of its own for its page, showing only
+the route ridden (R317). Optional, never required: an ORQWA without it, a route the extension
+names no picture for, and a picture that cannot be read show the world's cover instead.
+
+```json
+"extensions_used": ["ORQWA_route_previews"],
+"extensions": { "ORQWA_route_previews": {
+  "interlaken-brienz": "ext/ORQWA_route_previews/interlaken-brienz.png"
+} }
+```
+
+- The extension's data maps route ids to files under `ext/ORQWA_route_previews/`. Ids it names
+  that no route has are ignored.
+- Each picture is a PNG of at most 8 MiB, drawn as `preview.png` is: 1072 × 640 pixels fills
+  the course card; other aspect ratios keep theirs.
+
 ### Sections and levels of detail
 
 A section is a part of the world within `radius` metres of its `center` [east, north,
