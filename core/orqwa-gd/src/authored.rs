@@ -2,7 +2,7 @@
 //! axes (x east, y up, z south), and its parts as the scene takes them.
 
 use godot::prelude::*;
-use orqwa_app::authored::{Description, Lod, Part, Sky, WorldInfo};
+use orqwa_app::authored::{ASSET_FADE, Description, Lod, Part, Sky, WorldInfo};
 
 fn colour([r, g, b]: [f64; 3]) -> Color {
     #[allow(clippy::cast_possible_truncation)] // colours in 0–1
@@ -27,10 +27,24 @@ fn lods(lods: &[Lod]) -> VarArray {
         .collect()
 }
 
+fn fade_width(world: &Description, name: &str, lods: &[Lod]) -> Option<f64> {
+    if !matches!(
+        lods,
+        [Lod {
+            until_m: Some(_),
+            ..
+        }]
+    ) {
+        return None;
+    }
+    let width = world.extensions.get(ASSET_FADE)?.get(name)?.as_f64()?;
+    (1.0..=50.0).contains(&width).then_some(width)
+}
+
 /// The description of the world being ridden: `{name, environment: {sun: {elevation_deg,
 /// azimuth_deg, colour, energy}, ambient: {colour, energy}, sky: {kind: "atmosphere", clouds,
 /// overcast} or {kind: "panorama", image, energy}, fog: {colour, density} or empty},
-/// sections: [{center, radius, lods: [{file, until_m}], instances}], assets: [{name, lods}],
+/// sections: [{center, radius, lods: [{file, until_m}], instances}], assets: [{name, lods, fade_m}],
 /// horizon}`, `center` in the scene's axes, `instances` and `horizon` empty without.
 pub fn description(world: &Description) -> VarDictionary {
     let environment = &world.environment;
@@ -66,7 +80,11 @@ pub fn description(world: &Description) -> VarDictionary {
         .assets
         .iter()
         .map(|asset| {
-            vdict! { "name" => asset.name.as_str(), "lods" => &lods(&asset.lods) }.to_variant()
+            let fade_m = fade_width(world, &asset.name, &asset.lods).unwrap_or_default();
+            vdict! {
+                "name" => asset.name.as_str(), "lods" => &lods(&asset.lods), "fade_m" => fade_m
+            }
+            .to_variant()
         })
         .collect();
     vdict! {

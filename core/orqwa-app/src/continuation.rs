@@ -483,7 +483,7 @@ mod tests {
             in_progress: true,
             ..crate::library::CourseQuery::default()
         };
-        assert_eq!(app.course_library(&query).groups[0].courses.len(), 1);
+        assert_eq!(app.course_library(&query).groups[0].cards.len(), 1);
         let other = app
             .save_profile(
                 None,
@@ -497,7 +497,7 @@ mod tests {
         assert!(app.continuation_point().is_none());
         assert_eq!(app.course_library(&query).groups, []);
         app.select_profile(&original).unwrap();
-        assert_eq!(app.course_library(&query).groups[0].courses.len(), 1);
+        assert_eq!(app.course_library(&query).groups[0].cards.len(), 1);
         let path = app.course.clone().unwrap();
         app.rename_course(&path, "New course name").unwrap();
         assert!(app.continuation_point().is_some());

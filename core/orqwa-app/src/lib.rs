@@ -806,7 +806,7 @@ pub struct App {
     world_plan: WorldPlan,
     /// The course file of the loaded route, once it is one.
     course: Option<PathBuf>,
-    /// Whether the loaded course is ridden the other way, from its end to its start (R313).
+    /// Whether the loaded course is ridden the other way, from its end to its start (R316).
     reversed: bool,
     /// The route key of the course being written to the library, until it is there.
     saving: Option<String>,
@@ -1226,7 +1226,7 @@ impl App {
     }
 
     /// Opens a course as [`App::open_course`] does, `reversed` to ride it the other way, from
-    /// its end to its start (R313): a course file's track or a world's route, under the same
+    /// its end to its start (R316): a course file's track or a world's route, under the same
     /// name, with records of its own. A video course is ridden along its video, never reversed.
     pub fn open_course_reversed(&mut self, path: PathBuf, reversed: bool) {
         if self.group.is_some() {
@@ -1238,7 +1238,7 @@ impl App {
         }
     }
 
-    /// Whether the loaded course is ridden the other way (R313).
+    /// Whether the loaded course is ridden the other way (R316).
     #[must_use]
     pub fn loaded_reversed(&self) -> bool {
         self.reversed
@@ -2678,7 +2678,7 @@ impl App {
         // The land beyond the corridor needs only coarse tiles, a few for the whole view.
         let mut distant = terrain(TileSource::distant());
         // A library course's world may be kept, and is kept once built (R101). One ridden the
-        // other way is built along it each time: a world holds its route's order (R313).
+        // other way is built along it each time: a world holds its route's order (R316).
         let kept = self
             .course
             .clone()
@@ -3826,7 +3826,7 @@ impl App {
     /// next tick. Returns whether the ride is paused afterwards.
     pub fn set_paused(&mut self, paused: bool) -> bool {
         // A scene's automatic wait must not resume a ride whose world cannot be finished.
-        if !paused && self.builds.failed && self.view == View::World {
+        if !paused && self.world_blocks_resume() {
             return self.is_paused();
         }
         let Some(active) = &mut self.ride else {
@@ -3848,6 +3848,12 @@ impl App {
     #[must_use]
     pub fn is_paused(&self) -> bool {
         self.ride.as_ref().is_some_and(|active| active.paused)
+    }
+
+    /// Whether a failed world prevents resuming the current ride.
+    #[must_use]
+    pub fn world_blocks_resume(&self) -> bool {
+        self.builds.failed && self.view == View::World
     }
 
     /// Changes trainer difficulty and descent mode of the current ride (R48).
@@ -5165,7 +5171,7 @@ fn poll_sensor(
 /// A course's route `imported` again, named as the course `carried` it. Older shared courses
 /// may know their country without having bundled the border tiles: a single known country
 /// gives a useful offline fallback for the side traffic keeps to.
-/// A course file's GPX as it is ridden: as it is, or the other way if `reversed` (R313).
+/// A course file's GPX as it is ridden: as it is, or the other way if `reversed` (R316).
 ///
 /// # Errors
 /// [`Kind::PrepareCourse`] if the GPX cannot be reversed.
@@ -5623,7 +5629,7 @@ mod tests {
         run_until(&mut app, |event| matches!(event, AppEvent::RouteLoaded(_)));
         assert!(app.loaded_reversed());
         let route = app.route().unwrap();
-        // From the course's end, down its climb, under the same name (R313).
+        // From the course's end, down its climb, under the same name (R316).
         assert!(route.position(Meters(0.0)).lat > 46.0 + 1100.0 / 111_195.0);
         assert!(route.grade_at(Meters(500.0)).0 < -1.0);
         assert_eq!(route.name(), Some("Hill"));
@@ -6853,7 +6859,11 @@ mod tests {
         };
         let gallery = app.course_library(&query);
 
-        let courses = &gallery.groups[0].courses;
+        let courses: Vec<_> = gallery.groups[0]
+            .cards
+            .iter()
+            .map(|card| &card.summary)
+            .collect();
         let names: Vec<&str> = courses
             .iter()
             .map(|c| c.entry.manifest.name.as_str())
@@ -6873,7 +6883,8 @@ mod tests {
             ..app.profile().profile.clone()
         };
         app.save_profile(Some(&id), stronger).unwrap();
-        let after = app.course_library(&query).groups[0].courses[0]
+        let after = app.course_library(&query).groups[0].cards[0]
+            .summary
             .estimated
             .unwrap();
         assert!(

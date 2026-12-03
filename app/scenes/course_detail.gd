@@ -52,7 +52,7 @@ var _log: PreparationLog = PreparationLog.new()
 var _status: Label = Label.new()
 ## Asks Android to let ORQWA read a synced course video (R149), where it may not yet.
 var _videos_button: Button = Button.new()
-## Rides the course the other way, from its end to its start (R313); never a video course.
+## Rides the course the other way, from its end to its start (R316); never a video course.
 var _reverse: CheckButton = CheckButton.new()
 ## Turns beside the status while the route is prepared: climbs, records, the estimated time
 ## and Ride wait for it.
@@ -423,13 +423,12 @@ func _open_editor() -> void:
 	_edit_dialog.edit(_orqwa, course_name, video, loaded)
 
 
-## A world's route is named by its author and goes with its world (R282); a course is the
-## rider's own.
+## A world's route keeps its author's name. Deleting the world is handled on its own page.
 func _show_world(world: Dictionary) -> void:
 	_world.visible = not world.is_empty()
 	_title.set_editable(world.is_empty())
+	_delete_button.visible = world.is_empty()
 	if world.is_empty():
-		_confirm_delete.dialog_text = tr("Its file is deleted; your rides on it are kept.")
 		return
 	var parts: PackedStringArray = PackedStringArray()
 	var version: String = world["version"]
@@ -440,11 +439,6 @@ func _show_world(world: Dictionary) -> void:
 		parts.append(tr("By %s") % publisher)
 	parts.append(tr("Licence: %s") % world["licence"])
 	_world.text = " · ".join(parts)
-	var routes: PackedStringArray = world["routes"]
-	_confirm_delete.dialog_text = (
-		tr("Deleting it deletes the world %s with all its routes: %s. Your rides on them are kept.")
-		% [world_name, ", ".join(routes)]
-	)
 
 
 func _rename(new_name: String) -> void:

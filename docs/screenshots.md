@@ -73,6 +73,14 @@ profile plain or coloured by gradient, as chosen in the rider's profile.
 | ![A moment of the ride: a climb record on its card](images/app/ride-moment.png) | ![A friend's group connection dropped, on the same card in red](images/app/ride-group-away.png) |
 | ![Group riders, map markers and gaps](images/groups/riders.jpg) | ![Assisted group ride summary](images/groups/assisted-summary.png) |
 
+| Paused workout | Closing during a recording |
+|---|---|
+| ![Paused banner](images/app/ride-paused-banner.png) | ![Quit confirmation](images/app/quit-ride.png) |
+
+| Ride settings on a 3D course | During a paused workout | German |
+|---|---|---|
+| ![Settings on a 3D course](images/app/ride-settings.jpg) | ![Ride settings during a paused workout](images/app/ride-settings-en.png) | ![Ride settings during a paused workout in German](images/app/ride-settings-de.png) |
+
 Video footage: “Le petit Menglonnais” by [Fred Van Gestel](https://cycling.vangestel.online/indoor/videos/france/le-petit-menglonnais/),
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). That screenshot has the
 same licence; the footage is used only in documentation.
@@ -120,12 +128,14 @@ Use **Filters → Progress → In progress** to find the active rider's saved co
 |---|---|
 | ![Progress beside the existing course filters](images/app/courses-filters.png) | ![Compact progress filter](images/continuation/courses-filters-compact-de.png) |
 
-Use **Type → World** for routes from world files. Their cards carry a **World** pill beside
-the name and show the countries supplied by the author. Square covers keep rounded corners.
+Use **Type → World** to find imported worlds. Each file has one card with its cover, route
+count and combined figures. Open it to choose a route. Square covers keep rounded corners.
 
 | World filter | German |
 |---|---|
 | ![World filter, rounded cover and country](images/worlds/library-filter-en.png) | ![Welt filter and country](images/worlds/library-filter-de.png) |
+
+![World summary and route picker](images/worlds/route-list-en.png)
 
 ![Group ride activity previews and invitations](images/groups/lobby-en.png)
 

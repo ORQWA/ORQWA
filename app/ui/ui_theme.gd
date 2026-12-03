@@ -206,21 +206,59 @@ static func accent_button() -> StyleBoxFlat:
 ## when pressed. Disabled, it looks like any other disabled button. The boxes keep the
 ## theme's margins so the button stays the size of its neighbours.
 static func danger_button(button: Button) -> void:
-	button.add_theme_stylebox_override("normal", _button_box(Color(DANGER, 0.2)))
-	button.add_theme_stylebox_override("hover", _button_box(Color(DANGER, 0.34)))
-	button.add_theme_stylebox_override("pressed", _button_box(Color(DANGER, 0.85)))
-	var light: Color = DANGER.lightened(0.45)
+	_tint_button(button, DANGER)
+
+
+## Marks a positive ride action in the same style as the destructive buttons.
+static func success_button(button: Button) -> void:
+	_tint_button(button, SUCCESS)
+
+
+## Uses the accent for actions that move between ride settings and the ride.
+static func navigation_button(button: Button) -> void:
+	_tint_button(button, ACCENT)
+
+
+## Separates groups of actions without competing with the buttons.
+static func vertical_divider() -> VSeparator:
+	var divider: VSeparator = VSeparator.new()
+	var line: StyleBoxLine = StyleBoxLine.new()
+	line.color = Color(TEXT, 0.16)
+	line.vertical = true
+	divider.add_theme_stylebox_override("separator", line)
+	return divider
+
+
+static func _tint_button(button: Button, color: Color) -> void:
+	var ring: StyleBoxFlat = focus_ring()
+	ring.border_color = color
+	button.add_theme_stylebox_override("focus", ring)
+	button.add_theme_stylebox_override("normal", _button_box(Color(color, 0.2)))
+	button.add_theme_stylebox_override("hover", _button_box(Color(color, 0.34)))
+	button.add_theme_stylebox_override("pressed", _button_box(Color(color, 0.85)))
+	var light: Color = color.lightened(0.45)
 	# Dialogs focus their OK button, which then draws in the focus colours.
 	for state: String in ["font_color", "font_focus_color", "font_hover_color"]:
 		button.add_theme_color_override(state, light)
 	# Icons are drawn near-white and tinted by these.
 	for state: String in ["icon_normal_color", "icon_focus_color", "icon_hover_color"]:
 		button.add_theme_color_override(state, light)
+	button.add_theme_color_override("font_pressed_color", Color(PANEL, 1.0))
+	button.add_theme_color_override("icon_pressed_color", Color(PANEL, 1.0))
 
 
 ## A button background for use over the 3D scene, as dark as the HUD panels.
 static func hud_button() -> StyleBoxFlat:
 	return _button_box(PANEL)
+
+
+## Persistent ride status over the course, with enough contrast in bright scenes.
+static func pause_banner() -> StyleBoxFlat:
+	var box: StyleBoxFlat = panel(0.97)
+	box.border_color = Color(WARNING, 0.7)
+	box.content_margin_top = 6
+	box.content_margin_bottom = 6
+	return box
 
 
 ## The slim bar of icon buttons over the 3D scene (#189).

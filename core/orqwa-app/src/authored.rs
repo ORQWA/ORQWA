@@ -19,7 +19,7 @@ pub mod copies;
 pub mod cutout;
 
 /// The world file format, for the scene to read descriptions with.
-pub use orqwa_storage::world::{Description, Lod, Sky};
+pub use orqwa_storage::world::{ASSET_FADE, Description, Lod, Sky};
 
 /// Between a world file's path and a route's id in the path naming a world's route.
 const ROUTE_MARK: char = '#';
@@ -154,7 +154,7 @@ pub fn trust() -> world::Trust {
     world::Trust::builtin()
 }
 
-/// Opens the route `which` of a world file for riding, the other way if `reversed` (R313).
+/// Opens the route `which` of a world file for riding, the other way if `reversed` (R316).
 ///
 /// # Errors
 /// A readable message if the file or its route cannot be read.

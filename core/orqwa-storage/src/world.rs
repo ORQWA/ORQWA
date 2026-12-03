@@ -367,7 +367,10 @@ impl Part {
 }
 
 /// The world extensions this ORQWA knows; an optional one it does not know is ignored.
-pub const KNOWN_EXTENSIONS: &[&str] = &[];
+pub const KNOWN_EXTENSIONS: &[&str] = &[ASSET_FADE];
+
+/// Optional distance fades for sets of authored cutout instances.
+pub const ASSET_FADE: &str = "ORQWA_asset_fade";
 const MAX_EXTENSIONS: usize = 64;
 
 impl Description {

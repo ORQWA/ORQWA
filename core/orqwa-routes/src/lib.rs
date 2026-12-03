@@ -104,7 +104,7 @@ pub fn route_name(xml: &str) -> Option<String> {
     gpx::parse(xml).ok()?.name
 }
 
-/// The GPX `xml` ridden the other way (R313): its points in reverse order, with their
+/// The GPX `xml` ridden the other way (R316): its points in reverse order, with their
 /// elevations and its name. Their times are left out, as they would run backwards.
 ///
 /// # Errors

@@ -147,7 +147,7 @@ fn a_world_file_is_imported_whole_and_each_route_is_a_ride() {
     assert_eq!(countries[0].code, "CH");
     assert_eq!(countries[0].names["de"], "Schweiz");
 
-    // Countries are per route and participate in the same offline search and filters.
+    // A country from one route finds the whole world's card in the offline library.
     let query = CourseQuery {
         kinds: vec![CourseKind::World],
         countries: vec!["CH".into()],
@@ -163,8 +163,12 @@ fn a_world_file_is_imported_whole_and_each_route_is_a_ride() {
     assert_eq!(gallery.groups.len(), 1);
     assert_eq!(gallery.groups[0].group, Group::Country(Some("CH".into())));
     assert_eq!(gallery.groups[0].label, "Schweiz");
-    assert_eq!(gallery.groups[0].courses.len(), 1);
-    assert_eq!(gallery.groups[0].courses[0].entry.path, first);
+    assert_eq!(gallery.groups[0].cards.len(), 1);
+    let card = &gallery.groups[0].cards[0];
+    assert_eq!(card.summary.entry.manifest.name, "Lake");
+    assert!((card.summary.entry.manifest.length_m - 800.0).abs() < 1e-6);
+    assert_eq!(card.routes.len(), 2);
+    assert!(card.routes.iter().any(|route| route.entry.path == first));
 
     // A new version of the same world replaces it; a broken file is refused whole.
     app.import_course(world(&dir, "Lake", "1.1", true));
@@ -374,7 +378,7 @@ fn a_worlds_route_is_ridden_the_other_way_from_its_end() {
     app.open_course_reversed(climb.path.clone(), true);
     run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
     let route = app.route().unwrap();
-    // Down the authored 4 % from the route's top, as authored otherwise (R283, R313).
+    // Down the authored 4 % from the route's top, as authored otherwise (R283, R316).
     assert!((route.grade_at(Meters(200.0)).0 + 4.0).abs() < 1e-6);
     let start = route.position(Meters(0.0));
     let (east, north) =
