@@ -1,6 +1,7 @@
 # ORQWA — Architecture & Plan
 
-See [REQUIREMENTS.md](REQUIREMENTS.md) for requirement IDs and [adr/](adr/) for decisions.
+See [REQUIREMENTS.md](REQUIREMENTS.md) and [requirements/](requirements/) for requirement IDs
+and [adr/](adr/) for decisions.
 
 ## Architecture
 
