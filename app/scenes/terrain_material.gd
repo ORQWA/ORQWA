@@ -35,6 +35,12 @@ static func set_tree_density(material: ShaderMaterial, density: float) -> void:
 	material.set_shader_parameter("canopy_full", full)
 
 
+## Whether forest edges wander at a finer scale too: High and Ultra, which can afford a second
+## noise lookup along every wood's edge (R320).
+static func set_forest_edge_detail(material: ShaderMaterial, detail: bool) -> void:
+	material.set_shader_parameter("forest_edge_detail", 1.0 if detail else 0.0)
+
+
 ## Tells the ground where the woods are thinned (R146): `distances` as
 ## `OrqwaApp.route_distances()` gives them, empty without a route.
 static func set_route_distances(material: ShaderMaterial, distances: Dictionary) -> void:

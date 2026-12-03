@@ -445,6 +445,7 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 	_set_distance(distance)
 	var tree_density: float = _quality["tree_density"]
 	TerrainMaterial.set_tree_density(_terrain_material, tree_density)
+	TerrainMaterial.set_forest_edge_detail(_terrain_material, name in ["high", "ultra"])
 	# A course may already be uploaded when settings change before the next ride.
 	if (
 		previous_density != _quality["tree_density"]
