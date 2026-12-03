@@ -253,6 +253,23 @@ pub async fn course_map(
     )))
 }
 
+/// The map of the land `map` holds around `route`, drawn as a course's map is: a world's own map
+/// (`ORQWA_map`), with nothing to fetch. `None` for an empty map.
+#[must_use]
+pub fn course_map_of(route: &Route, map: &MapData) -> Option<Box<CourseMap>> {
+    if map.areas.is_empty() && map.roads.is_empty() && map.waterways.is_empty() {
+        return None;
+    }
+    let projection = LocalProjection::for_route(route);
+    let track: Vec<_> = route
+        .points()
+        .iter()
+        .map(|p| projection.project(p.lat, p.lon))
+        .collect();
+    let frame = Frame::around(&track)?;
+    Some(Box::new(course_map::build(map, &projection, &track, frame)))
+}
+
 /// The countries the route through `points` (latitude, longitude) passes (#230), from map
 /// tiles cached under `cache_dir`, downloaded unless `offline`. `None` if the tiles are not to
 /// be had, so that they are looked up again later.

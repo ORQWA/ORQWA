@@ -703,7 +703,7 @@ msgstr ""
 msgid "By gradient: green down, yellow flat, red up"
 msgstr ""
 
-#: app/scenes/devices_tab.gd app/scenes/history_screen.gd app/ui/ride_devices.gd app/ui/workout_editor.gd core/orqwa-app/src/hud.rs
+#: app/scenes/devices_tab.gd app/scenes/history_screen.gd app/scenes/ride_screen.gd app/ui/ride_devices.gd app/ui/workout_editor.gd core/orqwa-app/src/hud.rs
 msgid "Cadence"
 msgstr ""
 
@@ -3595,7 +3595,7 @@ msgstr ""
 msgid "Show QR code"
 msgstr ""
 
-#: app/scenes/history_screen.gd
+#: app/scenes/ride_chart.gd
 msgid "Show or hide in the chart"
 msgstr ""
 

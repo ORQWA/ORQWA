@@ -241,7 +241,7 @@ func _refresh_world() -> void:
 		_show_gallery()
 	else:
 		var path: String = card["path"]
-		_show_world_card(card, _orqwa.course_preview(path))
+		_show_world_card(card, _orqwa.world_preview(path))
 
 
 func _back_from_course() -> void:

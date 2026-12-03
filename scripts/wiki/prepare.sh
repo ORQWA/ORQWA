@@ -39,7 +39,9 @@ if ! git -C wiki diff --cached --quiet; then
 fi
 git -C wiki push --set-upstream origin "HEAD:refs/heads/$branch"
 echo 'Wiki changes prepared; published pages have not changed.'
-echo 'Stage the application pointer explicitly: git add wiki'
+# Not the pointer: two PRs' pointers never merge (ADR 0046). Main publishes the named branch.
+echo "Name the branch in the application PR's description, on a line of its own:"
+echo "Wiki: $branch"
 published_revision="$(git -C wiki rev-parse "origin/$published")"
 prepared_revision="$(git -C wiki rev-parse HEAD)"
 echo "Review: https://github.com/ORQWA/ORQWA/wiki/_compare/$published_revision...$prepared_revision"

@@ -1032,7 +1032,8 @@ the parts and how to remove Android support again.
 
 - Contributor conventions: [CLAUDE.md](../CLAUDE.md)
 - Architecture decisions: [adr/](adr/)
-- Roadmap: [PLAN.md](PLAN.md); requirements: [REQUIREMENTS.md](REQUIREMENTS.md)
+- Roadmap: [PLAN.md](PLAN.md); requirements: [REQUIREMENTS.md](REQUIREMENTS.md) up to R319, then
+  one file each in [requirements/](requirements/) (`scripts/next-requirement.sh` gives the ID)
 - Third-party assets and their licences: [CREDITS.md](CREDITS.md)
 - Translating the app: [translating.md](translating.md)
 
@@ -1065,8 +1066,10 @@ and `python3 -m unittest discover -s scripts/wiki -p 'test_*.py'` directly.
 For linked worktrees, `scripts/dev.sh` also mounts the shared Git metadata read-only, so
 validation can read the checkout's index without changing the original workspace.
 
-1. Initialize the wiki and create a branch before editing:
-   `make wiki-init`, then `git -C wiki switch -c docs/my-change`.
+1. Initialize the wiki and create a branch from the published wiki before editing:
+   `make wiki-init`, then `git -C wiki fetch origin` and
+   `git -C wiki switch -c docs/my-change origin/HEAD`. Use a new name for each change: `main`
+   publishes the branches merged PRs named while they exist.
    Resume an existing branch with `git -C wiki switch docs/my-change`.
 2. Update affected guides, with navigation and screenshots only where needed. Wiki filenames are
    GitHub page names. Use absolute `https://github.com/ORQWA/ORQWA/wiki/<page>` links, and
@@ -1075,12 +1078,16 @@ validation can read the checkout's index without changing the original workspace
 3. Run `make wiki-prepare BRANCH=docs/my-change`. It validates, commits wiki changes and
    pushes only the preparation branch; it never updates published pages. Name it `docs/<change>`
    and keep it until publication: the publisher then deletes it.
-4. Explicitly stage `git add wiki` in the application PR and include the comparison link
-   printed by preparation. Wiki commits are separate from application commits; review both.
-5. After merge into application `main`, the **Wiki** workflow publishes the pinned wiki
-   revision. Existing published edits are preserved by merging. If this creates a different
-   commit, automation opens or updates `docs: sync published wiki revision`, changing only
-   the submodule pointer. Review and merge that PR normally; it does not republish changes.
+4. Name the branch in the application PR's description, on a line of its own:
+   `Wiki: docs/my-change`, and include the comparison link printed by preparation. Don't
+   commit the `wiki` pointer: two PRs' pointers never merge, so the PR check fails a PR that
+   changes it ([ADR 0046](adr/0046-conflict-free-prs.md)); `.gitmodules` keeps `git add -A`
+   from picking it up. The **Wiki** check merges the branch into the published wiki and
+   validates the result, and reruns when the description changes.
+5. After merge into application `main`, the **Wiki** workflow publishes the named branch.
+   Existing published edits are preserved by merging. Automation then opens or updates
+   `docs: sync published wiki revision`, changing only the submodule pointer. Merge that PR
+   when convenient; it does not republish changes and conflicts with nothing.
 
 ### GitHub setup
 
@@ -1101,14 +1108,16 @@ automatic token.
 
 The publisher validates documentation before pushing and never force-pushes the published
 wiki branch. On conflicts, preserve both histories: fetch the wiki, merge its published branch
-into the preparation branch, resolve the pages, prepare again and submit the new pointer in
-an application PR. The published branch is currently `master`; tooling discovers its default
-branch rather than assuming it is named `main`.
+into the preparation branch, resolve the pages and prepare again. If the application change is
+merged already, the next push to `main`, or a manual run, publishes the branch. The published
+branch is currently `master`; tooling discovers its default branch rather than assuming it is
+named `main`.
 
 For transient failures or a failed PR creation after successful publication, rerun **Wiki**
-using **Run workflow**. Each attempt reads the latest application `main`, publishes only its
-pinned history, and reuses one pointer PR. A retry creates no changes when both repositories
-are synchronized. The only branch automation may replace with a lease is its own
-`automation/wiki-sync` branch; it never replaces user preparation branches. After publishing,
-it deletes `docs/*` wiki branches whose commits are all published, so their commits stay
-reachable from the published branch; a branch that gained commits meanwhile is kept.
+using **Run workflow**. Each attempt reads the latest application `main`, publishes its
+pinned history and the branches recently merged PRs named that still exist, and reuses one
+pointer PR. A retry creates no changes when both repositories are synchronized. The only
+branch automation may replace with a lease is its own `automation/wiki-sync` branch; it never
+replaces user preparation branches. After publishing, it deletes `docs/*` wiki branches whose
+commits are all published, so their commits stay reachable from the published branch; a branch
+that gained commits meanwhile is kept.
