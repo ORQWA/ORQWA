@@ -198,6 +198,25 @@ as route points are, only for a world on Earth (`origin.located`):
 - A feature of a kind ORQWA does not know, or that it cannot read, is left out; keys it does
   not know are ignored, so later versions of the map may carry more.
 
+#### `ORQWA_route_previews`: each route's own picture
+
+`preview.png` is the world's cover: its card in the library and its page show it, with every
+route on it. With this extension a route has a picture of its own for its page, showing only
+the route ridden (R317). Optional, never required: an ORQWA without it, a route the extension
+names no picture for, and a picture that cannot be read show the world's cover instead.
+
+```json
+"extensions_used": ["ORQWA_route_previews"],
+"extensions": { "ORQWA_route_previews": {
+  "interlaken-brienz": "ext/ORQWA_route_previews/interlaken-brienz.png"
+} }
+```
+
+- The extension's data maps route ids to files under `ext/ORQWA_route_previews/`. Ids it names
+  that no route has are ignored.
+- Each picture is a PNG of at most 8 MiB, drawn as `preview.png` is: 1072 × 640 pixels fills
+  the course card; other aspect ratios keep theirs.
+
 ### Sections and levels of detail
 
 A section is a part of the world within `radius` metres of its `center` [east, north,

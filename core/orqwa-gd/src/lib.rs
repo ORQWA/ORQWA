@@ -1878,6 +1878,16 @@ impl OrqwaApp {
             .unwrap_or_default()
     }
 
+    /// The cover of the world the route at `path` belongs to (R282): a PNG, empty without one.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    #[allow(clippy::unused_self)] // a #[func] is called on the node
+    fn world_preview(&self, path: GString) -> PackedByteArray {
+        App::world_preview(Path::new(&path.to_string()))
+            .map(|png| PackedByteArray::from(png.as_slice()))
+            .unwrap_or_default()
+    }
+
     /// Whether the course at `path` is to get a new map picture (#203): it has none, or one of
     /// its route's corridor only.
     #[func]

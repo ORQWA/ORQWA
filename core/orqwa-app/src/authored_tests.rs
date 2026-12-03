@@ -45,18 +45,25 @@ fn glb() -> Vec<u8> {
     out
 }
 
+/// A world's cover and a route's own picture: PNGs as far as a world file's checks read them.
+const COVER: &[u8] = b"\x89PNG\r\n\x1a\ncover";
+const CLIMB_PICTURE: &[u8] = b"\x89PNG\r\n\x1a\nclimb";
+
 /// A world of two routes north from 2 km east of its origin: a flat one and one climbing 4 %.
 fn world(dir: &Path, name: &str, version: &str, located: bool) -> PathBuf {
-    world_with_map(dir, name, version, located, None)
+    world_with(dir, name, version, located, None, false)
 }
 
-/// A world as [`world`] makes it, with its own map (`ORQWA_map`) if `map` is given.
-fn world_with_map(
+/// A world as [`world`] makes it, with its own map (`ORQWA_map`) if `map` is given, and with
+/// `pictures` a cover ([`COVER`]) and the climb's own picture ([`CLIMB_PICTURE`],
+/// `ORQWA_route_previews`).
+fn world_with(
     dir: &Path,
     name: &str,
     version: &str,
     located: bool,
     map: Option<&serde_json::Value>,
+    pictures: bool,
 ) -> PathBuf {
     let folder = dir.join(format!("{name}-{version}"));
     let write = |file: &str, bytes: Vec<u8>| {
@@ -77,6 +84,10 @@ fn world_with_map(
     write("sections/0/lod0.glb", glb());
     if let Some(map) = map {
         write("ext/ORQWA_map/map.json", serde_json::to_vec(map).unwrap());
+    }
+    if pictures {
+        write("preview.png", COVER.to_vec());
+        write("ext/ORQWA_route_previews/climb.png", CLIMB_PICTURE.to_vec());
     }
     let countries = if located {
         json!([{"code": "CH", "names": {"en": "Switzerland", "de": "Schweiz"}}])
@@ -109,6 +120,13 @@ fn world_with_map(
     if map.is_some() {
         description["extensions_used"] = json!(["ORQWA_map"]);
         description["extensions"] = json!({"ORQWA_map": {"file": "ext/ORQWA_map/map.json"}});
+    }
+    if pictures {
+        description["preview"] = json!("preview.png");
+        description["extensions_used"] = json!(["ORQWA_route_previews"]);
+        description["extensions"] = json!({"ORQWA_route_previews": {
+            "climb": "ext/ORQWA_route_previews/climb.png"
+        }});
     }
     write("world.json", serde_json::to_vec(&description).unwrap());
     let file = dir.join(format!("{name}-{version}.oqx"));
@@ -386,7 +404,7 @@ fn a_worlds_own_map_is_its_routes_minimap_offline() {
     });
     let dir = temp_dir("world-map");
     let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
-    app.import_course(world_with_map(&dir, "Lake", "1.0", true, Some(&map)));
+    app.import_course(world_with(&dir, "Lake", "1.0", true, Some(&map), false));
     added(&mut app).unwrap();
     let flat = app
         .courses()
@@ -415,4 +433,28 @@ fn a_worlds_own_map_is_its_routes_minimap_offline() {
     app.shutdown();
     std::fs::remove_dir_all(dir).unwrap();
     std::fs::remove_dir_all(dir_plain).unwrap();
+}
+
+#[test]
+fn a_route_shows_its_own_picture_and_its_world_the_cover() {
+    let dir = temp_dir("world-pictures");
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    app.import_course(world_with(&dir, "Lake", "1.0", true, None, true));
+    added(&mut app).unwrap();
+    let route = |name: &str| {
+        app.courses()
+            .into_iter()
+            .find(|c| c.manifest.name.ends_with(name))
+            .unwrap()
+            .path
+    };
+    let (climb, flat) = (route("Up the hill"), route("Along the lake"));
+    // The climb has a picture of its own; the flat route, without one, shows the world's.
+    assert_eq!(App::course_preview(&climb).as_deref(), Some(CLIMB_PICTURE));
+    assert_eq!(App::course_preview(&flat).as_deref(), Some(COVER));
+    // The world's card and page show its cover, whichever route names it.
+    assert_eq!(App::world_preview(&climb).as_deref(), Some(COVER));
+    assert_eq!(App::world_preview(&flat).as_deref(), Some(COVER));
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
 }
