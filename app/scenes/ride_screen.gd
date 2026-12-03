@@ -79,7 +79,7 @@ var _workout_panel: WorkoutPanel = WorkoutPanel.new()
 var _backdrop: ColorRect = ColorRect.new()
 var _chart_panel: PanelContainer = PanelContainer.new()
 var _chart: RideChart = RideChart.new()
-## The live chart's legend by series, each key showing or hiding its line (R319).
+## The live chart's legend by series, each key showing or hiding its line (R322).
 var _legend: Dictionary[String, Button] = {}
 var _chart_left: float = 0.0
 ## A structured workout's steps above the chart, the part done dimmed.
