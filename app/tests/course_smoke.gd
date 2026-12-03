@@ -21,6 +21,8 @@ func _run() -> void:
 	await _courses_tab()
 	await _course_loading()
 	await _preparation_log()
+	_loading_page_moves()
+	_logo_spinner()
 	await _course_gallery()
 	await _card_widths()
 	if not _failed:
@@ -256,7 +258,7 @@ func _course_loading() -> void:
 	var page: CourseDetail = CourseDetail.new()
 	root.add_child(page)
 	page.bind(orqwa)
-	var spinner: Spinner = page.get("_spinner")
+	var spinner: LogoSpinner = page.get("_spinner")
 	var ride: Button = page.get("_ride_button")
 	var status: Label = page.get("_status")
 	var log: PreparationLog = page.get("_log")
@@ -336,6 +338,54 @@ func _preparation_log() -> void:
 	log.clear()
 	_check(not log.visible and log.steps().is_empty(), "cleared for the next course")
 	log.free()
+
+
+## A long preparation never looks frozen (R315): the spinner beside the status turns while the
+## world's scene is prepared, and until anything is counted the bar slides rather than stand
+## empty.
+func _loading_page_moves() -> void:
+	var orqwa: OrqwaApp = OrqwaApp.new()
+	root.add_child(orqwa)
+	var page: CourseDetail = CourseDetail.new()
+	root.add_child(page)
+	page.bind(orqwa)
+	var spinner: LogoSpinner = page.get("_spinner")
+	var bar: ProgressBar = page.get("_loading_bar")
+	page.show_scene_progress(0, 12)
+	_check(bar.visible and bar.indeterminate, "the bar slides before anything is counted")
+	_check(spinner.is_visible_in_tree(), "the spinner turns while the scene is prepared")
+	page.show_scene_progress(3, 12)
+	_check(
+		not bar.indeterminate and is_equal_approx(bar.value, 0.25),
+		"the bar fills once counting starts: %s" % bar.value
+	)
+	_check(spinner.is_visible_in_tree(), "the spinner keeps turning while counting")
+	page.finish_preparation()
+	_check(not bar.visible and not spinner.visible, "both go once the scene is ready")
+	page.free()
+	orqwa.free()
+
+
+## The spinner on the loading pages is ORQWA's own mark, its crank turning round the chainring
+## (R315), and it turns only while it is on screen.
+func _logo_spinner() -> void:
+	var logo: String = FileAccess.get_file_as_string("res://assets/brand/orqwa-logo-dark.svg")
+	var drawn: String = LogoSpinner.svg(LogoSpinner.REST_DEG)
+	var shapes: RegEx = RegEx.create_from_string('\\sd="([^"]+)"')
+	var found: Array[RegExMatch] = shapes.search_all(logo)
+	_check(found.size() == 5, "the mark's shapes are read: %d" % found.size())
+	for shape: RegExMatch in found:
+		_check(drawn.contains(shape.get_string(1)), "the spinner draws %s" % shape.get_string(1))
+	var still: Image = LogoSpinner.frame_texture(64, 0).get_image()
+	var turned: Image = LogoSpinner.frame_texture(64, LogoSpinner.FRAMES / 4).get_image()
+	_check(still.get_width() == 64 and not still.is_invisible(), "the mark is drawn")
+	_check(still.get_data() != turned.get_data(), "the crank turns")
+	var spinner: LogoSpinner = LogoSpinner.new()
+	root.add_child(spinner)
+	_check(spinner.is_processing(), "it turns while on screen")
+	spinner.hide()
+	_check(not spinner.is_processing(), "it rests while hidden")
+	spinner.free()
 
 
 ## The gallery's toolbar and chips (R67) ask the core for what the rider chose; clearing

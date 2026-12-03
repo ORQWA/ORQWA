@@ -52,9 +52,9 @@ var _log: PreparationLog = PreparationLog.new()
 var _status: Label = Label.new()
 ## Asks Android to let ORQWA read a synced course video (R149), where it may not yet.
 var _videos_button: Button = Button.new()
-## Turns beside the status while the route is prepared: climbs, records, the estimated time
-## and Ride wait for it.
-var _spinner: Spinner = Spinner.new()
+## Turns beside the status while the route, its world or its scene is prepared: climbs, records,
+## the estimated time and Ride wait for the route.
+var _spinner: LogoSpinner = LogoSpinner.new()
 var _delete_button: Button = Button.new()
 var _confirm_delete: ConfirmationDialog = ConfirmationDialog.new()
 ## A world's route (R282): its world, publisher and licence.
@@ -162,8 +162,8 @@ func show_scene_progress(done: int, total: int) -> void:
 	_preparing_scene = true
 	_ride_button.disabled = true
 	_set_continuation_disabled(true)
-	_loading_bar.value = float(done) / float(maxi(total, 1))
-	_loading_bar.show()
+	PreparationLog.fill(_loading_bar, done, total)
+	_spinner.show()
 	_status.text = tr("Preparing the 3D scene") + " …"
 	_log.step("Preparing the 3D scene", "chunks", done, total)
 
@@ -172,6 +172,7 @@ func show_scene_progress(done: int, total: int) -> void:
 func finish_preparation() -> void:
 	_preparing_scene = false
 	_loading_bar.hide()
+	_spinner.visible = _loading_route
 	if _log.visible:
 		_log.finish()
 	_status.text = ""
@@ -200,8 +201,8 @@ func _regenerate_world() -> void:
 func _show_building() -> void:
 	_ride_button.disabled = true
 	_set_continuation_disabled(true)
-	_loading_bar.value = 0.0
-	_loading_bar.show()
+	PreparationLog.fill(_loading_bar, 0, 1)
+	_spinner.show()
 	_log.start()
 	_status.text = tr("Building 3D world") + " …"
 
@@ -415,13 +416,12 @@ func _open_editor() -> void:
 	_edit_dialog.edit(_orqwa, course_name, video, loaded)
 
 
-## A world's route is named by its author and goes with its world (R282); a course is the
-## rider's own.
+## A world's route keeps its author's name. Deleting the world is handled on its own page.
 func _show_world(world: Dictionary) -> void:
 	_world.visible = not world.is_empty()
 	_title.set_editable(world.is_empty())
+	_delete_button.visible = world.is_empty()
 	if world.is_empty():
-		_confirm_delete.dialog_text = tr("Its file is deleted; your rides on it are kept.")
 		return
 	var parts: PackedStringArray = PackedStringArray()
 	var version: String = world["version"]
@@ -432,11 +432,6 @@ func _show_world(world: Dictionary) -> void:
 		parts.append(tr("By %s") % publisher)
 	parts.append(tr("Licence: %s") % world["licence"])
 	_world.text = " · ".join(parts)
-	var routes: PackedStringArray = world["routes"]
-	_confirm_delete.dialog_text = (
-		tr("Deleting it deletes the world %s with all its routes: %s. Your rides on them are kept.")
-		% [world_name, ", ".join(routes)]
-	)
 
 
 func _rename(new_name: String) -> void:
@@ -479,7 +474,7 @@ func _show_route() -> void:
 	if _loading_route:
 		_status.text = ""
 	_loading_route = false
-	_spinner.hide()
+	_spinner.visible = _building or _regenerating or _preparing_scene
 	_ride_button.disabled = _regenerating
 	_regenerate.visible = not _regenerating and _orqwa.kept_world_outdated(_path)
 	_show_option_groups()
@@ -541,7 +536,7 @@ func _on_segment_picking(picking: bool) -> void:
 func _on_loading_progress(step: String, unit: String, done: int, total: int) -> void:
 	if not (_building or _regenerating):
 		return
-	_loading_bar.value = float(done) / float(maxi(total, 1))
+	PreparationLog.fill(_loading_bar, done, total)
 	_log.step(step, unit, done, total)
 	_status.text = tr(step) + " …"
 

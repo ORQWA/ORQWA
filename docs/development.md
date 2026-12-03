@@ -742,9 +742,10 @@ real trainers on macOS, use the CLI built by CI: see the [command-line guide](co
 Windows builds come from the `windows` CI job: `ORQWA-windows-x86_64.zip` (`ORQWA.exe` with
 `orqwa_gd.dll` beside it; keep both in one folder), the installer `ORQWA-windows-x86_64.msi`
 and `orqwa-cli-windows-x86_64.zip`, all under the run's artifacts. The installer is built from
-`scripts/release/ORQWA.wxs` with the WiX Toolset ([ADR 0023](adr/0023-windows-installer.md)),
-and the job installs and uninstalls it once to check it. Like the macOS app it is built natively on the runner (MSVC, with MSYS2's
-`sh` and `make` for FFmpeg).
+`scripts/release/ORQWA.wxs` with WiX and its matching UI and Util extensions
+([ADR 0023](adr/0023-windows-installer.md)). The job checks silent install and uninstall and
+upgrades a previous release in passive mode, as the in-app updater does. Windows builds run
+natively on the runner (MSVC, with MSYS2's `sh` and `make` for FFmpeg).
 FFmpeg's libraries come from `scripts/build-ffmpeg.sh` (a pinned, verified release; ADR 0010):
 built into the dev image, and once per platform in CI.
 
@@ -765,6 +766,14 @@ Linux builds come from the `linux` CI job, for x86_64 and arm64: `ORQWA-linux-<a
 with glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+), not only on ones as new as
 the dev container ([ADR 0012](adr/0012-linux-builds.md)). CI starts the exported app
 headless to check that it loads.
+
+The release jobs check what they download. Godot's editor and export templates (the
+templates become the app riders install) must match the SHA-512 sums in their job's `env`,
+copied from the release's `SHA512-SUMS.txt`, as the Dockerfiles check theirs. A Godot update
+changes `GODOT_VERSION` and these sums in `ci.yml`, `.devcontainer/Dockerfile` and
+`android/Dockerfile` together. Third-party actions are pinned to a commit, with the
+version beside it in a comment. On Windows, `AWS_LC_SYS_PREBUILT_NASM=0` makes aws-lc
+assemble its crypto from source rather than use the object files its crate ships.
 
 Docker on macOS cannot access Bluetooth or the GPU, so macOS builds are produced by GitHub Actions.
 To test 3D rendering or a real trainer, run the built app (or the portable Godot editor) natively.
@@ -981,8 +990,10 @@ artifacts keep plain names. Only that job has
 
 The APK of a tag is signed with ORQWA's release key, from the repository secrets
 `ANDROID_KEYSTORE` (the keystore, base64) and `ANDROID_KEYSTORE_PASSWORD` (the signing alias is read from the keystore); the
-build fails without them. Every Android update must carry the same key, so its owner keeps a
-copy outside GitHub. Other builds are signed with a debug key.
+signing fails without them. Every Android update must carry the same key, so its owner keeps a
+copy outside GitHub. Other builds are signed with a debug key. The `android` job builds the APK
+unsigned with no secret in reach; the `android-sign` job, which builds nothing, signs it
+([ADR 0024](adr/0024-android.md#amendment-2026-11-30-signing-apart-from-the-build)).
 
 Build jobs upload each archive as a single file (`archive: false`). The release download
 uses `skip-decompress: true` to keep those files intact: without it the download action
@@ -1008,9 +1019,12 @@ scripts/android.sh scripts/build-android.sh release   # → dist/ORQWA-android-a
 ```
 
 Install it on a tablet with adb over USB or wireless debugging (`adb install -r …`) and read
-ORQWA's log with `adb logcat -s ORQWA godot`. Local builds are signed with a debug key made once
-in the `orqwa-gradle` volume; `ORQWA_RELEASE_KEYSTORE` and `ORQWA_RELEASE_KEYSTORE_PASSWORD`
-sign with a release key instead, as CI does for releases. The APK's version is ORQWA's
+ORQWA's log with `adb logcat -s ORQWA godot`. Godot exports the APK unsigned
+(`dist/ORQWA-android-arm64-unsigned.apk`); `scripts/sign-android.sh` then signs it with a debug
+key made once in the `orqwa-gradle` volume. It signs with a release key instead when
+`ORQWA_RELEASE_KEYSTORE` and `ORQWA_RELEASE_KEYSTORE_PASSWORD` are set, as CI's `android-sign`
+job does for releases. Set them for that script only: crate build scripts and Gradle could
+read them, so the build refuses to run with them. The APK's version is ORQWA's
 (`version/code` 500 for 0.5.0). [android/README.md](../android/README.md) lists
 the parts and how to remove Android support again.
 

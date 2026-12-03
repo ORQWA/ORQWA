@@ -3802,7 +3802,7 @@ impl App {
     /// next tick. Returns whether the ride is paused afterwards.
     pub fn set_paused(&mut self, paused: bool) -> bool {
         // A scene's automatic wait must not resume a ride whose world cannot be finished.
-        if !paused && self.builds.failed && self.view == View::World {
+        if !paused && self.world_blocks_resume() {
             return self.is_paused();
         }
         let Some(active) = &mut self.ride else {
@@ -3824,6 +3824,12 @@ impl App {
     #[must_use]
     pub fn is_paused(&self) -> bool {
         self.ride.as_ref().is_some_and(|active| active.paused)
+    }
+
+    /// Whether a failed world prevents resuming the current ride.
+    #[must_use]
+    pub fn world_blocks_resume(&self) -> bool {
+        self.builds.failed && self.view == View::World
     }
 
     /// Changes trainer difficulty and descent mode of the current ride (R48).
@@ -6755,7 +6761,11 @@ mod tests {
         };
         let gallery = app.course_library(&query);
 
-        let courses = &gallery.groups[0].courses;
+        let courses: Vec<_> = gallery.groups[0]
+            .cards
+            .iter()
+            .map(|card| &card.summary)
+            .collect();
         let names: Vec<&str> = courses
             .iter()
             .map(|c| c.entry.manifest.name.as_str())
@@ -6775,7 +6785,8 @@ mod tests {
             ..app.profile().profile.clone()
         };
         app.save_profile(Some(&id), stronger).unwrap();
-        let after = app.course_library(&query).groups[0].courses[0]
+        let after = app.course_library(&query).groups[0].cards[0]
+            .summary
             .estimated
             .unwrap();
         assert!(

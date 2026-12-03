@@ -205,3 +205,13 @@ optional extension ignores it; one that does not know a required extension asks 
 New features for worlds (lights, sound, moving parts, themed worlds' needs) come as extensions,
 so format 1 stays readable by every later ORQWA and older ones open what they can. A new format
 is kept for changes no extension can express.
+
+**Amendment (2026-12-01, R312).** The Courses gallery shows one summary card per world file.
+Opening it lists the routes and their figures. Each route still has its own identifier for
+loading, saved progress, activity history and records. Deleting from the overview removes
+the world file and all its routes after confirmation.
+
+**Amendment (2026-12-01, R314).** The optional `ORQWA_asset_fade` extension lets authors
+fade repeated ground cover over a distance. It uses the existing meshes and instance
+buffers. ORQWA keeps copies in range between streaming updates, then fades them per frame
+from the camera's position. Earlier viewers use the authored cutoff.

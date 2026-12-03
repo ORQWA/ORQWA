@@ -187,12 +187,6 @@ msgstr "Eine aufgezeichnete Fahrt …"
 msgid "API key"
 msgstr "API-Schlüssel"
 
-msgid "Abort ride"
-msgstr "Fahrt abbrechen"
-
-msgid "Abort ride?"
-msgstr "Aktivität abbrechen?"
-
 msgid "Abort without saving"
 msgstr "Abbrechen ohne Speichern"
 
@@ -336,6 +330,9 @@ msgstr "Ø Geschwindigkeit"
 
 msgid "Back"
 msgstr "Zurück"
+
+msgid "Back to ride"
+msgstr "Zurück zur Fahrt"
 
 msgid "Back to the whole ride screen (O or Esc)"
 msgstr "Zurück zur vollständigen Fahransicht (O oder Esc)"
@@ -1432,6 +1429,12 @@ msgstr "Fortschritt"
 msgid "Quality"
 msgstr "Qualität"
 
+msgid "Quit ORQWA?"
+msgstr "ORQWA beenden?"
+
+msgid "Quit without saving"
+msgstr "Ohne Speichern beenden"
+
 msgid "Race against"
 msgstr "Fahren gegen"
 
@@ -1527,6 +1530,24 @@ msgstr "Leicht hügelig"
 
 msgid "Route"
 msgstr "Strecke"
+
+msgid "Routes"
+msgstr "Strecken"
+
+msgid "Total distance"
+msgstr "Gesamtdistanz"
+
+msgid "Total ascent"
+msgstr "Höhenmeter gesamt"
+
+msgid "Estimated total time"
+msgstr "Geschätzte Gesamtzeit"
+
+msgid "Ascent"
+msgstr "Anstieg"
+
+msgid "Est. time"
+msgstr "Gesch. Zeit"
 
 msgid "Routes, videos, courses and worlds"
 msgstr "GPX-Routen, Videos, ORQWA-Routen und -Welten"
@@ -1717,6 +1738,9 @@ msgstr "Die Aktivität und ihre FIT-Datei werden gelöscht."
 msgid "The ride ends and nothing is saved."
 msgstr "Die Aktivität wird beendet und nicht gespeichert."
 
+msgid "This ride hasn't been saved."
+msgstr "Diese Fahrt wurde noch nicht gespeichert."
+
 msgid "The rider profile was not found."
 msgstr "Das Fahrerprofil wurde nicht gefunden."
 
@@ -1815,6 +1839,9 @@ msgstr "Lizenz: %s"
 
 msgid "Deleting it deletes the world %s with all its routes: %s. Your rides on them are kept."
 msgstr "Damit wird die Welt %s mit allen ihren Routen gelöscht: %s. Deine Aktivitäten darauf bleiben erhalten."
+
+msgid "Delete world?"
+msgstr "Welt löschen?"
 
 msgid "ORQWA is connected. You can close this page."
 msgstr "ORQWA ist verbunden. Du kannst diese Seite schliessen."

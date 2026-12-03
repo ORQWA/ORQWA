@@ -129,11 +129,11 @@ UTF-8 bytes without control characters. The library shows their codes and names 
 for country search, filters and groups. ORQWA fetches nothing to infer them. Omission or an
 empty list means unknown; routes of a world with `origin.located: false` must omit them or
 use an empty list. Existing format-1 files without this metadata still open.
-World cards show country codes, with localized names on hover, like other course cards.
+The card shows the combined country codes for the world's routes, with localized names on
+hover.
 
-World-file routes appear under the library's **World** type, separately from generated **3D**
-and **Video** courses. Their cards carry a **World** pill beside the name, matching the
-**Video** pill. `preview.png` keeps its aspect ratio, with rounded image corners.
+Each world file gets one **World** card in the course library. The card opens a list of
+the world's routes. `preview.png` keeps its aspect ratio, with rounded image corners.
 Use 1072 × 640 pixels to fill a standard course card like an imported GPX map; other aspect
 ratios remain supported.
 
@@ -160,7 +160,7 @@ new format, the way glTF does:
   refused.
 - An ORQWA that does not know an extension ignores it, and shows the world without it. If the
   extension is required, ORQWA does not open the world and asks for an update instead.
-- This version of ORQWA knows no world extension yet. Each one ORQWA learns is specified here.
+- The optional world extensions this version supports are specified below.
 
 ### Sections and levels of detail
 
@@ -199,6 +199,27 @@ then per group:
 ```
 
 Matrices may rotate and scale but not shear. A file ends after its last group.
+
+### Optional fade for repeated ground cover
+
+Declare `ORQWA_asset_fade` in `extensions_used`. Its entry in `extensions` maps asset
+names to fade widths in metres:
+
+```json
+"extensions_used": ["ORQWA_asset_fade"],
+"extensions": {"ORQWA_asset_fade": {"verge-grass": 16, "meadow-grass": 22}}
+```
+
+Each named asset must have one level with a finite `until_m`. All its surfaces use diffuse
+textured materials with `alphaMode: "MASK"`, `extras.ORQWA_diffuse: true` and
+`doubleSided: false` (or omitted). Export explicit backs for cards that face both ways.
+Widths from 1 to 50 m are accepted. Each copy fades over that distance as it approaches
+`until_m`. Both distances scale with the graphics preset. ORQWA preloads copies past the
+cutoff so the fade can finish between streaming updates. Older versions draw the same
+materials and copies with their normal distance cutoff.
+
+The extension uses no additional files. To thin grass in stages, place several assets
+with different plant sizes and cutoffs at the same patch positions.
 
 ### Optional close scenery on Ultra
 
@@ -441,7 +462,7 @@ adding it to `core/orqwa-licence/revocations.json` (`{"keys": [key id], "worlds"
 ## What ORQWA does with a world file
 
 - Importing checks the signature and the whole file against this specification and copies it
-  into `worlds/` in the data directory. Each route is a ride in the library.
+  into `worlds/` in the data directory. Open the world in the library to pick a route.
 - Riding reads the file as it is. ORQWA builds nothing, downloads nothing and never changes or
   deletes the file; only the rider deletes it. Textures are drawn uncompressed with mipmaps
   ORQWA makes as it loads them: keep them as small as the view allows.

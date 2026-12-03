@@ -1,5 +1,5 @@
 extends SceneTree
-## World files (R282–R285, ADR 0042) in the app: imported, listed by route, opened without
+## World files (R282–R285, ADR 0042) in the app: imported, listed by world, opened without
 ## building, their sections, placed assets, far landscape and own light in the scene, with the
 ## author's materials (mipmapped textures, ORQWA's terrain layers on the ground, cut-out leaves
 ## keeping their cover in smaller mipmaps), and the rider's time, weather and season neither
@@ -79,6 +79,14 @@ func _opened(course: Dictionary) -> void:
 	await _wait_until(_world._authored.active, "the world's scene starts")
 	_check(_orqwa.world_chunk_count() == 0, "nothing is built for a world file")
 	await _wait_until(_world.surroundings_ready, "the start's sections are in the scene")
+	# The loading page counts these sections, so a large world's wait is seen to move (R315).
+	var counted: Vector2i = _world._authored.progress_around(
+		_world._streaming._current_focus(_world)
+	)
+	_check(
+		counted.y > 0 and counted.x == counted.y,
+		"the start's sections are counted, all ready: %s" % counted
+	)
 	await _wait_until(
 		func() -> bool: return _world._authored.get_node_or_null("Horizon") != null,
 		"the far landscape is in the scene"
@@ -144,16 +152,29 @@ func _options() -> void:
 
 
 func _page(course: Dictionary) -> void:
-	var page: CourseDetail = CourseDetail.new()
-	page.bind(_orqwa)
-	root.add_child(page)
-	page.call("_show_world", course["world"])
+	var start: StartPage = _main.get_node("StartPage")
+	var courses: CoursesTab = start.get("_courses")
+	var world: WorldDetail = start.get("_world_detail")
+	var page: CourseDetail = start.get("_detail")
+	var card: Dictionary = courses.world_card(_added)
+	var name: String = card.get("name", "")
+	_check(name == "Test loop", "the library has a world summary")
+	if card.is_empty():
+		return
+	courses._open_card(card)
+	_check(world.visible and not page.visible, "a world card opens its route picker")
+	var dialog: ConfirmationDialog = world.get("_confirm_delete")
+	_check("Test loop" in dialog.dialog_text, "deleting names the world's routes")
+	var button: Button = world.get("_selected_route")
+	button.pressed.emit()
+	_check(page.visible and not world.visible, "choosing the route opens its course page")
+	var path: String = course["path"]
+	_check(_orqwa.loaded_course() == path, "the chosen route is the one loaded")
 	var title: EditableTitle = page.get("_title")
 	var pencil: Button = title.get("_button")
 	_check(not pencil.visible, "a world's route cannot be renamed")
-	var dialog: ConfirmationDialog = page.get("_confirm_delete")
-	_check("Test loop" in dialog.dialog_text, "deleting names the world's routes")
-	page.free()
+	_check(start.go_back() and world.visible, "back from a route opens its world")
+	_check(start.go_back() and courses.visible, "back from a world opens the library")
 
 
 ## Scattered leaves, a third of the texels: averaged plainly, a few levels down none would reach

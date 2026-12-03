@@ -868,4 +868,39 @@ residency even when generation finishes the whole course before riding.
 | R308 | Amends R304 (2026-11-27): a ride's **segment times are kept for good**: renaming the ride, an older ORQWA or a second computer sharing the data directory never loses them, and if they cannot be saved with the ride, the rider is told where. Segments changed on two computers before they sync all come through. When a course is **prepared differently** (other map or elevation data), its segments are listed but not timed or drawn on the profiles and maps until the rider **checks their ends**, moved or not, and saves; their times so far keep counting. Times compare only on the same stretch of the same prepared course, so a renamed segment keeps its bests and a moved one starts afresh. |
 | R309 | Amends R307 (2026-11-29): on the elevation profiles a segment **follows the profile** between its ends, shaded under the curve and traced along it on a dark casing, so it reads over the gradient colours too; nothing is drawn as a box. The stretch being marked is shaded stronger than the saved segments. Segments keep their **one colour everywhere**. On the course page's map, where the route is the same blue, the route is **dimmed** while the course has segments, so they are the brightest lines; start and finish keep their colours, and each segment has a **dot where it starts and a ring where it ends**, showing its direction. |
 | R310 | Extends R309 (2026-11-29): on a course's page, **pointing at a segment** in the list, on the elevation profile or on the map **shows it in all three**: its row is marked, it is shaded stronger on the profile and drawn over the others on the map, and the other segments dim. The profile and the map name the segment under the pointer. While a segment is being marked, the profile's drag keeps the pointer to itself. |
-| R311 | Refines R89 and R146 (2026-11-30): **forest edges don't run in a regular 16 m sawtooth**. Seen from 120 m or more, a wood's edge on the ground wanders up to 4 m either way, and up to 7.5 m from 500 m on, instead of tracing the terrain's 16 m grid in regular steps, on every preset, from every camera, and never shimmers as the camera moves. Nearer, the drawn trees carry the edge and the ground under them is unchanged; other covers keep their shares where they meet forest, and edges between two other covers stay as they were. Kept worlds get it without regeneration; world files keep their own ground. |
+
+## Windows setup
+
+| ID | Requirement |
+|---|---|
+| R311 | Extends R99 (2026-11-30). After a successful interactive Windows install or upgrade, **Launch ORQWA** is checked by default. **Finish** opens ORQWA as the signed-in user if the box is checked. The in-app updater restarts ORQWA after its passive install. |
+
+## World cards
+
+| ID | Requirement |
+|---|---|
+| R312 | Refines R282, R286 and R287 (2026-12-01). **Courses** shows one card per world file with its cover, name, route count, combined distance, ascent and estimated time, and the countries from its routes. Open the card to choose any route and view its individual figures. Back from a route returns to its world. Search finds worlds by name, route name or country. Length and terrain use the combined figures, and **In progress** finds worlds with at least one saved route. A world with several known countries can appear in each country's group. Delete the world from its overview after confirming which routes go with it. |
+
+## Pausing and leaving a ride
+
+| ID | Requirement |
+|---|---|
+| R313 | Refines R48, R49 and R98 (2026-12-01, #714). Pausing in full view shows a yellow **Paused** banner at the top and leaves the ride controls available. The play button, **P** or space resumes the ride. Full view restores the banner when returning from a paused HUD overlay. Riders can open **Ride settings** from the control bar or with **S** while riding or paused. Its controls sit on the left, with green **Finish & save** and red **Abort without saving** on the right above the blue **Back to ride** action. Red and green buttons have matching focus rings. Settings apply as they change. **Back to ride** preserves the ride’s pause state. Abort requires confirmation, and a world error that prevents resuming still lets the rider finish and save. Closing the desktop app with unsaved samples offers **Cancel** by default and a red **Quit without saving**. Cancel preserves the recording and its pause state. |
+
+## Authored ground cover
+
+| ID | Requirement |
+|---|---|
+| R314 | Refines R284 and R299 (2026-12-01). Authored worlds can opt individual cutout assets into a continuous per-copy distance fade. ORQWA loads them ahead of the fade and ramps in late arrivals. Graphics presets scale the fade with the distance cutoff. Earlier app versions draw the same assets at their authored cutoff. |
+
+## Loading that keeps moving
+
+| ID | Requirement |
+|---|---|
+| R315 | Refines R40 and R223 (2026-12-03). A long preparation never looks frozen. While a route is imported, and while a course page opens its route, builds its world or prepares its scene, ORQWA's mark pedals beside the progress: its crank turns round the chainring, also where no count moves, such as after the last elevation is corrected. Until a step has counted anything, its progress bar slides instead of standing empty. A world file's loading page counts the sections around the start as they load. |
+
+## Forest edges
+
+| ID | Requirement |
+|---|---|
+| R320 | Refines R89 and R146 (2026-11-30): **forest edges don't run in a regular 16 m sawtooth**. Seen from 120 m or more, a wood's edge on the ground wanders up to 4 m either way, and up to 7.5 m from 500 m on, instead of tracing the terrain's 16 m grid in regular steps, on every preset, from every camera, and never shimmers as the camera moves. Nearer, the drawn trees carry the edge and the ground under them is unchanged; other covers keep their shares where they meet forest, and edges between two other covers stay as they were. Kept worlds get it without regeneration; world files keep their own ground. |

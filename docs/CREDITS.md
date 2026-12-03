@@ -7,6 +7,12 @@ The app's settings show these credits and every licence notice of the software b
 on their About tab (R83, ADR 0018): ORQWA's GPL, the Godot engine and its components, FFmpeg's
 libraries (LGPL 2.1 or later) and every Rust crate, from `core/orqwa-app/notices/`.
 
+## Windows installer
+
+The Windows MSI embeds the setup dialogs and unelevated launch action from
+[WiX Toolset 7.0.1](https://github.com/wixtoolset/wix/tree/v7.0.1), distributed under the
+[Microsoft Reciprocal License](https://github.com/wixtoolset/wix/blob/v7.0.1/LICENSE.TXT).
+
 ## Group networking
 
 Group networking in the app and CLI uses [rustls](https://github.com/rustls/rustls)

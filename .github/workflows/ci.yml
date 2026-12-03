@@ -168,16 +168,22 @@ jobs:
     timeout-minutes: 45
     env:
       GODOT_VERSION: "4.7.2"
+      # From the release's SHA512-SUMS.txt: the templates become the app riders install, so a
+      # swapped download fails the build instead of shipping.
+      GODOT_SHA512: 38aa16e5bba2083941fc5b3e54be0089bd4cc35e32415f5b9fd9a8a6a7b9818255d44532ea8ef94b5aef56c4b407c2d634fa4f657e4ebe681ebbf59b7bac69ca
+      GODOT_TEMPLATES_SHA512: ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      # Third-party actions run in the jobs that build release binaries: pinned to a commit, not
+      # a branch or tag their owners can move.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: Check native music-control scripts
         run: |
           rustc --edition=2024 --test -D warnings core/orqwa-app/src/media/commands.rs -o "$RUNNER_TEMP/music-tests"
           "$RUNNER_TEMP/music-tests"
       - name: Check native microphone authorization bridge
         run: xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -fsyntax-only core/orqwa-gd/src/microphone_permission.m
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: core
       # FFmpeg's assembly needs nasm.
@@ -218,8 +224,10 @@ jobs:
         run: |
           base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
           curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+          echo "$GODOT_SHA512  godot.zip" | shasum -a 512 -c -
           unzip -q godot.zip
           curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          echo "$GODOT_TEMPLATES_SHA512  templates.tpz" | shasum -a 512 -c -
           templates_dir="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
           mkdir -p "$templates_dir"
           unzip -q -j templates.tpz "templates/macos.zip" "templates/version.txt" -d "$templates_dir"
@@ -256,19 +264,25 @@ jobs:
     timeout-minutes: 60
     env:
       GODOT_VERSION: "4.7.2"
+      # From the release's SHA512-SUMS.txt, as in the macOS job.
+      GODOT_SHA512: 83decd58fdf67b9d657958a1ae6bf1929c20785315a81effe245874cdc57acb709bf868e00778a96984338c1b29dafdb453c6847747694621c6ecf5da2259993
+      GODOT_TEMPLATES_SHA512: ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      # aws-lc-sys falls back to object files shipped prebuilt in the crate when it finds no
+      # nasm; this makes it assemble them from source or fail.
+      AWS_LC_SYS_PREBUILT_NASM: "0"
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: Check native music-key helper
         run: |
           rustc --edition=2024 --test -D warnings core/orqwa-app/src/media/commands.rs -o "$env:RUNNER_TEMP\music-tests.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP\music-tests.exe"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: core
       # FFmpeg's build needs a POSIX sh, make and nasm: from the runner's preinstalled MSYS2.
@@ -328,8 +342,13 @@ jobs:
         run: |
           $base = "https://github.com/godotengine/godot/releases/download/$env:GODOT_VERSION-stable"
           curl.exe -fsSL -o godot.zip "$base/Godot_v$env:GODOT_VERSION-stable_win64.exe.zip"
-          Expand-Archive godot.zip -DestinationPath godot
           curl.exe -fsSL -o templates.zip "$base/Godot_v$env:GODOT_VERSION-stable_export_templates.tpz"
+          foreach ($file in @{ 'godot.zip' = $env:GODOT_SHA512; 'templates.zip' = $env:GODOT_TEMPLATES_SHA512 }.GetEnumerator()) {
+            if ((Get-FileHash $file.Key -Algorithm SHA512).Hash -ne $file.Value) {
+              throw "$($file.Key) does not match the SHA-512 Godot published"
+            }
+          }
+          Expand-Archive godot.zip -DestinationPath godot
           $templates = "$env:APPDATA\Godot\export_templates\$env:GODOT_VERSION.stable"
           New-Item -ItemType Directory -Force $templates | Out-Null
           Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -363,10 +382,18 @@ jobs:
       # US$10,000 a year, which ORQWA does not.
       - name: Build installer
         run: |
-          dotnet tool install --global wix --version 7.0.0
+          $wixVersion = '7.0.1'
+          dotnet tool install --global wix --version $wixVersion
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $uiExtension = "WixToolset.UI.wixext/$wixVersion"
+          $utilExtension = "WixToolset.Util.wixext/$wixVersion"
+          foreach ($extension in $uiExtension, $utilExtension) {
+            wix extension add $extension -acceptEula wix7
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           $version = (Get-Item dist\ORQWA\ORQWA.exe).VersionInfo.ProductVersion
-          wix build -acceptEula wix7 -arch x64 -d "Version=$version" -d "AppDir=dist\ORQWA" `
+          wix build -acceptEula wix7 -arch x64 -ext $uiExtension -ext $utilExtension `
+            -d "Version=$version" -d "AppDir=dist\ORQWA" `
             scripts\release\ORQWA.wxs -o dist\ORQWA-windows-x86_64.msi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       # Installs, checks what a rider gets and uninstalls again: a broken installer fails here,
@@ -378,6 +405,9 @@ jobs:
           $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\ORQWA.lnk"
           $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'install.log'
           if ($run.ExitCode) { Get-Content install.log -Tail 40; throw "install failed: $($run.ExitCode)" }
+          if (Select-String -Path install.log -SimpleMatch 'Doing action: LaunchOrqwa' -Quiet) {
+            throw "Silent installation attempted to launch ORQWA"
+          }
           foreach ($path in "$installed\ORQWA.exe", "$installed\orqwa_gd.dll", $shortcut) {
             if (-not (Test-Path $path)) { throw "not installed: $path" }
           }
@@ -396,8 +426,11 @@ jobs:
           $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$old`"", '/qn'
           if ($run.ExitCode) { throw "Previous ORQWA install failed: $($run.ExitCode)" }
           if (-not (Test-Path "$env:ProgramFiles\ORQWA\ORQWA.exe")) { throw "Previous ORQWA not installed" }
-          $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/l*v', 'upgrade.log'
+          $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/passive', '/norestart', '/l*v', 'upgrade.log'
           if ($run.ExitCode) { Get-Content upgrade.log -Tail 40; throw "upgrade failed: $($run.ExitCode)" }
+          if (Select-String -Path upgrade.log -SimpleMatch 'Doing action: LaunchOrqwa' -Quiet) {
+            throw "Passive upgrade attempted to launch ORQWA"
+          }
           foreach ($path in "$env:ProgramFiles\ORQWA\ORQWA.exe", "$menu\ORQWA.lnk") {
             if (-not (Test-Path $path)) { throw "not installed by the upgrade: $path" }
           }
@@ -428,17 +461,22 @@ jobs:
           - arch: x86_64
             runner: ubuntu-22.04
             preset: Linux
+            godot_sha512: 9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
           - arch: arm64
             runner: ubuntu-22.04-arm
             preset: Linux arm64
+            godot_sha512: dd59918da086bd49bde2f5450b5e567ff8650cbde9abbd7b8f4ca1197ff8c609baa38834666d032deafb47099078d7822279e2a0e06e5665745468f26533e7e2
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       GODOT_VERSION: "4.7.2"
+      # From the release's SHA512-SUMS.txt, as in the macOS job (the editor's in the matrix).
+      GODOT_SHA512: ${{ matrix.godot_sha512 }}
+      GODOT_TEMPLATES_SHA512: ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: core
       # The dev container's build packages: BlueZ's D-Bus for btleplug, libclang and nasm for
@@ -476,9 +514,11 @@ jobs:
         run: |
           base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
           curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.${{ matrix.arch }}.zip"
+          echo "$GODOT_SHA512  godot.zip" | sha512sum -c -
           unzip -q godot.zip
           mv "Godot_v${GODOT_VERSION}-stable_linux.${{ matrix.arch }}" godot
           curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          echo "$GODOT_TEMPLATES_SHA512  templates.tpz" | sha512sum -c -
           templates_dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           mkdir -p "$templates_dir"
           unzip -q -j templates.tpz "templates/linux_release.${{ matrix.arch }}" \
@@ -569,34 +609,22 @@ jobs:
           docker pull "$IMAGE" || docker build -f .devcontainer/Dockerfile -t "$IMAGE" .
           docker build -f android/Dockerfile --build-arg "BASE=$IMAGE" -t "$tag" .
           if [ "$PUSH" = true ]; then docker push "$tag"; fi
-      # Only a tagged release is signed with the release key (ADR 0024); every other build gets a
-      # debug key of its own. The key exists on the runner only for this step.
+      # Unsigned, with no secret in reach: the build runs third-party code (crate build scripts,
+      # Gradle and its plugins), and any of it could read a key the build had. android-sign signs.
+      # A tag's build is Godot's release export, every other build its debug export.
       - name: Build the APK
         env:
           RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
-          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           mkdir -p ~/.cargo/registry ~/.gradle core/target
-          signing=""
-          if [ "$RELEASE" = true ]; then
-            if [ -z "$KEYSTORE" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
-              echo "A release needs the ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD secrets" >&2
-              exit 1
-            fi
-            keys="$(mktemp -d)"
-            trap 'rm -rf "$keys"' EXIT
-            printf '%s' "$KEYSTORE" | base64 -d > "$keys/release.keystore"
-            signing="-v $keys:/keys:ro -e ORQWA_RELEASE_KEYSTORE=/keys/release.keystore"
-            signing="$signing -e ORQWA_RELEASE_KEYSTORE_PASSWORD"
-          fi
-          export ORQWA_RELEASE_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
-          # shellcheck disable=SC2086 # signing is a list of docker options, or empty
+          export_kind=debug
+          if [ "$RELEASE" = true ]; then export_kind=release; fi
           docker run --rm \
             -e CARGO_INCREMENTAL=0 \
             -e ORQWA_BRANCH \
             -e ORQWA_COMMIT \
-            $signing \
+            -e ORQWA_ANDROID_UNSIGNED=1 \
+            -e "ORQWA_ANDROID_EXPORT=$export_kind" \
             -v "$PWD:/workspaces/orqwa" \
             -v "$HOME/.cargo/registry:/usr/local/cargo/registry" \
             -v "$HOME/.gradle:/root/.gradle" \
@@ -605,6 +633,56 @@ jobs:
       - name: Hand the build directories back to the runner's user
         if: always()
         run: sudo chown -R "$(id -u):$(id -g)" core/target ~/.cargo/registry ~/.gradle dist
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/ORQWA-android-arm64-unsigned.apk
+          archive: false
+
+  android-sign:
+    name: Sign the Android app
+    # The only job the release key reaches (ADR 0024). It builds nothing and runs no third-party
+    # code: a fresh checkout, so nothing a build left behind, and the SDK's own apksigner from the
+    # runner image (the build tools the Android image pins). Tags sign with the release key, every
+    # other build with a debug key kept in the cache, so test builds install over one another.
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ORQWA-android-arm64-unsigned.apk
+          path: dist
+          skip-decompress: true
+      - name: Restore the debug key
+        if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
+        uses: actions/cache@v6
+        with:
+          path: ~/.android-debug-key
+          key: android-debug-key
+      - name: Sign the APK
+        env:
+          RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ "$RELEASE" = true ]; then
+            if [ -z "$KEYSTORE" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+              echo "A release needs the ANDROID_KEYSTORE and ANDROID_KEYSTORE_PASSWORD secrets" >&2
+              exit 1
+            fi
+            keys="$(mktemp -d)"
+            trap 'rm -rf "$keys"' EXIT
+            printf '%s' "$KEYSTORE" | base64 -d > "$keys/release.keystore"
+            export ORQWA_RELEASE_KEYSTORE="$keys/release.keystore"
+            export ORQWA_RELEASE_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+          else
+            mkdir -p "$HOME/.android-debug-key"
+            export ORQWA_DEBUG_KEYSTORE="$HOME/.android-debug-key/orqwa-debug.keystore"
+          fi
+          scripts/sign-android.sh dist/ORQWA-android-arm64-unsigned.apk dist/ORQWA-android-arm64.apk
       - uses: actions/upload-artifact@v7
         with:
           path: dist/ORQWA-android-arm64.apk
@@ -626,7 +704,7 @@ jobs:
   release:
     name: Publish tagged release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-    needs: [version, checks, macos, windows, linux, android]
+    needs: [version, checks, macos, windows, linux, android-sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

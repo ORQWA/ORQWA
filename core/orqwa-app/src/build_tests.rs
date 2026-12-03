@@ -225,6 +225,7 @@ fn memory_pressure_during_a_ride_preserves_samples_and_blocks_further_uploads() 
         .collect();
     assert_eq!(failures, [Kind::WorldMemory]);
     assert_eq!(app.ride.as_ref().unwrap().ride.samples().len(), samples);
+    assert!(app.world_blocks_resume());
     assert!(
         app.set_paused(false),
         "scene waits cannot automatically resume it"

@@ -36,7 +36,7 @@ static func set_tree_density(material: ShaderMaterial, density: float) -> void:
 
 
 ## Whether forest edges wander at a finer scale too: High and Ultra, which can afford a second
-## noise lookup along every wood's edge (R311).
+## noise lookup along every wood's edge (R320).
 static func set_forest_edge_detail(material: ShaderMaterial, detail: bool) -> void:
 	material.set_shader_parameter("forest_edge_detail", 1.0 if detail else 0.0)
 
