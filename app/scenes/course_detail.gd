@@ -494,8 +494,10 @@ func _show_route() -> void:
 	)
 	_show_option_groups()
 	# Its start and finish change places on the map.
-	var track: PackedVector2Array = _course.get("track", PackedVector2Array()).duplicate()
+	var track: PackedVector2Array = _course.get("track", PackedVector2Array())
 	if _reverse.button_pressed:
+		# A copy: the library's course keeps its own order.
+		track = track.duplicate()
 		track.reverse()
 	_path_card.set_track(track)
 	_show_figures()
