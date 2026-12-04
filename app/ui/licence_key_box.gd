@@ -30,6 +30,8 @@ func _init(entry_only: bool = false) -> void:
 	add_theme_constant_override("separation", 8)
 	_status.text = tr("World locked")
 	_status.add_theme_font_size_override("font_size", 18)
+	# The paused banner's yellow, so a locked world is not missed.
+	_status.add_theme_color_override("font_color", UiTheme.WARNING)
 	add_child(_status)
 	_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_explanation)
