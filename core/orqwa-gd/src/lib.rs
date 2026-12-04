@@ -1006,6 +1006,15 @@ impl OrqwaApp {
         }
     }
 
+    /// Removes the licence key this device keeps for the world whose route is `path` (R326):
+    /// the world asks for one again. Emits `failed` on errors.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn forget_world_key(&mut self, path: GString) -> bool {
+        let path = PathBuf::from(path.to_string());
+        self.command(|app| app.forget_world_key(&path))
+    }
+
     /// Deletes a course from the library; rides on it stay in the history.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot

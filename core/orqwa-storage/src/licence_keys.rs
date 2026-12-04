@@ -46,7 +46,23 @@ pub fn stored(data: &Path, world: &str) -> Option<LicenceKey> {
 pub fn store(data: &Path, world: &str, key: &LicenceKey) -> io::Result<()> {
     let mut stored = read(data);
     stored.keys.insert(world.to_owned(), key.to_string());
-    let text = serde_json::to_vec_pretty(&stored)?;
+    write(data, &stored)
+}
+
+/// Forgets the key kept for the world `world`, if any.
+///
+/// # Errors
+/// On file system errors; the file stays as it was.
+pub fn remove(data: &Path, world: &str) -> io::Result<()> {
+    let mut stored = read(data);
+    if stored.keys.remove(world).is_none() {
+        return Ok(());
+    }
+    write(data, &stored)
+}
+
+fn write(data: &Path, stored: &Stored) -> io::Result<()> {
+    let text = serde_json::to_vec_pretty(stored)?;
     std::fs::create_dir_all(data)?;
     let partial = data.join(format!("{FILE}.part"));
     std::fs::write(&partial, text)?;
@@ -69,6 +85,10 @@ mod tests {
         assert_eq!(stored(&data, "a"), Some(first));
         store(&data, "a", &second).unwrap();
         assert_eq!(stored(&data, "a"), Some(second.clone()));
+        assert_eq!(stored(&data, "b"), Some(second.clone()));
+        remove(&data, "a").unwrap();
+        remove(&data, "never kept").unwrap();
+        assert_eq!(stored(&data, "a"), None);
         assert_eq!(stored(&data, "b"), Some(second));
         std::fs::write(data.join(FILE), b"not json").unwrap();
         assert_eq!(stored(&data, "a"), None);

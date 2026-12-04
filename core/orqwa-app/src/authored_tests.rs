@@ -654,3 +654,46 @@ fn a_free_world_needs_no_key() {
     app.shutdown();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_rider_changes_or_removes_the_key_of_a_paid_world() {
+    let dir = temp_dir("world-key-change");
+    let keys: Vec<LicenceKey> = (0..2).map(|_| LicenceKey::generate().unwrap()).collect();
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    app.import_course(paid_world(&dir, "Pass", "1.0", &keys));
+    let path = added(&mut app).unwrap();
+    let info = |app: &App| app.courses()[0].world.clone().unwrap();
+    app.unlock_world(&path, &keys[0].to_string()).unwrap();
+    app.open_course(path.clone());
+    run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+    assert!(app.authored().unwrap().unlocked());
+
+    // Another of its keys replaces the one kept; a wrong one leaves it.
+    app.unlock_world(&path, &keys[1].to_string()).unwrap();
+    assert_eq!(info(&app).key.as_deref(), Some(keys[1].last_group()));
+    assert_eq!(
+        refused(app.unlock_world(&path, "hello")),
+        Kind::LicenceKeyInvalid
+    );
+    assert_eq!(info(&app).key.as_deref(), Some(keys[1].last_group()));
+    assert!(app.authored().unwrap().unlocked());
+
+    // Removed, the world asks for a key again, also the one loaded for its page.
+    app.forget_world_key(&path).unwrap();
+    assert!(info(&app).locked());
+    assert!(!app.authored().unwrap().unlocked());
+    app.connect_trainer(TrainerChoice::Fake(FakeRider {
+        power: Watts(250.0),
+        cadence: Rpm(90.0),
+        heart: None,
+    }))
+    .unwrap();
+    assert_eq!(
+        refused(app.start_ride(Percent(100.0), DescentMode::Coast, &GhostChoice::None)),
+        Kind::WorldLocked
+    );
+    // Without a key kept, removing it again removes nothing.
+    app.forget_world_key(&path).unwrap();
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}

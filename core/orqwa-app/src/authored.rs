@@ -137,6 +137,11 @@ impl Authored {
         self.unlocked.store(true, Ordering::Relaxed);
     }
 
+    /// Notes that the rider removed its key from this device.
+    pub(crate) fn lock(&self) {
+        self.unlocked.store(false, Ordering::Relaxed);
+    }
+
     /// Notes that the scene wants the part `name`; false if it was asked for already.
     pub(crate) fn ask(&self, name: &str) -> bool {
         lock(&self.asked).insert(name.to_owned())

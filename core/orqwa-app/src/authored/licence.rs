@@ -6,14 +6,27 @@
 use std::path::Path;
 
 use orqwa_storage::licence_keys::{self, FILE};
-use orqwa_storage::world::{KeyHash, LicenceKey, WorldFile};
+use orqwa_storage::world::{KeyHash, LicenceKey, Revocations, WorldFile};
 
 use crate::failure::{Failure, Kind};
 
-/// The key this device keeps for the world `world`, if any.
+/// The key this device keeps for the world `world`, unless this release has withdrawn it: a
+/// withdrawn key is no key, and the world asks for another (R326).
 #[must_use]
 pub fn stored(data: &Path, world: &str) -> Option<LicenceKey> {
-    licence_keys::stored(data, world)
+    kept(data, world, super::trust().revocations())
+}
+
+fn kept(data: &Path, world: &str, withdrawn: &Revocations) -> Option<LicenceKey> {
+    licence_keys::stored(data, world).filter(|key| !withdrawn.licence_key(world, &key.hash(world)))
+}
+
+/// Forgets the key this device keeps for the world `world`: it asks for one again.
+///
+/// # Errors
+/// A [`Kind::SaveFile`] failure if the keys cannot be written.
+pub fn forget(data: &Path, world: &str) -> Result<(), Failure> {
+    licence_keys::remove(data, world).map_err(|error| Failure::new(Kind::SaveFile, error).arg(FILE))
 }
 
 /// Why `key` does not open `file`, if it does not.
@@ -67,4 +80,32 @@ pub fn unlock(file: &WorldFile, data: &Path, text: &str) -> Result<(), Failure> 
     }
     licence_keys::store(data, &file.description().id, &key)
         .map_err(|error| Failure::new(Kind::SaveFile, error).arg(FILE))
+}
+
+#[cfg(test)]
+mod tests {
+    use orqwa_storage::world::WithdrawnLicenceKey;
+
+    use super::*;
+
+    #[test]
+    fn a_withdrawn_key_is_kept_as_none() {
+        let data = crate::tests::temp_dir("withdrawn-key");
+        let world = "0b6c38f4-3f0e-4c47-9a2c-2d36c6a0e2f1";
+        let key = LicenceKey::generate().unwrap();
+        licence_keys::store(&data, world, &key).unwrap();
+        let none = Revocations::default();
+        assert_eq!(kept(&data, world, &none), Some(key.clone()));
+        let withdrawn = Revocations {
+            licence_keys: vec![WithdrawnLicenceKey {
+                world: world.to_owned(),
+                hash: key.hash(world).hex(),
+            }],
+            ..Revocations::default()
+        };
+        assert_eq!(kept(&data, world, &withdrawn), None);
+        forget(&data, world).unwrap();
+        assert_eq!(kept(&data, world, &none), None);
+        std::fs::remove_dir_all(data).unwrap();
+    }
 }

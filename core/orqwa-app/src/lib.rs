@@ -2112,6 +2112,25 @@ impl App {
         Ok(())
     }
 
+    /// Removes the licence key this device keeps for the world whose route or file is `path`:
+    /// the world asks for a key again (R326). A key never entered removes nothing.
+    ///
+    /// # Errors
+    /// [`AppError::Reported`] if the world cannot be read or its key not removed.
+    pub fn forget_world_key(&mut self, path: &Path) -> Result<(), AppError> {
+        let file = authored::WorldRoute::parse(path).map_or_else(|| path.to_owned(), |w| w.file);
+        let world = orqwa_storage::world::read_description(&file, &authored::trust())
+            .map_err(|e| AppError::Reported(Failure::new(Kind::OpenFile, e).arg(file.display())))?;
+        authored::licence::forget(&self.data_dir, &world.id).map_err(AppError::Reported)?;
+        if let Some(loaded) = &self.authored
+            && loaded.file.description().id == world.id
+            && world.needs_licence_key()
+        {
+            loaded.lock();
+        }
+        Ok(())
+    }
+
     /// The world file the loaded route runs through, if it is a world's route (R282).
     #[must_use]
     pub fn authored(&self) -> Option<&authored::Authored> {

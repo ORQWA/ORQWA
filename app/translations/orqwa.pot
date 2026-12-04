@@ -767,7 +767,7 @@ msgstr ""
 msgid "Camera: %s"
 msgstr ""
 
-#: app/scenes/courses_tab.gd app/scenes/main.gd app/ui/graphics_benchmark.gd app/ui/group_connection_dialog.gd app/ui/group_joining_card.gd app/ui/group_next_step.gd app/ui/group_voice_dialog.gd app/ui/ride_discard_dialog.gd app/ui/segment_list.gd app/ui/workout_editor.gd
+#: app/scenes/course_detail.gd app/scenes/courses_tab.gd app/scenes/main.gd app/ui/graphics_benchmark.gd app/ui/group_connection_dialog.gd app/ui/group_joining_card.gd app/ui/group_next_step.gd app/ui/group_voice_dialog.gd app/ui/ride_discard_dialog.gd app/ui/segment_list.gd app/ui/workout_editor.gd
 msgid "Cancel"
 msgstr ""
 
@@ -813,6 +813,10 @@ msgstr ""
 
 #: app/scenes/remote_dialog.gd
 msgid "Change it if another program uses this port"
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Change key"
 msgstr ""
 
 #: app/scenes/group_rides_tab.gd
@@ -1601,6 +1605,10 @@ msgstr ""
 
 #: core/orqwa-app/src/failure.rs
 msgid "Enter a name for the course."
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Enter another licence key for this world. Your current key stays until the new one opens it."
 msgstr ""
 
 #: app/scenes/course_detail.gd
@@ -3239,6 +3247,14 @@ msgstr ""
 msgid "Remove %s from the group"
 msgstr ""
 
+#: app/scenes/course_detail.gd
+msgid "Remove key"
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Remove licence key?"
+msgstr ""
+
 #: app/ui/video_align_dialog.gd
 msgid "Remove point"
 msgstr ""
@@ -4001,6 +4017,10 @@ msgstr ""
 
 #: app/scenes/remote_dialog.gd
 msgid "This address no longer works: scan the new code in ORQWA."
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "This computer forgets the key. You need it again to ride this world."
 msgstr ""
 
 #: app/scenes/remote_dialog.gd

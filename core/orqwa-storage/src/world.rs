@@ -40,7 +40,7 @@ pub use share::{Shared, share_textures};
 
 pub use instances::InstanceGroup;
 pub use orqwa_licence::licence_key::{KeyHash, LicenceKey};
-pub use orqwa_licence::trust::Trust;
+pub use orqwa_licence::trust::{Revocations, Trust, WithdrawnLicenceKey};
 
 /// File extension of world files.
 pub const EXTENSION: &str = "oqx";

@@ -1307,7 +1307,7 @@ main. Each step has its own PR and preserves the security limits in ADR 0035.
 - **Exit:** riders behind separate routers join deliberately, ride together and continue alone
   after dropout; tests demonstrate bounded resources and complete lifecycle cleanup
 
-### Phase 14 — Authored worlds (R282–R299, R323–R325, #433, [ADR 0042](adr/0042-world-files.md), [ADR 0043](adr/0043-signed-licensed-worlds.md))
+### Phase 14 — Authored worlds (R282–R299, R323–R326, #433, [ADR 0042](adr/0042-world-files.md), [ADR 0043](adr/0043-signed-licensed-worlds.md))
 
 Worlds built outside ORQWA, ridden as they are ([world-files.md](world-files.md)). Stage 1 is
 the format and riding it; the realistic Lake Biel world is built in a private repository.
@@ -1349,6 +1349,7 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [x] World routes in group rides (R324): named, never sent; each rider's own copy and key; a key
   already in the group refused; protocol version 20
 - [x] A route sold as a world of its own rides with the whole world's buyers (R325)
+- [x] Riders change or remove a world's licence key; a withdrawn key counts as none (R326)
 - [ ] Licence keys for the first paid world made and uploaded to the shop in batches (owner)
 - [ ] The shop page: paid worlds as downloads under their licence
 - [ ] Premium video courses in world files (R298): FFmpeg reading stored, seekable entries
