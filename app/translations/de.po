@@ -646,17 +646,8 @@ msgstr "Um %s mit der Gruppe zu fahren, importiere zuerst ihre Welt: Alle fahren
 msgid "Unlock"
 msgstr "Freischalten"
 
-msgid "Change key"
-msgstr "Schlüssel ändern"
-
-msgid "Remove key"
-msgstr "Schlüssel entfernen"
-
-msgid "Remove licence key?"
-msgstr "Lizenzschlüssel entfernen?"
-
-msgid "This computer forgets the key. You need it again to ride this world."
-msgstr "Dieser Computer vergisst den Schlüssel. Um diese Welt zu fahren, brauchst du ihn wieder."
+msgid "Change licence key"
+msgstr "Lizenzschlüssel ändern"
 
 msgid "Enter another licence key for this world. Your current key stays until the new one opens it."
 msgstr "Gib einen anderen Lizenzschlüssel für diese Welt ein. Dein bisheriger bleibt, bis der neue sie öffnet."

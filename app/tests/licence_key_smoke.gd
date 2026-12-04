@@ -1,8 +1,8 @@
 extends SceneTree
 ## A paid world's licence key on its page (R323, R326): imported, the world's page says it is
 ## locked and asks for its key; a wrong key is refused beside the field, one of its keys opens it
-## for all its routes, and removing it locks the world again. Uses the released fixture
-## licensed-loop.oqx, sealed with the development key.
+## for all its routes and shows beside the World pill, where it is changed. Uses the released
+## fixture licensed-loop.oqx, sealed with the development key.
 ## Run: godot --headless --path app -s res://tests/licence_key_smoke.gd
 
 const FIXTURE: String = "../core/fixtures/worlds/licensed-loop.oqx"
@@ -44,8 +44,8 @@ func _page() -> void:
 	detail.bind(_orqwa)
 	root.add_child(detail)
 	detail.open(_card(), PackedByteArray(), false)
-	_check(detail._licence._status.visible, "a world without its key says it is locked")
-	_check(detail._licence.visible and detail._licence._entry.visible, "its page asks for the key")
+	_check(detail._locked_panel.visible, "a world without its key says it is locked")
+	_check(not detail._key_button.visible, "and has no key to change")
 	detail.ask_for_key()
 	_check(detail._key_dialog.visible, "after importing it, a dialog asks for the key")
 	var box: LicenceKeyBox = detail._dialog_box
@@ -57,17 +57,20 @@ func _page() -> void:
 	box._unlock()
 	await process_frame
 	_check(not detail._key_dialog.visible, "one of its keys closes the dialog")
-	_check(not detail._licence._status.visible, "and opens the world")
-	_check(detail._licence._actions.visible, "its page offers Change key and Remove key")
+	_check(not detail._locked_panel.visible, "and opens the world")
+	_check(
+		detail._key_button.visible and detail._key_button.text.ends_with("9D7FP"), "its key shows"
+	)
 	for course: Dictionary in _orqwa.courses():
 		var world: Dictionary = course.get("world", {})
 		if not world.is_empty():
 			var locked: bool = world["locked"]
 			_check(not locked, "every route of the world opens with it")
-	detail._licence._remove()
-	_check(detail._licence._status.visible, "removing the key locks the world again")
-	detail.ask_for_key()
-	_check(detail._key_dialog.visible, "and it asks for a key again")
+	detail._change_key()
+	_check(detail._change_dialog.visible, "its key opens a dialog to change it")
+	_orqwa.forget_world_key(_added)
+	detail._on_key_changed()
+	_check(detail._locked_panel.visible, "without a key the world is locked again")
 	detail.queue_free()
 	await process_frame
 
