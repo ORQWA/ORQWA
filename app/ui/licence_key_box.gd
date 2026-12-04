@@ -12,6 +12,7 @@ var _orqwa: OrqwaApp
 var _path: String = ""
 var _status: Label = Label.new()
 var _explanation: Label = Label.new()
+var _entry: HBoxContainer = HBoxContainer.new()
 var _field: LineEdit = LineEdit.new()
 var _error: Label = Label.new()
 
@@ -25,19 +26,18 @@ func _init() -> void:
 	add_child(_status)
 	_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_explanation)
-	var entry: HBoxContainer = HBoxContainer.new()
-	entry.add_theme_constant_override("separation", 10)
+	_entry.add_theme_constant_override("separation", 10)
 	_field.placeholder_text = tr("Licence key")
 	_field.custom_minimum_size.x = 320
 	_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_field.text_submitted.connect(func(_text: String) -> void: _unlock())
 	_field.text_changed.connect(func(_text: String) -> void: _show_refusal(""))
-	entry.add_child(_field)
+	_entry.add_child(_field)
 	var unlock: Button = Button.new()
 	unlock.text = tr("Unlock")
 	unlock.pressed.connect(_unlock)
-	entry.add_child(unlock)
-	add_child(entry)
+	_entry.add_child(unlock)
+	add_child(_entry)
 	_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# Wrapped at the field's width: a window sizes itself before it knows a label's width.
 	_error.custom_minimum_size.x = 420
@@ -57,6 +57,8 @@ func ask(path: String, in_dialog: bool, current: String = "") -> void:
 	_path = path
 	_status.visible = not in_dialog
 	_explanation.visible = not in_dialog
+	# A dialog's width; on the page, which is far wider, the field's own.
+	_entry.size_flags_horizontal = (Control.SIZE_FILL if in_dialog else Control.SIZE_SHRINK_BEGIN)
 	_explanation.text = tr("Enter the licence key you received with this world to ride it.")
 	_field.placeholder_text = tr("Licence key") if current.is_empty() else "…" + current
 	_field.text = ""

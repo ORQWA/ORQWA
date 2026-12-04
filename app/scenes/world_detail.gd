@@ -92,8 +92,6 @@ func _init() -> void:
 	header.add_child(delete)
 	page.add_child(header)
 	_locked_panel.add_theme_stylebox_override("panel", UiTheme.pause_banner())
-	# As wide as what it holds, not the page.
-	_locked_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_locked_panel.add_child(_locked_box)
 	_locked_box.key_changed.connect(_on_key_changed)
 	_locked_panel.hide()
