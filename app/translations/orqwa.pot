@@ -3287,10 +3287,6 @@ msgstr ""
 msgid "Resume workout for everyone"
 msgstr ""
 
-#: app/ui/group_next_step.gd
-msgid "Retry download"
-msgstr ""
-
 #: app/ui/ride_options.gd
 msgid "Reverse"
 msgstr ""
@@ -4153,6 +4149,10 @@ msgstr ""
 
 #: app/ui/graphics_settings.gd
 msgid "Tree density"
+msgstr ""
+
+#: app/ui/group_next_step.gd
+msgid "Try again"
 msgstr ""
 
 #: app/ui/group_next_step.gd

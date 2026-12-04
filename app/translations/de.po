@@ -2668,8 +2668,8 @@ msgstr "Bereit"
 msgid "Start group ride"
 msgstr "Gruppenfahrt starten"
 
-msgid "Retry download"
-msgstr "Download wiederholen"
+msgid "Try again"
+msgstr "Erneut versuchen"
 
 msgid "Leave group"
 msgstr "Gruppe verlassen"
