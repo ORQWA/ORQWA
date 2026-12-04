@@ -31,7 +31,7 @@ func _init() -> void:
 	_field.custom_minimum_size.x = 320
 	_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_field.text_submitted.connect(func(_text: String) -> void: _unlock())
-	_field.text_changed.connect(func(_text: String) -> void: _error.hide())
+	_field.text_changed.connect(func(_text: String) -> void: _show_refusal(""))
 	entry.add_child(_field)
 	var unlock: Button = Button.new()
 	unlock.text = tr("Unlock")
@@ -60,7 +60,7 @@ func ask(path: String, in_dialog: bool, current: String = "") -> void:
 	_explanation.text = tr("Enter the licence key you received with this world to ride it.")
 	_field.placeholder_text = tr("Licence key") if current.is_empty() else "…" + current
 	_field.text = ""
-	_error.hide()
+	_show_refusal("")
 
 
 func focus_field() -> void:
@@ -72,8 +72,23 @@ func focus_field() -> void:
 func _unlock() -> void:
 	var refusal: String = _orqwa.unlock_world(_path, _field.text)
 	if not refusal.is_empty():
-		_error.text = refusal
-		_error.show()
+		_show_refusal(refusal)
+		# Ready to be typed again.
+		_field.select_all()
+		_field.grab_focus()
 		return
 	_field.text = ""
 	key_changed.emit()
+
+
+## Why the key typed in opens nothing, under a field framed in red; nothing for none.
+func _show_refusal(refusal: String) -> void:
+	_error.text = refusal
+	_error.visible = not refusal.is_empty()
+	for state: StringName in [&"normal", &"focus"]:
+		_field.remove_theme_stylebox_override(state)
+		var box: StyleBoxFlat = _field.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+		if box != null and _error.visible:
+			box.border_color = UiTheme.DANGER
+			box.set_border_width_all(2)
+			_field.add_theme_stylebox_override(state, box)
