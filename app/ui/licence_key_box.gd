@@ -10,6 +10,7 @@ var _orqwa: OrqwaApp
 ## Any route of the world: the core finds the world from it.
 var _path: String = ""
 var _status: Label = Label.new()
+var _current: Label = Label.new()
 var _explanation: Label = Label.new()
 var _field: LineEdit = LineEdit.new()
 var _error: Label = Label.new()
@@ -22,6 +23,8 @@ func _init() -> void:
 	# The paused banner's yellow, so a locked world is not missed.
 	_status.add_theme_color_override("font_color", UiTheme.WARNING)
 	add_child(_status)
+	_current.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	add_child(_current)
 	_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_explanation)
 	var entry: HBoxContainer = HBoxContainer.new()
@@ -48,11 +51,13 @@ func bind(orqwa: OrqwaApp) -> void:
 
 
 ## Asks for a key for the world whose route is `path`: while it is `locked`, the key it opens
-## with, saying World locked if `titled` (a dialog's title says it otherwise); else another key,
-## the current one kept until the new one opens the world.
-func ask(path: String, locked: bool, titled: bool = true) -> void:
+## with, saying World locked if `titled` (a dialog's title says it otherwise); else another key in
+## place of the one ending in `current`, kept until the new one opens the world.
+func ask(path: String, locked: bool, titled: bool = true, current: String = "") -> void:
 	_path = path
 	_status.visible = locked and titled
+	_current.text = tr("Current key: …%s") % current
+	_current.visible = not locked and not current.is_empty()
 	_explanation.text = (
 		tr("Enter the licence key you received with this world to ride it.")
 		if locked

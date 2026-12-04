@@ -1323,6 +1323,10 @@ msgstr ""
 msgid "Creating your ride…"
 msgstr ""
 
+#: app/ui/licence_key_box.gd
+msgid "Current key: …%s"
+msgstr ""
+
 #: app/scenes/profile_tab.gd
 msgid "Custom"
 msgstr ""
@@ -2363,16 +2367,16 @@ msgstr ""
 msgid "Licence key"
 msgstr ""
 
-#: app/scenes/world_detail.gd
-msgid "Licence key …%s"
-msgstr ""
-
 #: app/scenes/course_detail.gd
 msgid "Licence: %s"
 msgstr ""
 
 #: app/ui/about_page.gd
 msgid "Licences"
+msgstr ""
+
+#: app/scenes/world_detail.gd
+msgid "Licensed"
 msgstr ""
 
 #: app/ui/ui_theme.gd

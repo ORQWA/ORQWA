@@ -625,8 +625,11 @@ msgstr "Welt gesperrt"
 msgid "Licence key"
 msgstr "Lizenzschlüssel"
 
-msgid "Licence key …%s"
-msgstr "Lizenzschlüssel …%s"
+msgid "Licensed"
+msgstr "Lizenziert"
+
+msgid "Current key: …%s"
+msgstr "Aktueller Schlüssel: …%s"
 
 msgid "Someone in this group already rides with your licence key. Every rider needs a key of their own."
 msgstr "Jemand in dieser Gruppe fährt bereits mit deinem Lizenzschlüssel. Alle brauchen einen eigenen Schlüssel."

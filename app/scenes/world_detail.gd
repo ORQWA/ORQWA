@@ -17,8 +17,10 @@ var _title: Label = Label.new()
 var _locked_panel: PanelContainer = PanelContainer.new()
 var _locked_box: LicenceKeyBox = LicenceKeyBox.new()
 var _locked: bool = false
-## Once a key opens it: its last five characters, which change it.
-var _key_button: Button = Button.new()
+## Once a key opens it: a green Licensed pill, which changes the key.
+var _licensed: Button = Button.new()
+## The last five characters of the key that opens it.
+var _key: String = ""
 ## Asks for the key right after the world was imported.
 var _key_dialog: AcceptDialog = AcceptDialog.new()
 var _dialog_box: LicenceKeyBox = LicenceKeyBox.new()
@@ -56,11 +58,20 @@ func _init() -> void:
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title)
-	_key_button.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_key_button.flat = true
-	_key_button.tooltip_text = tr("Change licence key")
-	_key_button.pressed.connect(_change_key)
-	header.add_child(_key_button)
+	_licensed.text = tr("Licensed")
+	_licensed.tooltip_text = tr("Change licence key")
+	_licensed.focus_mode = Control.FOCUS_NONE
+	_licensed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_licensed.add_theme_font_size_override("font_size", 12)
+	_licensed.add_theme_color_override("font_color", UiTheme.SUCCESS)
+	_licensed.add_theme_color_override("font_hover_color", UiTheme.TEXT)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var pill: StyleBoxFlat = UiTheme.chip(false)
+		pill.bg_color = Color(UiTheme.SUCCESS, 0.3 if state == "hover" else 0.18)
+		pill.border_color = Color(UiTheme.SUCCESS, 0.6)
+		_licensed.add_theme_stylebox_override(state, pill)
+	_licensed.pressed.connect(_change_key)
+	header.add_child(_licensed)
 	var badge: PanelContainer = CourseCard.type_badge(tr("World"))
 	(badge.get_child(0) as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(badge)
@@ -70,7 +81,11 @@ func _init() -> void:
 	UiTheme.danger_button(delete)
 	delete.pressed.connect(_confirm_delete.popup_centered)
 	# The pill as tall as the bin beside it.
-	delete.resized.connect(func() -> void: badge.custom_minimum_size.y = delete.size.y)
+	delete.resized.connect(
+		func() -> void:
+			badge.custom_minimum_size.y = delete.size.y
+			_licensed.custom_minimum_size.y = delete.size.y
+	)
 	header.add_child(delete)
 	add_child(header)
 	_locked_panel.add_theme_stylebox_override("panel", UiTheme.pause_banner())
@@ -80,6 +95,9 @@ func _init() -> void:
 	_locked_box.key_changed.connect(_on_key_changed)
 	_locked_panel.hide()
 	add_child(_locked_panel)
+	# As wide as the field needs, as tall as what it says.
+	for dialog: AcceptDialog in [_key_dialog, _change_dialog]:
+		dialog.min_size = Vector2i(460, 0)
 	_key_dialog.title = tr("World locked")
 	_key_dialog.ok_button_text = tr("Later")
 	_key_dialog.add_child(_dialog_box)
@@ -147,6 +165,7 @@ func ask_for_key() -> void:
 	if not _locked:
 		return
 	_dialog_box.ask(_path, true, false)
+	_key_dialog.reset_size()
 	_key_dialog.popup_centered()
 	_dialog_box.focus_field()
 
@@ -156,13 +175,13 @@ func _show_key(world: Dictionary) -> void:
 	_locked = paid and world.get("locked", false)
 	_locked_panel.visible = _locked
 	_locked_box.ask(_path, true)
-	var key: String = world.get("key", "")
-	_key_button.visible = paid and not _locked and not key.is_empty()
-	_key_button.text = tr("Licence key …%s") % key
+	_key = world.get("key", "")
+	_licensed.visible = paid and not _locked
 
 
 func _change_key() -> void:
-	_change_box.ask(_path, false)
+	_change_box.ask(_path, false, true, _key)
+	_change_dialog.reset_size()
 	_change_dialog.popup_centered()
 	_change_box.focus_field()
 
