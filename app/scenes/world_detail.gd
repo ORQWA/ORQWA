@@ -3,8 +3,8 @@ extends VBoxContainer
 ## A world's shared cover and figures beside the routes a rider can open. Pointing at a route
 ## (or moving the focus onto it) shows its elevation profile under the list and its own picture
 ## in place of the cover (R318), before the rider opens it. A paid world's licence key is entered,
-## changed and removed here, for all its routes; a world without one is marked World locked
-## (R323, R326).
+## changed and removed here, for all its routes; while there is none, the page says the world is
+## locked and asks for it (R323, R326).
 
 signal back_requested
 signal route_opened(course: Dictionary)
@@ -13,7 +13,6 @@ signal delete_requested(path: String)
 signal key_changed
 
 var _title: Label = Label.new()
-var _badge_slot: HBoxContainer = HBoxContainer.new()
 var _licence: LicenceKeyBox = LicenceKeyBox.new()
 ## Asks for the key right after the world was imported.
 var _key_dialog: AcceptDialog = AcceptDialog.new()
@@ -50,12 +49,16 @@ func _init() -> void:
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title)
-	header.add_child(_badge_slot)
+	var badge: PanelContainer = CourseCard.type_badge(tr("World"))
+	(badge.get_child(0) as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(badge)
 	var delete: Button = Button.new()
 	delete.icon = UiIcons.texture("bin")
 	delete.tooltip_text = tr("Delete world")
 	UiTheme.danger_button(delete)
 	delete.pressed.connect(_confirm_delete.popup_centered)
+	# The pill as tall as the bin beside it.
+	delete.resized.connect(func() -> void: badge.custom_minimum_size.y = delete.size.y)
 	header.add_child(delete)
 	add_child(header)
 	var licence: PanelContainer = PanelContainer.new()
@@ -130,11 +133,6 @@ func ask_for_key() -> void:
 
 
 func _show_key(world: Dictionary) -> void:
-	for child: Node in _badge_slot.get_children():
-		_badge_slot.remove_child(child)
-		child.queue_free()
-	var locked: bool = world.get("locked", false)
-	_badge_slot.add_child(CourseCard.type_badge(tr("World locked") if locked else tr("World")))
 	_licence.show_world(_path, world)
 
 

@@ -1,8 +1,8 @@
 class_name LicenceKeyBox
 extends VBoxContainer
 ## A paid world's licence key (R323, R326), on the world's page and in the dialog after
-## importing it: the field while the world is locked or another key is entered, otherwise the
-## kept key's last five characters with Change key and Remove key.
+## importing it: World locked and the field while there is none, the field again while another
+## key is entered, otherwise the kept key's last five characters with Change key and Remove key.
 
 ## The key kept for the world changed: entered, replaced or removed.
 signal key_changed
@@ -12,6 +12,7 @@ var _orqwa: OrqwaApp
 var _path: String = ""
 var _locked: bool = false
 var _changing: bool = false
+var _status: Label = Label.new()
 var _explanation: Label = Label.new()
 var _kept: Label = Label.new()
 var _entry: HBoxContainer = HBoxContainer.new()
@@ -27,6 +28,9 @@ var _entry_only: bool = false
 func _init(entry_only: bool = false) -> void:
 	_entry_only = entry_only
 	add_theme_constant_override("separation", 8)
+	_status.text = tr("World locked")
+	_status.add_theme_font_size_override("font_size", 18)
+	add_child(_status)
 	_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_explanation)
 	_kept.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -97,6 +101,8 @@ func focus_field() -> void:
 
 func _show_state() -> void:
 	var entering: bool = _locked or _changing or _entry_only
+	# The dialog's title says it already.
+	_status.visible = _locked and not _entry_only
 	_explanation.text = (
 		tr("Enter the licence key you received with this world to ride it.")
 		if _locked

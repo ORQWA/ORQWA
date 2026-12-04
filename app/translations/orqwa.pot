@@ -4535,7 +4535,7 @@ msgstr ""
 msgid "World"
 msgstr ""
 
-#: app/scenes/course_detail.gd app/scenes/world_detail.gd app/ui/course_card.gd
+#: app/scenes/course_detail.gd app/scenes/world_detail.gd app/ui/licence_key_box.gd
 msgid "World locked"
 msgstr ""
 

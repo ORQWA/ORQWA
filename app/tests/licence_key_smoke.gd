@@ -1,8 +1,8 @@
 extends SceneTree
-## A paid world's licence key on its page (R323, R326): imported, the world is marked World locked
-## and asks for its key; a wrong key is refused beside the field, one of its keys opens it for all
-## its routes, and removing it locks the world again. Uses the released fixture licensed-loop.oqx,
-## sealed with the development key.
+## A paid world's licence key on its page (R323, R326): imported, the world's page says it is
+## locked and asks for its key; a wrong key is refused beside the field, one of its keys opens it
+## for all its routes, and removing it locks the world again. Uses the released fixture
+## licensed-loop.oqx, sealed with the development key.
 ## Run: godot --headless --path app -s res://tests/licence_key_smoke.gd
 
 const FIXTURE: String = "../core/fixtures/worlds/licensed-loop.oqx"
@@ -44,7 +44,7 @@ func _page() -> void:
 	detail.bind(_orqwa)
 	root.add_child(detail)
 	detail.open(_card(), PackedByteArray(), false)
-	_check(_badge(detail) == "World locked", "a world without its key is marked World locked")
+	_check(detail._licence._status.visible, "a world without its key says it is locked")
 	_check(detail._licence.visible and detail._licence._entry.visible, "its page asks for the key")
 	detail.ask_for_key()
 	_check(detail._key_dialog.visible, "after importing it, a dialog asks for the key")
@@ -57,7 +57,7 @@ func _page() -> void:
 	box._unlock()
 	await process_frame
 	_check(not detail._key_dialog.visible, "one of its keys closes the dialog")
-	_check(_badge(detail) == "World", "and opens the world")
+	_check(not detail._licence._status.visible, "and opens the world")
 	_check(detail._licence._actions.visible, "its page offers Change key and Remove key")
 	for course: Dictionary in _orqwa.courses():
 		var world: Dictionary = course.get("world", {})
@@ -65,7 +65,7 @@ func _page() -> void:
 			var locked: bool = world["locked"]
 			_check(not locked, "every route of the world opens with it")
 	detail._licence._remove()
-	_check(_badge(detail) == "World locked", "removing the key locks the world again")
+	_check(detail._licence._status.visible, "removing the key locks the world again")
 	detail.ask_for_key()
 	_check(detail._key_dialog.visible, "and it asks for a key again")
 	detail.queue_free()
@@ -81,11 +81,6 @@ func _card() -> Dictionary:
 					return card
 	_check(false, "the world has a card")
 	return {}
-
-
-func _badge(detail: WorldDetail) -> String:
-	var labels: Array[Node] = detail._badge_slot.find_children("*", "Label", true, false)
-	return (labels[0] as Label).text if labels.size() == 1 else ""
 
 
 func _wait_until(done: Callable, what: String) -> void:
