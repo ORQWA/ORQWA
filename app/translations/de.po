@@ -616,8 +616,11 @@ msgstr "%s lässt sich nur mit deinem Lizenzschlüssel öffnen. Gib ihn auf der 
 msgid "Enter the licence key you received with this world to ride it."
 msgstr "Gib den Lizenzschlüssel ein, den du mit dieser Welt erhalten hast, um sie zu fahren."
 
-msgid "Enter your licence key first"
-msgstr "Gib zuerst deinen Lizenzschlüssel ein"
+msgid "Enter the world's licence key on its page first"
+msgstr "Gib zuerst den Lizenzschlüssel der Welt auf ihrer Seite ein"
+
+msgid "World locked"
+msgstr "Welt gesperrt"
 
 msgid "Licence key"
 msgstr "Lizenzschlüssel"

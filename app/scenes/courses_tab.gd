@@ -10,6 +10,8 @@ extends VBoxContainer
 signal course_opened(course: Dictionary)
 ## Open a world summary, with its routes and the shared cover.
 signal world_opened(card: Dictionary, cover: PackedByteArray)
+## The world just imported is open: a paid one asks for its licence key (R323).
+signal world_imported
 
 const STEP_WEIGHTS: Dictionary[String, Vector2] = {
 	"Reading route": Vector2(0.0, 0.02),
@@ -936,6 +938,7 @@ func _on_course_added(path: String) -> void:
 		var card: Dictionary = world_card(path)
 		if not card.is_empty():
 			_open_card(card)
+			world_imported.emit()
 		return
 	for course: Dictionary in _orqwa.courses():
 		if course["path"] == path:

@@ -66,7 +66,17 @@ func _init(course: Dictionary, imperial: bool, interactive: bool = true) -> void
 	heading.add_child(_title)
 	var world: Dictionary = course.get("world", {})
 	if not world.is_empty():
-		heading.add_child(type_badge(TranslationServer.translate("World")))
+		# A paid world this computer has no key for (R323).
+		var locked: bool = world.get("locked", false)
+		heading.add_child(
+			type_badge(
+				(
+					TranslationServer.translate("World locked")
+					if locked
+					else TranslationServer.translate("World")
+				)
+			)
+		)
 	elif not str(course.get("video", "")).is_empty():
 		heading.add_child(type_badge(TranslationServer.translate("Video")))
 	heading.visible = interactive

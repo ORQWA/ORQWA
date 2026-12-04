@@ -2,13 +2,22 @@ class_name WorldDetail
 extends VBoxContainer
 ## A world's shared cover and figures beside the routes a rider can open. Pointing at a route
 ## (or moving the focus onto it) shows its elevation profile under the list and its own picture
-## in place of the cover (R318), before the rider opens it.
+## in place of the cover (R318), before the rider opens it. A paid world's licence key is entered,
+## changed and removed here, for all its routes; a world without one is marked World locked
+## (R323, R326).
 
 signal back_requested
 signal route_opened(course: Dictionary)
 signal delete_requested(path: String)
+## The world's licence key was entered, changed or removed: the gallery is out of date.
+signal key_changed
 
 var _title: Label = Label.new()
+var _badge_slot: HBoxContainer = HBoxContainer.new()
+var _licence: LicenceKeyBox = LicenceKeyBox.new()
+## Asks for the key right after the world was imported.
+var _key_dialog: AcceptDialog = AcceptDialog.new()
+var _dialog_box: LicenceKeyBox = LicenceKeyBox.new(true)
 var _overview: ReflowGrid = ReflowGrid.new()
 var _confirm_delete: ConfirmationDialog = ConfirmationDialog.new()
 var _selected_route: Button
@@ -41,7 +50,7 @@ func _init() -> void:
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title)
-	header.add_child(CourseCard.type_badge(tr("World")))
+	header.add_child(_badge_slot)
 	var delete: Button = Button.new()
 	delete.icon = UiIcons.texture("bin")
 	delete.tooltip_text = tr("Delete world")
@@ -49,6 +58,17 @@ func _init() -> void:
 	delete.pressed.connect(_confirm_delete.popup_centered)
 	header.add_child(delete)
 	add_child(header)
+	var licence: PanelContainer = PanelContainer.new()
+	licence.add_theme_stylebox_override("panel", UiTheme.panel())
+	licence.add_child(_licence)
+	_licence.visibility_changed.connect(func() -> void: licence.visible = _licence.visible)
+	_licence.key_changed.connect(_on_key_changed)
+	add_child(licence)
+	_key_dialog.title = tr("World locked")
+	_key_dialog.ok_button_text = tr("Later")
+	_key_dialog.add_child(_dialog_box)
+	_dialog_box.key_changed.connect(_on_key_changed)
+	add_child(_key_dialog)
 	_overview.expand_room = 55
 	_overview.add_theme_constant_override("h_separation", 16)
 	_overview.add_theme_constant_override("v_separation", 16)
@@ -65,6 +85,8 @@ func _init() -> void:
 
 func bind(orqwa: OrqwaApp) -> void:
 	_orqwa = orqwa
+	_licence.bind(orqwa)
+	_dialog_box.bind(orqwa)
 
 
 func open(card: Dictionary, cover: PackedByteArray, imperial: bool) -> void:
@@ -90,11 +112,46 @@ func open(card: Dictionary, cover: PackedByteArray, imperial: bool) -> void:
 	_overview.add_child(_route_list(routes, imperial))
 	_rest()
 	var world: Dictionary = card["world"]
+	_show_key(world)
 	var names: PackedStringArray = world["routes"]
 	_confirm_delete.dialog_text = (
 		tr("Deleting it deletes the world %s with all its routes: %s. Your rides on them are kept.")
 		% [_title.text, ", ".join(names)]
 	)
+
+
+## Asks for the world's licence key, as after importing it, if it is locked on this computer.
+func ask_for_key() -> void:
+	if not _licence.locked():
+		return
+	_dialog_box.show_world(_path, _world_now())
+	_key_dialog.popup_centered()
+	_dialog_box.focus_field()
+
+
+func _show_key(world: Dictionary) -> void:
+	for child: Node in _badge_slot.get_children():
+		_badge_slot.remove_child(child)
+		child.queue_free()
+	var locked: bool = world.get("locked", false)
+	_badge_slot.add_child(CourseCard.type_badge(tr("World locked") if locked else tr("World")))
+	_licence.show_world(_path, world)
+
+
+## The world as the library has it now, its key entered, changed or removed since it opened.
+func _world_now() -> Dictionary:
+	for course: Dictionary in _orqwa.courses():
+		if course["path"] == _path:
+			return course.get("world", {})
+	return {}
+
+
+func _on_key_changed() -> void:
+	var world: Dictionary = _world_now()
+	_show_key(world)
+	if not world.get("locked", false):
+		_key_dialog.hide()
+	key_changed.emit()
 
 
 func selected_path() -> String:

@@ -767,7 +767,7 @@ msgstr ""
 msgid "Camera: %s"
 msgstr ""
 
-#: app/scenes/course_detail.gd app/scenes/courses_tab.gd app/scenes/main.gd app/ui/graphics_benchmark.gd app/ui/group_connection_dialog.gd app/ui/group_joining_card.gd app/ui/group_next_step.gd app/ui/group_voice_dialog.gd app/ui/ride_discard_dialog.gd app/ui/segment_list.gd app/ui/workout_editor.gd
+#: app/scenes/courses_tab.gd app/scenes/main.gd app/ui/graphics_benchmark.gd app/ui/group_connection_dialog.gd app/ui/group_joining_card.gd app/ui/group_next_step.gd app/ui/group_voice_dialog.gd app/ui/licence_key_box.gd app/ui/ride_discard_dialog.gd app/ui/segment_list.gd app/ui/workout_editor.gd
 msgid "Cancel"
 msgstr ""
 
@@ -815,7 +815,7 @@ msgstr ""
 msgid "Change it if another program uses this port"
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/ui/licence_key_box.gd
 msgid "Change key"
 msgstr ""
 
@@ -1607,20 +1607,20 @@ msgstr ""
 msgid "Enter a name for the course."
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/ui/licence_key_box.gd
 msgid "Enter another licence key for this world. Your current key stays until the new one opens it."
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/ui/licence_key_box.gd
 msgid "Enter the licence key you received with this world to ride it."
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Enter the world's licence key on its page first"
 msgstr ""
 
 #: app/ui/group_connection_dialog.gd
 msgid "Enter up to four servers, each as name or name:port, separated by commas."
-msgstr ""
-
-#: app/scenes/course_detail.gd
-msgid "Enter your licence key first"
 msgstr ""
 
 #: app/scenes/world_detail.gd
@@ -2331,7 +2331,7 @@ msgstr ""
 msgid "Last ridden"
 msgstr ""
 
-#: app/ui/update_dialog.gd
+#: app/scenes/world_detail.gd app/ui/update_dialog.gd
 msgid "Later"
 msgstr ""
 
@@ -2359,11 +2359,11 @@ msgstr ""
 msgid "Level"
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/ui/licence_key_box.gd
 msgid "Licence key"
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/ui/licence_key_box.gd
 msgid "Licence key …%s"
 msgstr ""
 
@@ -3247,11 +3247,11 @@ msgstr ""
 msgid "Remove %s from the group"
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/ui/licence_key_box.gd
 msgid "Remove key"
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/ui/licence_key_box.gd
 msgid "Remove licence key?"
 msgstr ""
 
@@ -4019,7 +4019,7 @@ msgstr ""
 msgid "This address no longer works: scan the new code in ORQWA."
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/ui/licence_key_box.gd
 msgid "This computer forgets the key. You need it again to ride this world."
 msgstr ""
 
@@ -4211,7 +4211,7 @@ msgstr ""
 msgid "Unlimited"
 msgstr ""
 
-#: app/scenes/course_detail.gd
+#: app/ui/licence_key_box.gd
 msgid "Unlock"
 msgstr ""
 
@@ -4533,6 +4533,10 @@ msgstr ""
 
 #: app/scenes/courses_tab.gd app/scenes/world_detail.gd app/ui/course_card.gd
 msgid "World"
+msgstr ""
+
+#: app/scenes/course_detail.gd app/scenes/world_detail.gd app/ui/course_card.gd
+msgid "World locked"
 msgstr ""
 
 #: app/scenes/course_detail.gd

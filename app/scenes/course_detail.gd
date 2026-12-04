@@ -64,19 +64,8 @@ var _delete_button: Button = Button.new()
 var _confirm_delete: ConfirmationDialog = ConfirmationDialog.new()
 ## A world's route (R282): its world, publisher and licence.
 var _world: Label = Label.new()
-## A paid world's licence key (R323), asked for until one opens the world; changed or removed
-## on this computer once one does (R326).
-var _key_box: VBoxContainer = VBoxContainer.new()
-var _key_explanation: Label = Label.new()
-var _key_entry: HBoxContainer = HBoxContainer.new()
-var _key_field: LineEdit = LineEdit.new()
-var _key_cancel: Button = Button.new()
-var _key_error: Label = Label.new()
-var _key_actions: HBoxContainer = HBoxContainer.new()
-var _confirm_forget: ConfirmationDialog = ConfirmationDialog.new()
-## Entering another key for a world that opens already.
-var _changing_key: bool = false
-## A paid world this computer has no key for: its route shows, Ride waits for the key.
+## A paid world this computer has no key for: its route shows, Ride waits for the key, which
+## is entered on the world's page (R323).
 var _locked: bool = false
 var _edit_dialog: CourseEditDialog = CourseEditDialog.new()
 ## Courses with a video are ridden along it or in 3D, as chosen when riding (#44).
@@ -304,8 +293,6 @@ func _init() -> void:
 	var fill: Control = Control.new()
 	fill.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(fill)
-	_build_key_box()
-	right.add_child(_key_box)
 	_loading_bar.max_value = 1.0
 	_loading_bar.show_percentage = false
 	_loading_bar.custom_minimum_size = Vector2(0, 8)
@@ -438,120 +425,15 @@ func _open_editor() -> void:
 	_edit_dialog.edit(_orqwa, course_name, video, loaded and not _reversed)
 
 
-## Asks for a paid world's licence key in the ride's panel, beside Ride (R323), and changes or
-## removes the one this computer keeps (R326).
-func _build_key_box() -> void:
-	_key_box.add_theme_constant_override("separation", 8)
-	_key_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_key_box.add_child(_key_explanation)
-	_key_entry.add_theme_constant_override("separation", 10)
-	_key_field.placeholder_text = tr("Licence key")
-	_key_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_key_field.text_submitted.connect(func(_text: String) -> void: _unlock())
-	_key_field.text_changed.connect(func(_text: String) -> void: _key_error.hide())
-	_key_entry.add_child(_key_field)
-	var unlock: Button = Button.new()
-	unlock.text = tr("Unlock")
-	unlock.pressed.connect(_unlock)
-	_key_entry.add_child(unlock)
-	_key_cancel.text = tr("Cancel")
-	_key_cancel.pressed.connect(_set_changing_key.bind(false))
-	_key_entry.add_child(_key_cancel)
-	_key_box.add_child(_key_entry)
-	_key_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_key_error.add_theme_color_override("font_color", UiTheme.DANGER)
-	_key_error.hide()
-	_key_box.add_child(_key_error)
-	_key_actions.add_theme_constant_override("separation", 10)
-	var change: Button = Button.new()
-	change.text = tr("Change key")
-	change.pressed.connect(_set_changing_key.bind(true))
-	_key_actions.add_child(change)
-	var forget: Button = Button.new()
-	forget.text = tr("Remove key")
-	forget.pressed.connect(_confirm_forget.popup_centered)
-	_key_actions.add_child(forget)
-	_key_box.add_child(_key_actions)
-	_confirm_forget.title = tr("Remove licence key?")
-	_confirm_forget.dialog_text = tr(
-		"This computer forgets the key. You need it again to ride this world."
-	)
-	_confirm_forget.ok_button_text = tr("Remove key")
-	UiTheme.danger_button(_confirm_forget.get_ok_button())
-	_confirm_forget.confirmed.connect(_forget_key)
-	add_child(_confirm_forget)
-	_key_box.hide()
-
-
-## Shows the field for a key while the world is locked or another key is being entered, and
-## Change key and Remove key while one opens it.
-func _show_key_state() -> void:
-	var entering: bool = _locked or _changing_key
-	_key_explanation.visible = entering
-	_key_explanation.text = (
-		tr("Enter the licence key you received with this world to ride it.")
-		if _locked
-		else tr(
-			"Enter another licence key for this world. Your current key stays until the new one opens it."
-		)
-	)
-	_key_entry.visible = entering
-	_key_cancel.visible = _changing_key and not _locked
-	_key_actions.visible = not entering
-	_key_error.hide()
-
-
-func _set_changing_key(changing: bool) -> void:
-	_changing_key = changing
-	_key_field.text = ""
-	_show_key_state()
-	if changing:
-		_key_field.grab_focus()
-
-
-## Checks the key typed in and keeps it: the world opens at once, on this computer for good. A
-## refused key leaves the one kept before.
-func _unlock() -> void:
-	var refusal: String = _orqwa.unlock_world(_path, _key_field.text)
-	if not refusal.is_empty():
-		_key_error.text = refusal
-		_key_error.show()
-		return
-	_changing_key = false
-	_refresh_world()
-
-
-func _forget_key() -> void:
-	if _orqwa.forget_world_key(_path):
-		_changing_key = false
-		_refresh_world()
-
-
-## The library's word on this world after its key changed, and Ride as it allows.
-func _refresh_world() -> void:
-	for entry: Dictionary in _orqwa.courses():
-		if entry["path"] == _path:
-			_course = entry
-	var world: Dictionary = _course.get("world", {})
-	_show_world(world)
-	_ride_button.disabled = (
-		_loading_route or _regenerating or _building or _preparing_scene or _locked
-	)
-	_set_continuation_disabled(_ride_button.disabled)
-	course_changed.emit()
-
-
 ## A world's route keeps its author's name. Deleting the world is handled on its own page.
 func _show_world(world: Dictionary) -> void:
 	_world.visible = not world.is_empty()
 	_title.set_editable(world.is_empty())
 	_delete_button.visible = world.is_empty()
 	_locked = world.get("locked", false)
-	_key_box.visible = world.get("needs_key", false)
-	_key_field.text = ""
-	_changing_key = false
-	_show_key_state()
-	_ride_button.tooltip_text = tr("Enter your licence key first") if _locked else ""
+	_ride_button.tooltip_text = (
+		tr("Enter the world's licence key on its page first") if _locked else ""
+	)
 	if world.is_empty():
 		return
 	var parts: PackedStringArray = PackedStringArray()
@@ -562,10 +444,9 @@ func _show_world(world: Dictionary) -> void:
 	if not publisher.is_empty():
 		parts.append(tr("By %s") % publisher)
 	parts.append(tr("Licence: %s") % world["licence"])
-	var key: String = world.get("key", "")
-	if not key.is_empty():
-		# Only its last five characters: enough to tell keys apart, too few to pass on.
-		parts.append(tr("Licence key …%s") % key)
+	if _locked:
+		# The key is entered on the world's page, for all its routes (R323).
+		parts.append(tr("World locked"))
 	_world.text = " · ".join(parts)
 
 
