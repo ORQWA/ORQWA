@@ -628,9 +628,6 @@ msgstr "Lizenzschlüssel"
 msgid "Licensed"
 msgstr "Lizenziert"
 
-msgid "Current key: …%s"
-msgstr "Aktueller Schlüssel: …%s"
-
 msgid "Someone in this group already rides with your licence key. Every rider needs a key of their own."
 msgstr "Jemand in dieser Gruppe fährt bereits mit deinem Lizenzschlüssel. Alle brauchen einen eigenen Schlüssel."
 
@@ -651,9 +648,6 @@ msgstr "Freischalten"
 
 msgid "Change licence key"
 msgstr "Lizenzschlüssel ändern"
-
-msgid "Enter another licence key for this world. Your current key stays until the new one opens it."
-msgstr "Gib einen anderen Lizenzschlüssel für diese Welt ein. Dein bisheriger bleibt, bis der neue sie öffnet."
 
 msgid "Could not import the workout."
 msgstr "Das Training konnte nicht importiert werden."

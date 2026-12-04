@@ -95,7 +95,7 @@ func _init() -> void:
 	_locked_box.key_changed.connect(_on_key_changed)
 	_locked_panel.hide()
 	add_child(_locked_panel)
-	# As wide as the field needs, as tall as what it says.
+	# As wide as the field needs, as tall as the field.
 	for dialog: AcceptDialog in [_key_dialog, _change_dialog]:
 		dialog.min_size = Vector2i(460, 0)
 	_key_dialog.title = tr("World locked")
@@ -164,7 +164,7 @@ func open(card: Dictionary, cover: PackedByteArray, imperial: bool) -> void:
 func ask_for_key() -> void:
 	if not _locked:
 		return
-	_dialog_box.ask(_path, true, false)
+	_dialog_box.ask(_path, true)
 	_key_dialog.reset_size()
 	_key_dialog.popup_centered()
 	_dialog_box.focus_field()
@@ -174,13 +174,13 @@ func _show_key(world: Dictionary) -> void:
 	var paid: bool = world.get("needs_key", false)
 	_locked = paid and world.get("locked", false)
 	_locked_panel.visible = _locked
-	_locked_box.ask(_path, true)
+	_locked_box.ask(_path, false)
 	_key = world.get("key", "")
 	_licensed.visible = paid and not _locked
 
 
 func _change_key() -> void:
-	_change_box.ask(_path, false, true, _key)
+	_change_box.ask(_path, true, _key)
 	_change_dialog.reset_size()
 	_change_dialog.popup_centered()
 	_change_box.focus_field()

@@ -1323,10 +1323,6 @@ msgstr ""
 msgid "Creating your ride…"
 msgstr ""
 
-#: app/ui/licence_key_box.gd
-msgid "Current key: …%s"
-msgstr ""
-
 #: app/scenes/profile_tab.gd
 msgid "Custom"
 msgstr ""
@@ -1609,10 +1605,6 @@ msgstr ""
 
 #: core/orqwa-app/src/failure.rs
 msgid "Enter a name for the course."
-msgstr ""
-
-#: app/ui/licence_key_box.gd
-msgid "Enter another licence key for this world. Your current key stays until the new one opens it."
 msgstr ""
 
 #: app/ui/licence_key_box.gd

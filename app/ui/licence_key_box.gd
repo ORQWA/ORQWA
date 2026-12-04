@@ -1,7 +1,8 @@
 class_name LicenceKeyBox
 extends VBoxContainer
 ## The field for a paid world's licence key (R323, R326): on the world's page while it is locked,
-## in the dialog after importing it, and in the one that changes it.
+## with World locked and a line on what to enter; in the dialog after importing it and in the one
+## that changes it, the field alone.
 
 ## A key the rider entered now opens the world.
 signal key_changed
@@ -10,7 +11,6 @@ var _orqwa: OrqwaApp
 ## Any route of the world: the core finds the world from it.
 var _path: String = ""
 var _status: Label = Label.new()
-var _current: Label = Label.new()
 var _explanation: Label = Label.new()
 var _field: LineEdit = LineEdit.new()
 var _error: Label = Label.new()
@@ -23,8 +23,6 @@ func _init() -> void:
 	# The paused banner's yellow, so a locked world is not missed.
 	_status.add_theme_color_override("font_color", UiTheme.WARNING)
 	add_child(_status)
-	_current.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	add_child(_current)
 	_explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_explanation)
 	var entry: HBoxContainer = HBoxContainer.new()
@@ -41,6 +39,8 @@ func _init() -> void:
 	entry.add_child(unlock)
 	add_child(entry)
 	_error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Wrapped at the field's width: a window sizes itself before it knows a label's width.
+	_error.custom_minimum_size.x = 420
 	_error.add_theme_color_override("font_color", UiTheme.DANGER)
 	_error.hide()
 	add_child(_error)
@@ -50,21 +50,15 @@ func bind(orqwa: OrqwaApp) -> void:
 	_orqwa = orqwa
 
 
-## Asks for a key for the world whose route is `path`: while it is `locked`, the key it opens
-## with, saying World locked if `titled` (a dialog's title says it otherwise); else another key in
-## place of the one ending in `current`, kept until the new one opens the world.
-func ask(path: String, locked: bool, titled: bool = true, current: String = "") -> void:
+## Asks for a key for the world whose route is `path`. On the world's page (`in_dialog` false)
+## it says World locked and what to enter; in a dialog, only the field, showing the last five
+## characters of the key it replaces (`current`) where there is one.
+func ask(path: String, in_dialog: bool, current: String = "") -> void:
 	_path = path
-	_status.visible = locked and titled
-	_current.text = tr("Current key: …%s") % current
-	_current.visible = not locked and not current.is_empty()
-	_explanation.text = (
-		tr("Enter the licence key you received with this world to ride it.")
-		if locked
-		else tr(
-			"Enter another licence key for this world. Your current key stays until the new one opens it."
-		)
-	)
+	_status.visible = not in_dialog
+	_explanation.visible = not in_dialog
+	_explanation.text = tr("Enter the licence key you received with this world to ride it.")
+	_field.placeholder_text = tr("Licence key") if current.is_empty() else "…" + current
 	_field.text = ""
 	_error.hide()
 
