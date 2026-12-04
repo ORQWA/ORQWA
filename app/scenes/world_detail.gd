@@ -45,7 +45,10 @@ var _focusing: bool = false
 
 
 func _init() -> void:
-	add_theme_constant_override("separation", 16)
+	# The header, the locked box and the cards scroll as one column, so they share its right
+	# edge beside the scroll bar's kept room, as on a course's page.
+	var page: VBoxContainer = VBoxContainer.new()
+	page.add_theme_constant_override("separation", 16)
 	var header: HBoxContainer = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 10)
 	var back: Button = Button.new()
@@ -87,14 +90,14 @@ func _init() -> void:
 			_licensed.custom_minimum_size.y = delete.size.y
 	)
 	header.add_child(delete)
-	add_child(header)
+	page.add_child(header)
 	_locked_panel.add_theme_stylebox_override("panel", UiTheme.pause_banner())
 	# As wide as what it holds, not the page.
 	_locked_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_locked_panel.add_child(_locked_box)
 	_locked_box.key_changed.connect(_on_key_changed)
 	_locked_panel.hide()
-	add_child(_locked_panel)
+	page.add_child(_locked_panel)
 	# As wide as the field needs, as tall as the field.
 	for dialog: AcceptDialog in [_key_dialog, _change_dialog]:
 		dialog.min_size = Vector2i(460, 0)
@@ -111,7 +114,8 @@ func _init() -> void:
 	_overview.expand_room = 55
 	_overview.add_theme_constant_override("h_separation", 16)
 	_overview.add_theme_constant_override("v_separation", 16)
-	var scroll: ScrollContainer = UiTheme.scrolling(_overview)
+	page.add_child(_overview)
+	var scroll: ScrollContainer = UiTheme.scrolling(page)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	add_child(scroll)
