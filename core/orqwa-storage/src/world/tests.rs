@@ -915,3 +915,174 @@ fn extensions_are_declared_as_gltf_declares_them() {
         "not a unique extension name",
     );
 }
+
+#[test]
+fn a_paid_worlds_keys_are_added_to_its_folder_and_only_ever_grow() {
+    use orqwa_licence::licence_key::LicenceKey;
+    let folder = folder("licence-keys");
+    let first: Vec<LicenceKey> = (0..3).map(|_| LicenceKey::generate().unwrap()).collect();
+    assert_eq!(add_licence_keys(&folder, &first).unwrap(), 3);
+    let later: Vec<LicenceKey> = (0..2).map(|_| LicenceKey::generate().unwrap()).collect();
+    assert_eq!(add_licence_keys(&folder, &later).unwrap(), 5);
+    // A key listed already is a mistake, and leaves the folder as it was.
+    assert!(add_licence_keys(&folder, &first[..1]).is_err());
+
+    let out = folder.with_extension("oqx");
+    let description = seal(&folder, &out, &sealer(), &trust()).unwrap();
+    assert!(description.needs_licence_key());
+    // Required, so an ORQWA without it asks for an update instead of opening the world.
+    assert_eq!(description.extensions_required, [LICENCE_KEYS]);
+    validate(&out, &trust()).unwrap();
+    let list = WorldFile::open(&out, &trust())
+        .unwrap()
+        .licence_keys()
+        .unwrap()
+        .unwrap();
+    assert_eq!(list.len(), 5);
+    for key in first.iter().chain(&later) {
+        assert!(list.contains(&key.hash(&description.id)));
+    }
+    assert!(!list.contains(&LicenceKey::generate().unwrap().hash(&description.id)));
+    std::fs::remove_file(out).unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_world_without_licence_keys_needs_none() {
+    let path = archive(&entries());
+    assert!(!validate(&path, &trust()).unwrap().needs_licence_key());
+    assert_eq!(
+        WorldFile::open(&path, &trust())
+            .unwrap()
+            .licence_keys()
+            .unwrap(),
+        None
+    );
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn licence_keys_are_required_and_their_list_must_read() {
+    let list = |bytes: Vec<u8>| {
+        let mut entries = with_description(|d| {
+            d["extensions_used"] = json!([LICENCE_KEYS]);
+            d["extensions_required"] = json!([LICENCE_KEYS]);
+            d["extensions"] = json!({LICENCE_KEYS: {"file": "ext/ORQWA_licence_keys/keys.bin"}});
+        });
+        entries.push(("ext/ORQWA_licence_keys/keys.bin".into(), bytes));
+        entries
+    };
+    let good = orqwa_licence::licence_key::KeyList::default().to_bytes();
+    accepted(&list(good));
+    refused(&list(b"OQXK".to_vec()), "licence key list");
+    refused(
+        &with_description(|d| {
+            d["extensions_used"] = json!([LICENCE_KEYS]);
+            d["extensions"] = json!({LICENCE_KEYS: {"file": "ext/ORQWA_licence_keys/keys.bin"}});
+        }),
+        "not required",
+    );
+    refused(
+        &with_description(|d| {
+            d["extensions_used"] = json!([LICENCE_KEYS, "ORQWA_map"]);
+            d["extensions_required"] = json!([LICENCE_KEYS]);
+            d["extensions"] = json!({LICENCE_KEYS: {"file": "ext/ORQWA_map/keys.bin"}});
+        }),
+        "names no file of its own",
+    );
+    // Named but missing from the archive.
+    refused(
+        &with_description(|d| {
+            d["extensions_used"] = json!([LICENCE_KEYS]);
+            d["extensions_required"] = json!([LICENCE_KEYS]);
+            d["extensions"] = json!({LICENCE_KEYS: {"file": "ext/ORQWA_licence_keys/keys.bin"}});
+        }),
+        "keys.bin",
+    );
+}
+
+#[test]
+fn a_paid_world_cannot_be_made_free_by_taking_its_keys_out() {
+    use orqwa_licence::licence_key::LicenceKey;
+    let folder = folder("strip-keys");
+    add_licence_keys(&folder, &[LicenceKey::generate().unwrap()]).unwrap();
+    let sealed = folder.with_extension("oqx");
+    seal(&folder, &sealed, &sealer(), &trust()).unwrap();
+    let mut zip = ZipArchive::new(File::open(&sealed).unwrap()).unwrap();
+    let mut entries = Vec::new();
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index).unwrap();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        entries.push((entry.name().unwrap().into_owned(), bytes));
+    }
+    // The world as a free one, its signature as it was sealed.
+    entries.retain(|(name, _)| !name.starts_with("ext/ORQWA_licence_keys/"));
+    for (name, bytes) in &mut entries {
+        if name == DESCRIPTION {
+            let mut description: Value = serde_json::from_slice(bytes).unwrap();
+            let object = description.as_object_mut().unwrap();
+            for field in ["extensions_used", "extensions_required", "extensions"] {
+                object.remove(field);
+            }
+            *bytes = serde_json::to_vec(&description).unwrap();
+        }
+    }
+    let stripped = unsigned_archive(&entries);
+    let error = validate(&stripped, &trust()).unwrap_err().to_string();
+    assert!(error.contains("does not match its signature"), "{error}");
+    assert!(WorldFile::open(&stripped, &trust()).is_err());
+    for file in [stripped, sealed] {
+        std::fs::remove_file(file).unwrap();
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// One of the keys of `core/fixtures/worlds/licensed-loop.oqx`, sealed with the development key.
+const FIXTURE_KEY: &str = "VW96M-YBEYH-7WAST-2J9Q5-9D7FP";
+
+#[test]
+fn every_released_world_fixture_still_opens() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/worlds");
+    let mut opened = Vec::new();
+    for entry in std::fs::read_dir(&fixtures).unwrap() {
+        let path = entry.unwrap().path();
+        let description = validate(&path, &trust()).unwrap();
+        let file = WorldFile::open(&path, &trust()).unwrap();
+        for route in &description.routes {
+            file.route(&route.id).unwrap();
+        }
+        let keys = file.licence_keys().unwrap();
+        assert_eq!(keys.is_some(), description.needs_licence_key());
+        if let Some(keys) = keys {
+            let key = orqwa_licence::licence_key::LicenceKey::parse(FIXTURE_KEY).unwrap();
+            assert!(keys.contains(&key.hash(&description.id)));
+        }
+        opened.push(description.name);
+    }
+    opened.sort();
+    // A free world, and a paid one that opens with a key (R324).
+    assert_eq!(opened, ["Licensed loop", "Test loop"]);
+}
+
+#[test]
+fn a_list_kept_outside_the_world_grows_for_its_world_only() {
+    use orqwa_licence::licence_key::{KeyList, LicenceKey};
+    let dir = std::env::temp_dir().join(format!("orqwa-key-list-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let list = dir.join("licence-keys.bin");
+    let id = "0b5f0c55-2f43-4f0e-9a7e-5a0c8a1f2b3c";
+    let keys: Vec<LicenceKey> = (0..3).map(|_| LicenceKey::generate().unwrap()).collect();
+    assert_eq!(add_to_licence_list(&list, id, &keys[..2]).unwrap(), 2);
+    assert_eq!(add_to_licence_list(&list, id, &keys[2..]).unwrap(), 3);
+    let read = KeyList::parse(&std::fs::read(&list).unwrap()).unwrap();
+    assert!(keys.iter().all(|key| read.contains(&key.hash(id))));
+    // Not a world id, or a key listed already: the list stays as it was.
+    assert!(add_to_licence_list(&list, "lake-brienz", &[LicenceKey::generate().unwrap()]).is_err());
+    assert!(add_to_licence_list(&list, id, &keys[..1]).is_err());
+    assert_eq!(
+        KeyList::parse(&std::fs::read(&list).unwrap()).unwrap(),
+        read
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

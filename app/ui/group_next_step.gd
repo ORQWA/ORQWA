@@ -75,7 +75,7 @@ func _ready() -> void:
 	_cancel.custom_minimum_size.x = 120
 	UiTheme.danger_button(_cancel)
 	_cancel.pressed.connect(func() -> void: _orqwa.group_end_activity())
-	_retry.text = tr("Retry download")
+	_retry.text = tr("Try again")
 	_retry.pressed.connect(func() -> void: _orqwa.group_retry())
 	_reconnect.text = tr("Reconnect now")
 	_reconnect.pressed.connect(func() -> void: _orqwa.group_reconnect())

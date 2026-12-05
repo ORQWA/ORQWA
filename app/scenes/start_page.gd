@@ -138,6 +138,8 @@ func _ready() -> void:
 	_world_detail.route_opened.connect(_open_course.bind(true))
 	_world_detail.back_requested.connect(_show_gallery)
 	_world_detail.delete_requested.connect(_delete_world)
+	_world_detail.key_changed.connect(_courses.refresh)
+	_courses.world_imported.connect(_world_detail.ask_for_key)
 	_detail.back_requested.connect(_back_from_course)
 	_detail.ride_requested.connect(_on_ride_requested)
 	_detail.ready_to_ride.connect(_start_ride)

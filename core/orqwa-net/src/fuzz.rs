@@ -162,7 +162,9 @@ pub fn seeds() -> Vec<(&'static str, Vec<u8>)> {
         Message::VoiceEnabled(true),
         Message::VoiceRoster([1, 2, 0, 0, 0, 0, 0, 0]),
         Message::Selection(selection.clone()),
-        Message::Ready(1, true),
+        Message::Ready(1, true, None),
+        Message::Ready(1, true, Some([7; 32])),
+        Message::LicenceInUse(1),
         Message::Readiness(anna, 1, true),
         Message::Preparation(1, crate::lobby::Stage::Downloading, 40),
         Message::Preparations(anna, 1, crate::lobby::Stage::Preparing, 75),
@@ -280,6 +282,7 @@ fn selection_seed() -> Selection {
         name: "Col du Galibier".into(),
         course: Some(ContentId::new(ContentKind::Course, 4096, [5; 32]).expect("course")),
         course_key: Some(CourseKey([7; 32])),
+        world: None,
         workout: Some(ContentId::new(ContentKind::Workout, 512, [6; 32]).expect("workout")),
         assistance: Assistance {
             drafting: true,

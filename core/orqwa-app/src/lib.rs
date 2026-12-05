@@ -1245,9 +1245,10 @@ impl App {
         self.reversed
     }
     pub(crate) fn open_shared_course(&mut self, path: PathBuf) {
-        // Worlds are not shared (R285): a group's course is always a course file.
-        if authored::WorldRoute::parse(&path).is_none() {
-            self.open_course_mode(path, true, false);
+        // A world's route is the rider's own copy, never one sent by the group (R325).
+        match authored::WorldRoute::parse(&path) {
+            Some(which) => self.open_world_route(path, which, false),
+            None => self.open_course_mode(path, true, false),
         }
     }
     fn open_course_mode(&mut self, path: PathBuf, shared: bool, reversed: bool) {
@@ -1367,11 +1368,15 @@ impl App {
         self.course = Some(path.clone());
         self.reversed = reversed;
         let tx = self.jobs_tx.clone();
+        let data = self.data_dir.clone();
         self.spawn_load(load, async move {
-            let opened = tokio::task::spawn_blocking(move || authored::open(&which, reversed))
-                .await
-                .map_err(|e| Failure::new(Kind::PreparationStopped, e))
-                .and_then(|r| r.map_err(|e| Failure::new(Kind::OpenFile, e).arg(path.display())));
+            let opened =
+                tokio::task::spawn_blocking(move || authored::open(&which, reversed, &data))
+                    .await
+                    .map_err(|e| Failure::new(Kind::PreparationStopped, e))
+                    .and_then(|r| {
+                        r.map_err(|e| Failure::new(Kind::OpenFile, e).arg(path.display()))
+                    });
             let _ = tx.send(JobResult::Route(
                 load,
                 opened.map(|(route, driving_left, world, name)| {
@@ -2074,9 +2079,56 @@ impl App {
                 }
             })
             .collect();
-        courses.extend(self.worlds.entries(&self.worlds_dir()));
+        let mut worlds = self.worlds.entries(&self.worlds_dir());
+        // Read anew each time: the library keeps a world's routes until its file changes, a
+        // key entered since changes nothing in the file.
+        for world in worlds.iter_mut().filter_map(|entry| entry.world.as_mut()) {
+            if world.needs_key {
+                world.key = authored::licence::stored(&self.data_dir, &world.id)
+                    .map(|key| key.last_group().to_owned());
+            }
+        }
+        courses.extend(worlds);
         courses.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
         courses
+    }
+
+    /// Checks the licence key the rider typed as `key` for the world whose route or file is
+    /// `path`, and keeps it on this device: the world can be ridden from now on (R324). A
+    /// world loaded for its page opens at once.
+    ///
+    /// # Errors
+    /// [`AppError::Reported`] saying why the key does not open the world.
+    pub fn unlock_world(&mut self, path: &Path, key: &str) -> Result<(), AppError> {
+        let file = authored::WorldRoute::parse(path).map_or_else(|| path.to_owned(), |w| w.file);
+        let world = orqwa_storage::world::WorldFile::open(&file, &authored::trust())
+            .map_err(|e| AppError::Reported(Failure::new(Kind::OpenFile, e).arg(file.display())))?;
+        authored::licence::unlock(&world, &self.data_dir, key).map_err(AppError::Reported)?;
+        if let Some(loaded) = &self.authored
+            && loaded.file.description().id == world.description().id
+        {
+            loaded.unlock();
+        }
+        Ok(())
+    }
+
+    /// Removes the licence key this device keeps for the world whose route or file is `path`:
+    /// the world asks for a key again (R327). A key never entered removes nothing.
+    ///
+    /// # Errors
+    /// [`AppError::Reported`] if the world cannot be read or its key not removed.
+    pub fn forget_world_key(&mut self, path: &Path) -> Result<(), AppError> {
+        let file = authored::WorldRoute::parse(path).map_or_else(|| path.to_owned(), |w| w.file);
+        let world = orqwa_storage::world::read_description(&file, &authored::trust())
+            .map_err(|e| AppError::Reported(Failure::new(Kind::OpenFile, e).arg(file.display())))?;
+        authored::licence::forget(&self.data_dir, &world.id).map_err(AppError::Reported)?;
+        if let Some(loaded) = &self.authored
+            && loaded.file.description().id == world.id
+            && world.needs_licence_key()
+        {
+            loaded.lock();
+        }
+        Ok(())
     }
 
     /// The world file the loaded route runs through, if it is a world's route (R282).
@@ -3589,6 +3641,12 @@ impl App {
     ) -> Result<(), AppError> {
         self.check_group_start()?;
         let route = self.route.clone().ok_or(AppError::NoRoute)?;
+        if let Some(world) = self.authored.as_deref().filter(|world| !world.unlocked()) {
+            let name = &world.file.description().name;
+            return Err(AppError::Reported(
+                Failure::new(Kind::WorldLocked, "no licence key").arg(name),
+            ));
+        }
         if self.trainer.is_none() {
             return Err(AppError::NoTrainer);
         }

@@ -227,6 +227,7 @@ mod tests {
             name: "Workout".into(),
             course: None,
             course_key: None,
+            world: None,
             workout: Some(ContentId::of(ContentKind::Workout, b"workout").unwrap()),
             assistance: Assistance::default(),
         };
@@ -388,6 +389,7 @@ mod tests {
             name: "Together".into(),
             course: None,
             course_key: None,
+            world: None,
             workout: Some(workout_id),
             assistance: Assistance::default(),
         };
@@ -649,6 +651,7 @@ mod tests {
             name: "Together".into(),
             course: None,
             course_key: None,
+            world: None,
             workout: Some(ContentId::of(ContentKind::Workout, b"frozen workout").unwrap()),
             assistance: Assistance::default(),
         };
