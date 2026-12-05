@@ -26,6 +26,7 @@ orqwa-session.workspace = true
 orqwa-workouts.workspace = true
 orqwa-world.workspace = true
 godot.workspace = true
+memory-stats.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

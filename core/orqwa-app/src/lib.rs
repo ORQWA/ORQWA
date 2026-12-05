@@ -2966,6 +2966,21 @@ impl App {
             .map_err(|e| AppError::Reported(Failure::new(Kind::SaveSetting, e)))
     }
 
+    /// Whether rides on this computer show the frame rate and memory in use (R323).
+    #[must_use]
+    pub fn shows_performance(&self) -> bool {
+        computer::show_performance(&self.computer)
+    }
+
+    /// Turns showing the frame rate and memory in rides on or off for this computer.
+    ///
+    /// # Errors
+    /// [`AppError::Reported`] if it cannot be saved.
+    pub fn set_shows_performance(&mut self, on: bool) -> Result<(), AppError> {
+        computer::set_show_performance(&self.computer, on)
+            .map_err(|e| AppError::Reported(Failure::new(Kind::SaveSetting, e)))
+    }
+
     /// Whether rides are simulated: with the fake trainer, which can be sped up and jumped
     /// along the route (#53).
     #[must_use]

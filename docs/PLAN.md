@@ -681,6 +681,8 @@ physically based materials and light, restyled group by group.
   its own value, kept per computer
 - [x] Default frame rate capped at 60 fps, including Auto at every quality preset (R111),
   from startup; explicit frame rate limits and Unlimited remain available
+- [x] Frame rate and memory on screen (R323): opt-in per computer in Settings → Graphics; a
+  frame-time graph, fps, ORQWA's memory and the GPU's over rides, measured only while shown
 - [ ] City courses at frame rate (R43): Zürich rode at 7–10 fps on Ultra on an M5 Pro
   ([measurements](benchmarks/city-courses.md)); views reaching far keep their land, streets
   and town, only drawn more cheaply:
