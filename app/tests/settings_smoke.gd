@@ -129,6 +129,15 @@ func _details(orqwa: OrqwaApp, graphics: GraphicsSettings) -> void:
 	shadows.item_selected.emit(last)
 	_check(_shadows(orqwa) == "ultra", "the choice is kept")
 	_check(not orqwa.set_graphics_option("shadows", "extreme"), "unknown values refused")
+	# Off, for tablets and integrated GPUs: the sun casts no shadows, and casts them again on Auto.
+	var world: RideWorld = graphics.get_tree().root.find_child("World", true, false)
+	var sun: DirectionalLight3D = world.get_node("Sun")
+	orqwa.set_graphics_option("shadows", "off")
+	world.apply_quality(orqwa.graphics_quality(), orqwa.graphics_options())
+	_check(not sun.shadow_enabled, "shadows off casts none")
+	orqwa.set_graphics_option("shadows", "auto")
+	world.apply_quality(orqwa.graphics_quality(), orqwa.graphics_options())
+	_check(sun.shadow_enabled, "and Auto casts them again")
 	var trees: OptionButton = details["tree_density"]
 	_check(trees.item_count == 5, "tree density offers Auto and all four levels")
 	var first_density: String = trees.get_item_metadata(0)
