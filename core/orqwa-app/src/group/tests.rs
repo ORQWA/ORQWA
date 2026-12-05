@@ -3339,3 +3339,77 @@ fn a_route_bought_on_its_own_is_ridden_with_friends_who_have_the_whole_world() {
             .all(|app| app.ride_state().is_some() && app.group().phase == Phase::Riding)
     });
 }
+
+#[test]
+fn a_world_routes_rules_change_and_handover_keep_its_course_local() {
+    // The organizer's own world route stays on their computer (R325), so the rules change and
+    // the organizer change, which each describe the activity again, must leave it out as the
+    // sharing did; both were refused as an invalid lobby message.
+    let world = Directory::new();
+    let keys: Vec<LicenceKey> = (0..2).map(|_| LicenceKey::generate().unwrap()).collect();
+    let file = crate::authored_tests::paid_world(&world.0, "Pass", "1.0", &keys);
+    let (from, to) = (Directory::new(), Directory::new());
+    let (mut host, mut peer) = (from.app(), to.app());
+    let route = own_copy(&mut host, &file, Some(&keys[0]));
+    own_copy(&mut peer, &file, Some(&keys[1]));
+    for app in [&mut host, &mut peer] {
+        app.connect_trainer(TrainerChoice::Fake(FakeRider {
+            power: Watts(180.0),
+            cadence: Rpm(85.0),
+            heart: None,
+        }))
+        .unwrap();
+    }
+    host.group_open(None, options()).unwrap();
+    wait(&mut host, &mut peer, |h, _| !h.group().invite.is_empty());
+    peer.group_open(Some(host.group().invite), options())
+        .unwrap();
+    wait(&mut host, &mut peer, |_, p| !p.group().reply.is_empty());
+    host.group_admit(&peer.group().reply).unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().roster.iter().flatten().count() == 2 && p.group().phase == Phase::Waiting
+    });
+    host.group_select(Some(route), None).unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().prepared && p.group().prepared
+    });
+
+    // Drafting off, once the route is shared.
+    let no_drafting = Assistance {
+        drafting: false,
+        keep_together: true,
+    };
+    host.group_assistance(no_drafting.drafting, no_drafting.keep_together)
+        .unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        h.group().prepared
+            && p.group().prepared
+            && [h, p].iter().all(|a| a.group().assistance == no_drafting)
+    });
+    assert!(host.group().error.is_empty(), "{}", host.group().error);
+
+    // The ride starts and the friend takes over as organizer, each on their own copy.
+    host.group_ready(true).unwrap();
+    peer.group_ready(true).unwrap();
+    wait(&mut host, &mut peer, |h, _| h.group().can_start());
+    host.group_start().unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        [h, p]
+            .iter()
+            .all(|app| app.ride_state().is_some() && app.group().phase == Phase::Riding)
+    });
+    let peer_id = peer.group().me;
+    host.group_handover(peer_id).unwrap();
+    wait(&mut host, &mut peer, |_, p| {
+        p.group().handover == Handover::Offered
+    });
+    peer.group_handover_answer(true).unwrap();
+    wait(&mut host, &mut peer, |h, p| {
+        !h.group().host && p.group().host
+    });
+    assert!(host.group().error.is_empty(), "{}", host.group().error);
+    assert!(peer.group().error.is_empty(), "{}", peer.group().error);
+    assert_eq!(peer.group().assistance, no_drafting);
+    host.group_leave();
+    peer.group_leave();
+}

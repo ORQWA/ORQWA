@@ -445,6 +445,15 @@ impl Default for Snapshot {
     }
 }
 impl Snapshot {
+    /// The course file served to friends for the selected activity: the verified local course,
+    /// except for a world's route, which is never sent (R325): friends ride their own copy, so
+    /// the organizer's path stays local, as when it was shared.
+    #[must_use]
+    pub fn served_course(&self) -> Option<PathBuf> {
+        self.course
+            .clone()
+            .filter(|_| self.selection.as_ref().is_none_or(|s| s.world.is_none()))
+    }
     /// Whether this connected friend can be chosen now, including before activity readiness.
     #[must_use]
     pub fn fallback_eligible(&self, id: usize) -> bool {

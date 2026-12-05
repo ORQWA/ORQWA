@@ -1128,7 +1128,7 @@ async fn change_rules(
         lobby
             .select(SharedActivity {
                 selection: selection.clone(),
-                course: snapshot.course.clone(),
+                course: snapshot.served_course(),
                 workout: snapshot.workout.clone(),
             })
             .await
