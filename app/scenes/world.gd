@@ -413,6 +413,9 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 	var shadow_atlas: int = _quality["shadow_atlas"]
 	RenderingServer.directional_shadow_atlas_set_size(shadow_atlas, true)
 	shadow_atlas_size = shadow_atlas
+	# Off: a detail for tablets and integrated GPUs, where the shadow passes cost a tenth of the
+	# frame (docs/benchmarks/tablet-frame-rate.md); no preset turns them off.
+	_sun.shadow_enabled = _quality.get("sun_shadows", true)
 	_sun.directional_shadow_max_distance = _quality["shadow_distance"]
 	var splits: int = _quality["shadow_splits"]
 	_sun.directional_shadow_mode = (
@@ -473,6 +476,7 @@ func _apply_options_over_preset(options: Dictionary) -> void:
 	if levels.has(shadows):
 		for key: String in ["shadow_atlas", "shadow_distance", "shadow_splits", "soft_shadows"]:
 			_quality[key] = QUALITY[shadows][key]
+	_quality["sun_shadows"] = shadows != "off"
 	var view_distance: String = options.get("view_distance", "auto")
 	if levels.has(view_distance):
 		for key: String in ["distance", "model_range", "tree_range"]:
