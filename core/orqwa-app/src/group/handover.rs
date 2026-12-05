@@ -755,7 +755,7 @@ impl Coordinator {
                         standby: self.standby,
                         activity: SharedActivity {
                             selection: snapshot.selection.clone().ok_or("Missing activity.")?,
-                            course: snapshot.course.clone(),
+                            course: snapshot.served_course(),
                             workout: snapshot.workout.clone(),
                         },
                     },
