@@ -19,8 +19,9 @@ extends Node
 ## CAMERA   0 chase (default), 1 first person, 2 drone
 ## PIXELS   the window's size in pixels, e.g. 1920x1080; unset, the window stays as it opened
 ## TAKE     what to take away in turn, comma-separated: `kinds` (each kind of geometry),
-##          `effects` (each effect of the preset), `interface` (the minimap, the ride screen, all
-##          chunks or sections), `floor` (the sky as a flat colour, then the whole 3D pass off:
+##          `effects` (occlusion culling and each effect of the preset), `interface` (the
+##          minimap, the ride screen, all chunks or sections), `floor` (the sky as a flat colour,
+##          then the whole 3D pass off:
 ##          what a frame costs before the world), `distance` (ground, ways, sidewalks and water
 ##          beyond FAR metres, 600 unless set)
 ## MINIMAP  `close` (default), `route` (the whole route) or `hidden`
@@ -364,8 +365,12 @@ func _without_kinds() -> void:
 			node.visible = true
 
 
-## Each of the preset's effects turned off in turn.
+## Each of the preset's effects turned off in turn, occlusion culling first.
 func _without_effects() -> void:
+	var viewport: RID = get_tree().root.get_viewport_rid()
+	RenderingServer.viewport_set_use_occlusion_culling(viewport, false)
+	await _sample("-occlusion")
+	RenderingServer.viewport_set_use_occlusion_culling(viewport, true)
 	var environment: Environment = _world.get("_environment")
 	var sun: DirectionalLight3D = _world.get("_sun")
 	for effect: String in ["ssr", "ssao", "glow"]:
