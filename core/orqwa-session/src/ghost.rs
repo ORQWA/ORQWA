@@ -44,7 +44,7 @@ impl Ghost {
 
     /// A pacer riding `route` at constant `power` with the rider's `setup` and descent mode, so
     /// it climbs and descends like the rider would at that power. One that cannot finish (too
-    /// little power for a wall) stops after half a day.
+    /// little power for a wall) stops after a day.
     #[must_use]
     pub fn pacer(
         name: &str,

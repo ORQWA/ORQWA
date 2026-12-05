@@ -18,7 +18,7 @@ const SETTLING: Duration = Duration::from_mins(10);
 const STEP: Duration = Duration::from_millis(500);
 /// A rider still riding after this long is not going to finish (e.g. too little power for a
 /// wall).
-const MAX_TIME: Duration = Duration::from_hours(12);
+const MAX_TIME: Duration = Duration::from_hours(24);
 /// How often a ride under way renews its estimate: simulating the rest of a long route takes a
 /// few milliseconds, too long for every frame or even every second.
 const RENEW_EVERY: Duration = Duration::from_secs(10);
