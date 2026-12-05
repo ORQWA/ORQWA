@@ -4,6 +4,7 @@ use orqwa_devices::fake::FakeRider;
 use orqwa_domain::profile::Avatar;
 use orqwa_domain::units::{Kilograms, Rpm, Watts};
 use orqwa_net::code::{ConnectionMode, Setup};
+use orqwa_storage::world::LicenceKey;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
@@ -837,6 +838,7 @@ fn a_rider_reconnecting_keeps_the_start_and_an_organizer_change_waiting() {
             name: "Workout".into(),
             course: None,
             course_key: None,
+            world: None,
             workout: Some(
                 orqwa_net::activity::ContentId::of(
                     orqwa_net::activity::ContentKind::Workout,
@@ -3223,4 +3225,117 @@ fn ride_through_a_stall(with_ben: bool) {
     }
     anna.group_leave();
     ben.group_leave();
+}
+
+/// Imports the world file `file` into `app`'s library and enters `key` for it, if given; the
+/// path of its climb.
+fn own_copy(app: &mut App, file: &Path, key: Option<&LicenceKey>) -> PathBuf {
+    app.import_course(file.to_owned());
+    crate::tests::run_until(app, |e| matches!(e, crate::AppEvent::CourseAdded(_)));
+    let path = app
+        .courses()
+        .into_iter()
+        .find(|c| c.manifest.name.ends_with("Up the hill"))
+        .unwrap()
+        .path;
+    if let Some(key) = key {
+        app.unlock_world(&path, &key.to_string()).unwrap();
+    }
+    path
+}
+
+fn failed_with(app: &App, kind: Kind) -> bool {
+    app.group().failure.as_ref().is_some_and(|f| f.kind == kind)
+}
+
+#[test]
+fn a_paid_world_is_ridden_together_on_each_riders_own_copy_and_key() {
+    let world = Directory::new();
+    let keys: Vec<LicenceKey> = (0..3).map(|_| LicenceKey::generate().unwrap()).collect();
+    let file = crate::authored_tests::paid_world(&world.0, "Pass", "1.0", &keys);
+    let (one, two, three) = (Directory::new(), Directory::new(), Directory::new());
+    let (mut host, mut anna, mut ben) = (one.app(), two.app(), three.app());
+    let route = own_copy(&mut host, &file, Some(&keys[0]));
+    own_copy(&mut anna, &file, Some(&keys[1]));
+    lobby_in_three(&mut host, &mut anna, &mut ben);
+    host.group_select(Some(route), None).unwrap();
+
+    // Nothing is sent: Ben, without the world, is told to import it.
+    wait3([&mut host, &mut anna, &mut ben], |h, a, b| {
+        h.group().prepared && a.group().prepared && b.group().activity_failed
+    });
+    assert!(failed_with(&ben, Kind::GroupWorldMissing));
+    assert!(!ben.data_dir.join("worlds").exists());
+
+    // With a copy he prepares; with Anna's key, the organizer does not let him be ready.
+    let bens = own_copy(&mut ben, &file, Some(&keys[1]));
+    ben.group_retry().unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |_, _, b| {
+        b.group().prepared
+    });
+    host.group_ready(true).unwrap();
+    anna.group_ready(true).unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |h, _, _| {
+        h.group().ready[..2] == [true, true]
+    });
+    ben.group_ready(true).unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |_, _, b| {
+        failed_with(b, Kind::LicenceInGroup)
+    });
+    assert!(!host.group().can_start());
+
+    // His own key lets him in, and the three ride their own copies together.
+    ben.unlock_world(&bens, &keys[2].to_string()).unwrap();
+    ben.group_ready(true).unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |h, _, _| {
+        h.group().can_start()
+    });
+    host.group_start().unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |h, a, b| {
+        [h, a, b]
+            .iter()
+            .all(|app| app.ride_state().is_some() && app.group().phase == Phase::Riding)
+    });
+}
+
+#[test]
+fn a_route_bought_on_its_own_is_ridden_with_friends_who_have_the_whole_world() {
+    let world = Directory::new();
+    let whole_keys: Vec<LicenceKey> = (0..2).map(|_| LicenceKey::generate().unwrap()).collect();
+    let route_keys = [LicenceKey::generate().unwrap()];
+    let whole = crate::authored_tests::paid_world(&world.0, "Pass", "1.0", &whole_keys);
+    let climb = crate::authored_tests::paid_route_world(&world.0, "climb", &route_keys);
+    let (one, two, three) = (Directory::new(), Directory::new(), Directory::new());
+    let (mut host, mut anna, mut ben) = (one.app(), two.app(), three.app());
+    let route = own_copy(&mut host, &whole, Some(&whole_keys[0]));
+    own_copy(&mut anna, &climb, Some(&route_keys[0]));
+    lobby_in_three(&mut host, &mut anna, &mut ben);
+    host.group_select(Some(route), None).unwrap();
+
+    // Anna rides the climb from the world it was sold as; Ben has no copy of it.
+    wait3([&mut host, &mut anna, &mut ben], |h, a, b| {
+        h.group().prepared && a.group().prepared && b.group().activity_failed
+    });
+    assert!(failed_with(&ben, Kind::GroupWorldMissing));
+    let annas = anna.group().course.clone().unwrap();
+    assert!(annas.starts_with(anna.data_dir.join("worlds")));
+
+    // With the whole world and a key of his own, Ben joins too, and the three ride together.
+    own_copy(&mut ben, &whole, Some(&whole_keys[1]));
+    ben.group_retry().unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |_, _, b| {
+        b.group().prepared
+    });
+    for app in [&host, &anna, &ben] {
+        app.group_ready(true).unwrap();
+    }
+    wait3([&mut host, &mut anna, &mut ben], |h, _, _| {
+        h.group().can_start()
+    });
+    host.group_start().unwrap();
+    wait3([&mut host, &mut anna, &mut ben], |h, a, b| {
+        [h, a, b]
+            .iter()
+            .all(|app| app.ride_state().is_some() && app.group().phase == Phase::Riding)
+    });
 }

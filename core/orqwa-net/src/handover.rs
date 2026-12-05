@@ -677,6 +677,7 @@ mod tests {
             name: "Ride".into(),
             course: None,
             course_key: None,
+            world: None,
             workout: Some(ContentId::of(ContentKind::Workout, b"workout").unwrap()),
             assistance: Assistance::default(),
         };

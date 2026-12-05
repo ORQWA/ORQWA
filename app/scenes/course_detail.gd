@@ -64,6 +64,9 @@ var _delete_button: Button = Button.new()
 var _confirm_delete: ConfirmationDialog = ConfirmationDialog.new()
 ## A world's route (R282): its world, publisher and licence.
 var _world: Label = Label.new()
+## A paid world this computer has no key for: its route shows, Ride waits for the key, which
+## is entered on the world's page (R324).
+var _locked: bool = false
 var _edit_dialog: CourseEditDialog = CourseEditDialog.new()
 ## Courses with a video are ridden along it or in 3D, as chosen when riding (#44).
 var _view_dialog: AcceptDialog = AcceptDialog.new()
@@ -178,7 +181,7 @@ func finish_preparation() -> void:
 	if _log.visible:
 		_log.finish()
 	_status.text = ""
-	_ride_button.disabled = _loading_route or _regenerating
+	_ride_button.disabled = _loading_route or _regenerating or _locked
 	_set_continuation_disabled(_ride_button.disabled)
 	_options.set_direction_disabled(_regenerating)
 
@@ -427,6 +430,10 @@ func _show_world(world: Dictionary) -> void:
 	_world.visible = not world.is_empty()
 	_title.set_editable(world.is_empty())
 	_delete_button.visible = world.is_empty()
+	_locked = world.get("locked", false)
+	_ride_button.tooltip_text = (
+		tr("Enter the world's licence key on its page first") if _locked else ""
+	)
 	if world.is_empty():
 		return
 	var parts: PackedStringArray = PackedStringArray()
@@ -437,6 +444,9 @@ func _show_world(world: Dictionary) -> void:
 	if not publisher.is_empty():
 		parts.append(tr("By %s") % publisher)
 	parts.append(tr("Licence: %s") % world["licence"])
+	if _locked:
+		# The key is entered on the world's page, for all its routes (R324).
+		parts.append(tr("World locked"))
 	_world.text = " · ".join(parts)
 
 
@@ -482,7 +492,7 @@ func _show_route() -> void:
 		_status.text = ""
 	_loading_route = false
 	_spinner.visible = _building or _regenerating or _preparing_scene
-	_ride_button.disabled = _regenerating
+	_ride_button.disabled = _regenerating or _locked
 	# A course ridden the other way is built each time: it has no kept world to build again.
 	_regenerate.visible = (
 		not _regenerating and not _reversed and _orqwa.kept_world_outdated(_path)

@@ -2,13 +2,30 @@ class_name WorldDetail
 extends VBoxContainer
 ## A world's shared cover and figures beside the routes a rider can open. Pointing at a route
 ## (or moving the focus onto it) shows its elevation profile under the list and its own picture
-## in place of the cover (R318), before the rider opens it.
+## in place of the cover (R318), before the rider opens it. A paid world's licence key opens all
+## its routes: while there is none, the page says the world is locked and asks for it; once one
+## opens it, its last five characters beside the World pill change it (R324, R327).
 
 signal back_requested
 signal route_opened(course: Dictionary)
 signal delete_requested(path: String)
+## The world's licence key was entered or changed: the gallery is out of date.
+signal key_changed
 
 var _title: Label = Label.new()
+## While the world is locked: World locked and the field, in the paused banner's yellow.
+var _locked_panel: PanelContainer = PanelContainer.new()
+var _locked_box: LicenceKeyBox = LicenceKeyBox.new()
+var _locked: bool = false
+## Once a key opens it: a green Licensed pill, which changes the key.
+var _licensed: Button = Button.new()
+## The last five characters of the key that opens it.
+var _key: String = ""
+## Asks for the key right after the world was imported.
+var _key_dialog: AcceptDialog = AcceptDialog.new()
+var _dialog_box: LicenceKeyBox = LicenceKeyBox.new()
+var _change_dialog: AcceptDialog = AcceptDialog.new()
+var _change_box: LicenceKeyBox = LicenceKeyBox.new()
 var _overview: ReflowGrid = ReflowGrid.new()
 var _confirm_delete: ConfirmationDialog = ConfirmationDialog.new()
 var _selected_route: Button
@@ -28,7 +45,10 @@ var _focusing: bool = false
 
 
 func _init() -> void:
-	add_theme_constant_override("separation", 16)
+	# The header, the locked box and the cards scroll as one column, so they share its right
+	# edge beside the scroll bar's kept room, as on a course's page.
+	var page: VBoxContainer = VBoxContainer.new()
+	page.add_theme_constant_override("separation", 16)
 	var header: HBoxContainer = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 10)
 	var back: Button = Button.new()
@@ -41,18 +61,59 @@ func _init() -> void:
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title)
-	header.add_child(CourseCard.type_badge(tr("World")))
+	_licensed.text = tr("Licensed")
+	_licensed.tooltip_text = tr("Change licence key")
+	_licensed.focus_mode = Control.FOCUS_NONE
+	_licensed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_licensed.add_theme_font_size_override("font_size", 12)
+	_licensed.add_theme_color_override("font_color", UiTheme.SUCCESS)
+	_licensed.add_theme_color_override("font_hover_color", UiTheme.TEXT)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var pill: StyleBoxFlat = UiTheme.chip(false)
+		pill.bg_color = Color(UiTheme.SUCCESS, 0.3 if state == "hover" else 0.18)
+		pill.border_color = Color(UiTheme.SUCCESS, 0.6)
+		_licensed.add_theme_stylebox_override(state, pill)
+	_licensed.pressed.connect(_change_key)
+	header.add_child(_licensed)
+	var badge: PanelContainer = CourseCard.type_badge(tr("World"))
+	(badge.get_child(0) as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(badge)
 	var delete: Button = Button.new()
 	delete.icon = UiIcons.texture("bin")
 	delete.tooltip_text = tr("Delete world")
 	UiTheme.danger_button(delete)
 	delete.pressed.connect(_confirm_delete.popup_centered)
+	# The pill as tall as the bin beside it.
+	delete.resized.connect(
+		func() -> void:
+			badge.custom_minimum_size.y = delete.size.y
+			_licensed.custom_minimum_size.y = delete.size.y
+	)
 	header.add_child(delete)
-	add_child(header)
+	page.add_child(header)
+	_locked_panel.add_theme_stylebox_override("panel", UiTheme.pause_banner())
+	_locked_panel.add_child(_locked_box)
+	_locked_box.key_changed.connect(_on_key_changed)
+	_locked_panel.hide()
+	page.add_child(_locked_panel)
+	# As wide as the field needs, as tall as the field.
+	for dialog: AcceptDialog in [_key_dialog, _change_dialog]:
+		dialog.min_size = Vector2i(460, 0)
+	_key_dialog.title = tr("World locked")
+	_key_dialog.ok_button_text = tr("Later")
+	_key_dialog.add_child(_dialog_box)
+	_dialog_box.key_changed.connect(_on_key_changed)
+	add_child(_key_dialog)
+	_change_dialog.title = tr("Change licence key")
+	_change_dialog.ok_button_text = tr("Cancel")
+	_change_dialog.add_child(_change_box)
+	_change_box.key_changed.connect(_on_key_changed)
+	add_child(_change_dialog)
 	_overview.expand_room = 55
 	_overview.add_theme_constant_override("h_separation", 16)
 	_overview.add_theme_constant_override("v_separation", 16)
-	var scroll: ScrollContainer = UiTheme.scrolling(_overview)
+	page.add_child(_overview)
+	var scroll: ScrollContainer = UiTheme.scrolling(page)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.follow_focus = true
 	add_child(scroll)
@@ -65,6 +126,9 @@ func _init() -> void:
 
 func bind(orqwa: OrqwaApp) -> void:
 	_orqwa = orqwa
+	_locked_box.bind(orqwa)
+	_dialog_box.bind(orqwa)
+	_change_box.bind(orqwa)
 
 
 func open(card: Dictionary, cover: PackedByteArray, imperial: bool) -> void:
@@ -90,11 +154,54 @@ func open(card: Dictionary, cover: PackedByteArray, imperial: bool) -> void:
 	_overview.add_child(_route_list(routes, imperial))
 	_rest()
 	var world: Dictionary = card["world"]
+	_show_key(world)
 	var names: PackedStringArray = world["routes"]
 	_confirm_delete.dialog_text = (
 		tr("Deleting it deletes the world %s with all its routes: %s. Your rides on them are kept.")
 		% [_title.text, ", ".join(names)]
 	)
+
+
+## Asks for the world's licence key, as after importing it, if it is locked on this computer.
+func ask_for_key() -> void:
+	if not _locked:
+		return
+	_dialog_box.ask(_path, true)
+	_key_dialog.reset_size()
+	_key_dialog.popup_centered()
+	_dialog_box.focus_field()
+
+
+func _show_key(world: Dictionary) -> void:
+	var paid: bool = world.get("needs_key", false)
+	_locked = paid and world.get("locked", false)
+	_locked_panel.visible = _locked
+	_locked_box.ask(_path, false)
+	_key = world.get("key", "")
+	_licensed.visible = paid and not _locked
+
+
+func _change_key() -> void:
+	_change_box.ask(_path, true, _key)
+	_change_dialog.reset_size()
+	_change_dialog.popup_centered()
+	_change_box.focus_field()
+
+
+## The world as the library has it now, its key entered or changed since it opened.
+func _world_now() -> Dictionary:
+	for course: Dictionary in _orqwa.courses():
+		if course["path"] == _path:
+			return course.get("world", {})
+	return {}
+
+
+func _on_key_changed() -> void:
+	_show_key(_world_now())
+	if not _locked:
+		_key_dialog.hide()
+	_change_dialog.hide()
+	key_changed.emit()
 
 
 func selected_path() -> String:

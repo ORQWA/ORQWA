@@ -1396,6 +1396,7 @@ mod tests {
                 name: "Workout".into(),
                 course: None,
                 course_key: None,
+                world: None,
                 workout: Some(ContentId::of(ContentKind::Workout, b"workout").unwrap()),
                 assistance: Assistance::default(),
             }),
@@ -1526,6 +1527,7 @@ mod tests {
                 name: "Workout".into(),
                 course: None,
                 course_key: None,
+                world: None,
                 workout: Some(ContentId::of(ContentKind::Workout, b"workout").unwrap()),
                 assistance: Assistance::default(),
             }),
@@ -1588,6 +1590,7 @@ mod tests {
                 name: "Workout".into(),
                 course: None,
                 course_key: None,
+                world: None,
                 workout: Some(ContentId::of(ContentKind::Workout, b"workout").unwrap()),
                 assistance: Assistance::default(),
             }),
@@ -1602,8 +1605,7 @@ mod tests {
         };
         snapshot.roster[0] = Some(rider.clone());
         snapshot.roster[1] = Some(rider.clone());
-        snapshot.ready[0] = true;
-        snapshot.ready[1] = true;
+        snapshot.ready[..2].fill(true);
         let mut source = Coordinator::new(options.clone(), rider.clone());
         source
             .propose(&session, &mut snapshot, RiderId::new(1).unwrap())

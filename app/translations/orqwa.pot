@@ -192,6 +192,10 @@ msgid "%s not found. Wake it, then reconnect."
 msgstr ""
 
 #: core/orqwa-app/src/failure.rs
+msgid "%s opens only with your licence key. Enter it on the world's page."
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
 msgid "%s was not found. It holds the course's slopes: put it next to the RLV file."
 msgstr ""
 
@@ -763,7 +767,7 @@ msgstr ""
 msgid "Camera: %s"
 msgstr ""
 
-#: app/scenes/courses_tab.gd app/scenes/main.gd app/ui/graphics_benchmark.gd app/ui/group_connection_dialog.gd app/ui/group_joining_card.gd app/ui/group_next_step.gd app/ui/group_voice_dialog.gd app/ui/ride_discard_dialog.gd app/ui/segment_list.gd app/ui/workout_editor.gd
+#: app/scenes/courses_tab.gd app/scenes/main.gd app/scenes/world_detail.gd app/ui/graphics_benchmark.gd app/ui/group_connection_dialog.gd app/ui/group_joining_card.gd app/ui/group_next_step.gd app/ui/group_voice_dialog.gd app/ui/ride_discard_dialog.gd app/ui/segment_list.gd app/ui/workout_editor.gd
 msgid "Cancel"
 msgstr ""
 
@@ -809,6 +813,10 @@ msgstr ""
 
 #: app/scenes/remote_dialog.gd
 msgid "Change it if another program uses this port"
+msgstr ""
+
+#: app/scenes/world_detail.gd
+msgid "Change licence key"
 msgstr ""
 
 #: app/scenes/group_rides_tab.gd
@@ -1599,6 +1607,14 @@ msgstr ""
 msgid "Enter a name for the course."
 msgstr ""
 
+#: app/ui/licence_key_box.gd
+msgid "Enter the licence key you received with this world to ride it."
+msgstr ""
+
+#: app/scenes/course_detail.gd
+msgid "Enter the world's licence key on its page first"
+msgstr ""
+
 #: app/ui/group_connection_dialog.gd
 msgid "Enter up to four servers, each as name or name:port, separated by commas."
 msgstr ""
@@ -2315,7 +2331,7 @@ msgstr ""
 msgid "Last ridden"
 msgstr ""
 
-#: app/ui/update_dialog.gd
+#: app/scenes/world_detail.gd app/ui/update_dialog.gd
 msgid "Later"
 msgstr ""
 
@@ -2343,12 +2359,20 @@ msgstr ""
 msgid "Level"
 msgstr ""
 
+#: app/ui/licence_key_box.gd
+msgid "Licence key"
+msgstr ""
+
 #: app/scenes/course_detail.gd
 msgid "Licence: %s"
 msgstr ""
 
 #: app/ui/about_page.gd
 msgid "Licences"
+msgstr ""
+
+#: app/scenes/world_detail.gd
+msgid "Licensed"
 msgstr ""
 
 #: app/ui/ui_theme.gd
@@ -3271,10 +3295,6 @@ msgstr ""
 msgid "Resume workout for everyone"
 msgstr ""
 
-#: app/ui/group_next_step.gd
-msgid "Retry download"
-msgstr ""
-
 #: app/ui/ride_options.gd
 msgid "Reverse"
 msgstr ""
@@ -3413,10 +3433,6 @@ msgstr ""
 
 #: app/scenes/world_detail.gd app/ui/course_card.gd
 msgid "Routes"
-msgstr ""
-
-#: core/orqwa-app/src/failure.rs
-msgid "Routes of worlds cannot be ridden in group rides."
 msgstr ""
 
 #: app/scenes/courses_tab.gd
@@ -3665,6 +3681,10 @@ msgstr ""
 
 #: app/ui/group_connection_dialog.gd
 msgid "Some together, some elsewhere"
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "Someone in this group already rides with your licence key. Every rider needs a key of their own."
 msgstr ""
 
 #: app/scenes/courses_tab.gd
@@ -4027,6 +4047,18 @@ msgstr ""
 msgid "This invitation is from an older ORQWA version. Ask the organizer to update ORQWA and send a new invitation."
 msgstr ""
 
+#: core/orqwa-app/src/failure.rs
+msgid "This is not a licence key. A key has 25 letters and digits, in groups of five."
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "This licence key has been withdrawn."
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "This licence key is not one of this world's."
+msgstr ""
+
 #: app/scenes/main.gd
 msgid "This ride hasn't been saved."
 msgstr ""
@@ -4083,6 +4115,10 @@ msgstr ""
 msgid "To go"
 msgstr ""
 
+#: core/orqwa-app/src/failure.rs
+msgid "To ride %s with the group, import its world first: every rider rides their own copy."
+msgstr ""
+
 #: app/ui/course_settings.gd
 msgid "Total"
 msgstr ""
@@ -4128,6 +4164,10 @@ msgid "Tree density"
 msgstr ""
 
 #: app/ui/group_next_step.gd
+msgid "Try again"
+msgstr ""
+
+#: app/ui/group_next_step.gd
 msgid "Trying for another %s. You keep your place in the group."
 msgstr ""
 
@@ -4165,6 +4205,10 @@ msgstr ""
 
 #: app/ui/graphics_settings.gd
 msgid "Unlimited"
+msgstr ""
+
+#: app/ui/licence_key_box.gd
+msgid "Unlock"
 msgstr ""
 
 #: app/scenes/group_rides_tab.gd
@@ -4485,6 +4529,10 @@ msgstr ""
 
 #: app/scenes/courses_tab.gd app/scenes/world_detail.gd app/ui/course_card.gd
 msgid "World"
+msgstr ""
+
+#: app/scenes/course_detail.gd app/scenes/world_detail.gd app/ui/licence_key_box.gd
+msgid "World locked"
 msgstr ""
 
 #: app/scenes/course_detail.gd

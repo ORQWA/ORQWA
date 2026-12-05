@@ -300,7 +300,8 @@ the format's (x east, y up, −z north); place every part relative to its sectio
 roads from the route's own points, and seal with `orqwa-cli world-seal` (it signs and
 validates; `--dev` with the development key while building, ADR 0043). Keep
 textures small: runtime glTF textures are uncompressed in video memory. Sellable worlds (Lake
-Biel) live in the private `ORQWA/orqwa-worlds` repository, never here.
+Biel) live in the private `ORQWA/orqwa-worlds` repository, never here; a paid one opens only with
+its licence keys (`ORQWA_licence_keys`, ADR 0043), made and kept there.
 
 ## Not a model: the remote's clip
 

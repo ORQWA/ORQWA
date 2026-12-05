@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::activity::{ActivityLobby, Assistance, ContentId, ContentKind, Participant, Selection};
+use crate::activity::{
+    ActivityLobby, Assistance, ContentId, ContentKind, LicenceTag, Participant, Selection,
+};
 use crate::content::{self, ContentError, Source};
 
 use super::{LobbyError, MAX_RIDERS, Message, RecvStream, RiderId, SendStream, rider_id, watch};
@@ -121,17 +123,21 @@ impl Activities {
         id: RiderId,
         revision: u64,
         ready: bool,
+        licence: Option<LicenceTag>,
     ) -> Result<(), LobbyError> {
         if !self.enabled {
             return Err(LobbyError::Protocol);
         }
         let slot = usize::from(id.value());
-        self.lobby.ready(
+        let answer = self.lobby.ready(
             self.members[slot].ok_or(LobbyError::Protocol)?,
             revision,
             ready,
-        )?;
-        self.ready[slot] = ready;
+            licence,
+        );
+        // A refused licence leaves the rider not ready, as the lobby has them.
+        self.ready[slot] = ready && answer.is_ok();
+        answer?;
         Ok(())
     }
     pub(super) fn start(&mut self) -> Result<(), LobbyError> {

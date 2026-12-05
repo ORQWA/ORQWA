@@ -1,11 +1,14 @@
-//! The maintainers' tools for world files (ADR 0043): keys, certificates, withdrawals, sealing
-//! and checking. Private keys are only ever written encrypted with `ORQWA_KEY_PASSWORD`.
+//! The maintainers' tools for world files (ADR 0043): keys, certificates, withdrawals, sealing,
+//! paid worlds' licence keys and checking. Private keys are only ever written encrypted with
+//! `ORQWA_KEY_PASSWORD`.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Args;
 use orqwa_licence::keys::{KeyPair, PublicKey};
+use orqwa_licence::licence_key::LicenceKey;
 use orqwa_licence::trust::{self, Purpose, Signed, Trust};
 use orqwa_storage::world::{self, Sealer, WorldFile};
 
@@ -131,7 +134,44 @@ pub fn seal(args: &SealArgs) -> Result<()> {
     let trust = trust(args.trust.as_deref())?;
     world::seal(&args.folder, &args.out, &sealer, &trust)
         .with_context(|| format!("cannot seal {}", args.folder.display()))?;
-    check(&args.out, args.trust.as_deref())
+    check(&args.out, args.trust.as_deref(), None)
+}
+
+/// Where new licence keys' hashes go.
+pub enum KeysInto {
+    /// A world folder's own list, declared in its `world.json`.
+    Folder(PathBuf),
+    /// A list file kept outside the world's folder, and the world's id.
+    List(PathBuf, String),
+}
+
+/// Makes `count` new licence keys: the keys go to `out` first, one per line as the shop takes
+/// them, then their hashes into the list `into` names. Keys written but not listed open
+/// nothing; listed hashes whose keys were lost would be keys nobody can sell.
+pub fn licence_keys(into: &KeysInto, count: usize, out: &Path) -> Result<()> {
+    if count == 0 {
+        bail!("--add at least one key");
+    }
+    let keys = (0..count)
+        .map(|_| LicenceKey::generate())
+        .collect::<Result<Vec<_>, _>>()?;
+    let text = keys.iter().fold(String::new(), |mut text, key| {
+        let _ = writeln!(text, "{key}");
+        text
+    });
+    write_new(out, &text)?;
+    let total = match into {
+        KeysInto::Folder(folder) => world::add_licence_keys(folder, &keys)
+            .with_context(|| format!("cannot add keys to {}", folder.display()))?,
+        KeysInto::List(list, id) => world::add_to_licence_list(list, id, &keys)
+            .with_context(|| format!("cannot add keys to {}", list.display()))?,
+    };
+    println!(
+        "{count} keys written to {}; the world lists {total} keys",
+        out.display()
+    );
+    println!("build or seal the world again for the new keys to open it");
+    Ok(())
 }
 
 #[cfg(feature = "dev-keys")]
@@ -148,8 +188,9 @@ fn dev_key() -> Result<(KeyPair, Signed)> {
     bail!("--dev needs orqwa-cli built with --features dev-keys")
 }
 
-/// Checks a world file as importing it does, and shows what it holds and who signed it.
-pub fn check(file: &Path, extra_root: Option<&Path>) -> Result<()> {
+/// Checks a world file as importing it does, and shows what it holds and who signed it; with
+/// `key`, also whether that licence key opens it.
+pub fn check(file: &Path, extra_root: Option<&Path>, key: Option<&str>) -> Result<()> {
     let started = std::time::Instant::now();
     let trust = trust(extra_root)?;
     let world = world::validate(file, &trust)
@@ -174,6 +215,30 @@ pub fn check(file: &Path, extra_root: Option<&Path>) -> Result<()> {
     }
     for credit in &world.attribution {
         println!("credit: {credit}");
+    }
+    match opened.licence_keys()? {
+        Some(list) => println!("ridden with a licence key: {} keys", list.len()),
+        None => println!("ridden without a licence key"),
+    }
+    if let Some(text) = key {
+        let key = LicenceKey::parse(text).context("not a licence key")?;
+        let hash = key.hash(&world.id);
+        if !opened
+            .licence_keys()?
+            .is_some_and(|list| list.contains(&hash))
+        {
+            bail!("the key …{} does not open this world", key.last_group());
+        }
+        if trust.revocations().licence_key(&world.id, &hash) {
+            bail!("the key …{} has been withdrawn", key.last_group());
+        }
+        println!("the key …{} opens it", key.last_group());
+        // What withdraws it, as core/orqwa-licence/revocations.json lists keys.
+        println!(
+            "to withdraw it: {{\"world\": \"{}\", \"hash\": \"{}\"}}",
+            world.id,
+            hash.hex()
+        );
     }
     println!("valid, checked in {:.1} s", started.elapsed().as_secs_f64());
     Ok(())

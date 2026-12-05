@@ -11,7 +11,7 @@ that can still go wrong. The decisions behind it are in
 1. **Invitation.** The organizer's ORQWA gathers its addresses (the public one a STUN server
    reports, and home-network ones for *Same home Wi-Fi* or *Some together*) and makes a fresh
    certificate. The invitation carries the ride, those addresses, the certificate's
-   fingerprint and the connection choice, in code format version 19. An invitation from
+   fingerprint and the connection choice, in code format version 20. An invitation from
    another version is refused with who must update (R248).
 2. **Reply.** The friend's ORQWA gathers its own addresses and makes a certificate, or reuses
    the one it joined with (Join again). The reply carries the friend's name, the certificate's
@@ -22,7 +22,7 @@ that can still go wrong. The decisions behind it are in
    connection choice allows, that it is not in use, and the bound of 16 replies a ride admits.
    For **one minute** (`PUNCH_WINDOW`) the organizer's computer then sends to the friend's
    addresses, which opens its own NAT and firewall for the friend's connection.
-4. **Handshake.** QUIC with both certificates pinned (`orqwa-group/19`). The friend's first
+4. **Handshake.** QUIC with both certificates pinned (`orqwa-group/20`). The friend's first
    message is answered OK, wait (not added yet), replay (in use), expired or invalid. The
    organizer answers connection attempts at all only while a reply waits for its connection,
    or while it turns a removed rider away (below).
