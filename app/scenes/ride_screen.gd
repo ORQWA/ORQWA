@@ -26,7 +26,7 @@ const TOAST_SECONDS: float = 4.0
 const OFFER_BOTTOM: float = 96.0
 ## The frame-time budget of every preset (R43): 60 fps, with some slack; held below it this
 ## long, a lower preset is suggested once per ride.
-const FRAME_BUDGET_S: float = 1.0 / 60.0 * 1.15
+const FRAME_BUDGET_S: float = 1.0 / 60.0 * PerformanceMeter.SLACK
 const SLOW_FOR_S: float = 10.0
 const METERS_PER_FOOT: float = 0.3048
 ## How often the workout chart is redrawn: samples come once a second.
@@ -87,6 +87,8 @@ var _plan_chart: WorkoutChart = WorkoutChart.new()
 ## The overlay (R55): only the HUD and the workout, the rest of the screen hidden meanwhile.
 var _overlay_hud: OverlayHud = OverlayHud.new()
 var _hidden_by_overlay: Array[Control] = []
+## The frame rate and memory (R323), only while this computer shows them.
+var _performance: PerformanceMeter = null
 var _time_scale: float = 1.0
 ## The virtual gear shown last (R9), to tell the rider of a shift; 0 before the first.
 var _gear: int = 0
@@ -188,6 +190,8 @@ func begin(options: Dictionary) -> void:
 	_frame_time = 0.0
 	_slow_for = 0.0
 	_budget_noted = false
+	_performance = PerformanceMeter.shown(self, _performance, _orqwa.shows_performance())
+	_request_navigation_layout()
 
 
 func _ready() -> void:
@@ -708,7 +712,10 @@ func _fit_navigation() -> void:
 		if panel != map:
 			reserved += panel.get_combined_minimum_size().y
 	reserved += maxf(count - 1, 0) * 8.0
-	var available: float = size.y - 72.0 - reserved
+	# Clear of the credits, and of the frame rate and memory (R323) above them.
+	var column_bottom: float = maxf(48.0, PerformanceMeter.reach(_performance))
+	($RightColumnScroll as Control).offset_bottom = -column_bottom
+	var available: float = size.y - 24.0 - column_bottom - reserved
 	# Only visible panels need room below the map, so solo rides keep the larger view.
 	map.custom_minimum_size.y = clampf(available, 64.0, 300.0)
 

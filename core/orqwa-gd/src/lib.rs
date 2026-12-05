@@ -128,6 +128,15 @@ impl OrqwaCore {
             .collect()
     }
 
+    /// The memory ORQWA's process holds (R323), in bytes: resident memory, or the working set
+    /// on Windows; -1 where the system does not tell.
+    #[func]
+    fn app_memory() -> i64 {
+        memory_stats::memory_stats()
+            .and_then(|stats| i64::try_from(stats.physical_mem).ok())
+            .unwrap_or(-1)
+    }
+
     /// Version of the ORQWA core.
     #[func]
     fn version() -> GString {
@@ -2052,6 +2061,18 @@ impl OrqwaApp {
     #[func]
     fn set_keeps_worlds(&mut self, on: bool) {
         self.command(|app| app.set_keeps_worlds(on));
+    }
+
+    /// Whether rides on this computer show the frame rate and memory in use (R323).
+    #[func]
+    fn shows_performance(&self) -> bool {
+        self.app.as_ref().is_some_and(App::shows_performance)
+    }
+
+    /// Turns showing the frame rate and memory in rides on or off for this computer.
+    #[func]
+    fn set_shows_performance(&mut self, on: bool) {
+        self.command(|app| app.set_shows_performance(on));
     }
 
     /// How many bytes the kept worlds take on this computer.
