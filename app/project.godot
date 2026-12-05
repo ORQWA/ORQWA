@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 [autoload]
 
 DialogWindows="*res://ui/dialog_windows.gd"
+Measuring="*res://tools/measuring.gd"
 
 [display]
 
