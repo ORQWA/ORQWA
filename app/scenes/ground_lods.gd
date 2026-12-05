@@ -10,11 +10,17 @@ var _tasks: Dictionary[int, Array] = {}
 
 
 ## Starts making the coarser versions of `ground`, a compressed mesh of `arrays`
-## (`WorldMeshes.from_arrays`).
+## (`WorldMeshes.from_arrays`), and its occluder (`GroundOccluder`): what the ground hides from
+## the camera is not drawn.
 func make(ground: MeshInstance3D, arrays: Dictionary) -> void:
-	var made: Array[ImporterMesh] = [null]
+	var made: Array = [null, []]
+	var vertices: PackedVector3Array = arrays["vertices"]
 	var task: int = WorkerThreadPool.add_task(
-		func() -> void: made[0] = WorldMeshes.simplified(arrays, true), false, "Ground LODs"
+		func() -> void:
+			made[0] = WorldMeshes.simplified(arrays, true)
+			made[1] = GroundOccluder.grid(vertices),
+		false,
+		"Ground LODs"
 	)
 	_tasks[task] = [ground, made]
 
@@ -32,9 +38,15 @@ func add_ready(discard: bool = false) -> void:
 		if discard or not is_instance_valid(entry[0]):
 			continue
 		var ground: MeshInstance3D = entry[0]
-		var made: Array[ImporterMesh] = entry[1]
-		if made[0].get_surface_count() > 0:
-			ground.mesh = made[0].get_mesh()
+		var made: Array = entry[1]
+		var simplified: ImporterMesh = made[0]
+		if simplified.get_surface_count() > 0:
+			ground.mesh = simplified.get_mesh()
+		var grid: Array = made[1]
+		var occluder: OccluderInstance3D = GroundOccluder.instance(grid)
+		if occluder != null:
+			# Beside the ground, in the chunk's frame; it goes with the chunk.
+			ground.add_sibling(occluder)
 
 
 ## Whether versions are still being made.
