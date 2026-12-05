@@ -1,4 +1,4 @@
-//! The licence keys a rider entered for paid worlds (R323, ADR 0043), kept in the data
+//! The licence keys a rider entered for paid worlds (R324, ADR 0043), kept in the data
 //! directory, which syncs with the rider's other devices where they sync it:
 //!
 //! ```text

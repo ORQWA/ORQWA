@@ -4,7 +4,7 @@
 //! local path: content is identified by its complete SHA-256 and byte length. A course also
 //! carries a [`CourseKey`], so a joiner rides a copy they already have instead (#435). A
 //! world's route is named by its world and route ([`WorldChoice`]) and never sent: each rider
-//! rides their own copy, and two riders cannot ready with the same licence key (R324).
+//! rides their own copy, and two riders cannot ready with the same licence key (R325).
 
 use crate::code::{MAX_NAME_BYTES, valid_name};
 use crate::crypto::sha256;
@@ -144,7 +144,7 @@ impl CourseKey {
     }
 }
 
-/// A route of a world file (ADR 0042), which a group never sends (R324): each rider rides their
+/// A route of a world file (ADR 0042), which a group never sends (R325): each rider rides their
 /// own copy of the world, found by its id, and of the route, by its key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorldChoice {
@@ -188,7 +188,7 @@ pub struct Selection {
     pub course: Option<ContentId>,
     /// The course's key, present exactly when `course` is.
     pub course_key: Option<CourseKey>,
-    /// A world's route instead of a course, never sent (R324).
+    /// A world's route instead of a course, never sent (R325).
     pub world: Option<WorldChoice>,
     /// Normalized structured workout, if the ride has one.
     pub workout: Option<ContentId>,
@@ -321,7 +321,7 @@ pub enum ActivityError {
     /// Countdown has frozen activity selection and group rules.
     #[error("The activity cannot change after the countdown starts.")]
     Started,
-    /// Another rider in the group is ready with the same licence key (R324).
+    /// Another rider in the group is ready with the same licence key (R325).
     #[error("Another rider in the group rides with the same licence key.")]
     LicenceInUse,
 }
@@ -427,7 +427,7 @@ impl ActivityLobby {
     }
     /// Acknowledges local verification and preparation for the selected revision, with the
     /// licence tag of the key a paid world is ridden with. A tag another member readied with
-    /// is refused: each rider needs a key of their own (R324). Riders whose tags are unknown,
+    /// is refused: each rider needs a key of their own (R325). Riders whose tags are unknown,
     /// as after an organizer's takeover, are not compared.
     ///
     /// # Errors

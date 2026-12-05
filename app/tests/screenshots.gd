@@ -495,6 +495,8 @@ func _run() -> void:
 	var quality: String = OS.get_environment("SCREENSHOT_QUALITY")
 	if not quality.is_empty():
 		_check(orqwa.set_graphics_quality(quality), "graphics quality %s" % quality)
+	# The frame rate and memory over the ride (R323), with SCREENSHOT_PERFORMANCE=1.
+	orqwa.set_shows_performance(OS.get_environment("SCREENSHOT_PERFORMANCE") == "1")
 	_software_render(world)
 	_check(orqwa.connect_fake_trainer(250.0, 90.0), "fake trainer")
 	# A pacer to race, e.g. SCREENSHOT_GHOST=300 (watts).

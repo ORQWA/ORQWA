@@ -101,6 +101,16 @@ func _graphics(orqwa: OrqwaApp, dialog: SettingsDialog) -> void:
 	_check(not FullScreen.is_on(dialog), "not the settings' window")
 	box.button_pressed = false
 	_check(not orqwa.fullscreen(), "and back in a window")
+	var performance: CheckBox = graphics.get("_performance")
+	var shown: bool = orqwa.shows_performance()
+	orqwa.set_shows_performance(false)
+	graphics.bind(orqwa)
+	_check(not performance.button_pressed, "no frame rate or memory over rides at first")
+	performance.button_pressed = true
+	_check(orqwa.shows_performance(), "rides show the frame rate and memory (R323)")
+	performance.button_pressed = false
+	_check(not orqwa.shows_performance(), "and no longer")
+	orqwa.set_shows_performance(shown)
 	_details(orqwa, graphics)
 
 

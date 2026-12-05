@@ -10,7 +10,7 @@ extends VBoxContainer
 signal course_opened(course: Dictionary)
 ## Open a world summary, with its routes and the shared cover.
 signal world_opened(card: Dictionary, cover: PackedByteArray)
-## The world just imported is open: a paid one asks for its licence key (R323).
+## The world just imported is open: a paid one asks for its licence key (R324).
 signal world_imported
 
 const STEP_WEIGHTS: Dictionary[String, Vector2] = {

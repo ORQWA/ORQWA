@@ -1,8 +1,8 @@
 class_name GraphicsSettings
 extends VBoxContainer
 ## How the app looks on this computer (R78), on the settings' Graphics tab (R83): how
-## detailed the 3D world is drawn (R43), the details set apart from that preset (R90) and full
-## screen or a window (#218).
+## detailed the 3D world is drawn (R43), the details set apart from that preset (R90), full
+## screen or a window (#218) and whether rides show the frame rate and memory (R323).
 
 ## How detailed the 3D world is drawn on this computer (R43).
 var _quality: OptionButton = OptionButton.new()
@@ -12,6 +12,8 @@ var _benchmark_note: Label = Label.new()
 ## Full screen or a window (#218), as F11 switches it too.
 var _fullscreen: CheckBox = CheckBox.new()
 var _fullscreen_on: bool = false
+## The frame rate and memory over rides (R323).
+var _performance: CheckBox = CheckBox.new()
 ## The details (R90): option name → its choice, "auto" first.
 var _details: Dictionary[String, OptionButton] = {}
 var _details_grid: GridContainer = GridContainer.new()
@@ -27,6 +29,7 @@ func bind(orqwa: OrqwaApp) -> void:
 	_show_quality_note()
 	_build_details()
 	_remember_upload_radius()
+	_performance.set_pressed_no_signal(_orqwa.shows_performance())
 
 
 func _init() -> void:
@@ -75,6 +78,9 @@ func _init() -> void:
 		func(on: bool) -> void: FullScreen.set_on(_app_window(), _orqwa, on)
 	)
 	screen_row.add_child(_fullscreen)
+	_performance.text = tr("Show frame rate and memory in rides")
+	_performance.toggled.connect(func(on: bool) -> void: _orqwa.set_shows_performance(on))
+	screen_row.add_child(_performance)
 	add_child(screen_row)
 	var details_caption: Label = Label.new()
 	details_caption.text = tr("Details")

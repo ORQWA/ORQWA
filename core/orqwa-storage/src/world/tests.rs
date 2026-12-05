@@ -1061,7 +1061,7 @@ fn every_released_world_fixture_still_opens() {
         opened.push(description.name);
     }
     opened.sort();
-    // A free world, and a paid one that opens with a key (R323).
+    // A free world, and a paid one that opens with a key (R324).
     assert_eq!(opened, ["Licensed loop", "Test loop"]);
 }
 

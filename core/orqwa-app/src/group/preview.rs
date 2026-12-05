@@ -40,7 +40,7 @@ pub(super) fn build(choice: &Choice) -> Result<Preview, String> {
 }
 
 fn course_preview(path: &Path) -> Result<CoursePreview, String> {
-    // A world's route shows as a course would, from the world the organizer has (R324).
+    // A world's route shows as a course would, from the world the organizer has (R325).
     let (manifest, picture) = match crate::authored::WorldRoute::parse(path) {
         Some(which) => {
             let manifest = crate::authored::routes_of(&which.file)?

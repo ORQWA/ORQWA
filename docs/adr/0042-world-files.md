@@ -216,7 +216,7 @@ fade repeated ground cover over a distance. It uses the existing meshes and inst
 buffers. ORQWA keeps copies in range between streaming updates, then fades them per frame
 from the camera's position. Earlier viewers use the authored cutoff.
 
-**Amendment (2026-12-03, R323, R324, [ADR 0043](0043-signed-licensed-worlds.md)).** Sharing of
+**Amendment (2026-12-03, R324, R325, [ADR 0043](0043-signed-licensed-worlds.md)).** Sharing of
 bought worlds is decided: paid worlds open with a licence key checked offline, and a world's
 route can be chosen for a group ride. The group names the world and route and never sends the
 file; every rider rides their own copy with their own key. Worlds are still not exported.

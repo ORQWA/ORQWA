@@ -65,7 +65,7 @@ var _confirm_delete: ConfirmationDialog = ConfirmationDialog.new()
 ## A world's route (R282): its world, publisher and licence.
 var _world: Label = Label.new()
 ## A paid world this computer has no key for: its route shows, Ride waits for the key, which
-## is entered on the world's page (R323).
+## is entered on the world's page (R324).
 var _locked: bool = false
 var _edit_dialog: CourseEditDialog = CourseEditDialog.new()
 ## Courses with a video are ridden along it or in 3D, as chosen when riding (#44).
@@ -445,7 +445,7 @@ func _show_world(world: Dictionary) -> void:
 		parts.append(tr("By %s") % publisher)
 	parts.append(tr("Licence: %s") % world["licence"])
 	if _locked:
-		# The key is entered on the world's page, for all its routes (R323).
+		# The key is entered on the world's page, for all its routes (R324).
 		parts.append(tr("World locked"))
 	_world.text = " · ".join(parts)
 

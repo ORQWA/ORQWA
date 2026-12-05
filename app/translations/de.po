@@ -994,6 +994,9 @@ msgstr "Vollbild verlassen (Esc oder F11)"
 msgid "Full view"
 msgstr "Vollständige Ansicht"
 
+msgid "GPU %s"
+msgstr "GPU %s"
+
 msgid "GPX routes"
 msgstr "GPX-Routen"
 
@@ -1470,6 +1473,9 @@ msgstr "ORQWA beenden?"
 
 msgid "Quit without saving"
 msgstr "Ohne Speichern beenden"
+
+msgid "RAM %s"
+msgstr "RAM %s"
 
 msgid "Race against"
 msgstr "Fahren gegen"
@@ -2793,6 +2799,9 @@ msgstr "Sende diese Einladung per Chat, E-Mail oder SMS."
 
 msgid "Show QR code"
 msgstr "QR-Code zeigen"
+
+msgid "Show frame rate and memory in rides"
+msgstr "Bildrate und Speicher in Fahrten anzeigen"
 
 msgid "Copied"
 msgstr "Kopiert"

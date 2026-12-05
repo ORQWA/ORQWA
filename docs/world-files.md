@@ -219,7 +219,7 @@ names no picture for, and a picture that cannot be read show the world's cover i
 
 #### `ORQWA_licence_keys`: a paid world's licence keys
 
-A paid world opens only with one of its licence keys (R323,
+A paid world opens only with one of its licence keys (R324,
 [ADR 0043](adr/0043-signed-licensed-worlds.md)). The world carries the hashes of its keys, never
 the keys, so ORQWA checks a key offline. It must be **required**: a world listing it only in
 `extensions_used` is refused, so an ORQWA that does not know keys asks for an update instead of
@@ -562,10 +562,10 @@ as the list holds it, never the key.
   ORQWA makes as it loads them: keep them as small as the view allows.
 - Rides on a world's route are saved and compared like rides on courses. Records and ghosts
   belong to the route's line: a new version of the world with the same line keeps them.
-- A paid world asks for its licence key on its page once (R323). ORQWA keeps it in
+- A paid world asks for its licence key on its page once (R324). ORQWA keeps it in
   `licence-keys.json` in the data directory, by the world's `id`, so later versions open with it.
 - ORQWA offers no export of world files. Their routes can be chosen for group rides once they
   open on the organizer's computer; the group names the world and route and never sends the
-  file, so every rider needs their own copy and, for a paid world, their own key (R324). A
+  file, so every rider needs their own copy and, for a paid world, their own key (R325). A
   route sold as a world of its own matches the same route in the whole world when its points
-  are the same: cut it from the whole world's build, as orqwa-worlds does (R325).
+  are the same: cut it from the whole world's build, as orqwa-worlds does (R326).

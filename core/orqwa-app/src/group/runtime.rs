@@ -100,7 +100,7 @@ impl Session {
         .map_err(|error| error.to_string())
     }
     /// Readiness for `revision`, with the per-ride tag of the licence key `licence` a paid
-    /// world is ridden with (R324).
+    /// world is ridden with (R325).
     async fn ready(
         &self,
         revision: u64,
@@ -1173,7 +1173,7 @@ async fn load_plan(path: Option<&PathBuf>) -> Result<Option<std::sync::Arc<Plan>
 }
 
 /// What the organizer shares of their choice and the course they ride themselves. A world's
-/// route is shared by name only: every rider rides their own copy (R324).
+/// route is shared by name only: every rider rides their own copy (R325).
 async fn chosen(
     course: Option<PathBuf>,
     plan: Option<Plan>,
@@ -1289,7 +1289,7 @@ fn world_choice(which: &WorldRoute, data: &Path) -> Result<(WorldChoice, String)
 
 /// The rider's own copy of the world route `choice`, named `name` by the organizer, which must
 /// open on this device: from the organizer's world or from any other with the same route, as a
-/// route sold as a world of its own rides the same points as in the whole world (R325). The
+/// route sold as a world of its own rides the same points as in the whole world (R326). The
 /// organizer's world comes first. Blocking.
 fn own_world(
     worlds: &Path,
@@ -1424,7 +1424,7 @@ async fn download(
     Ok((course, workout))
 }
 
-/// The hash of the key this device rides `course` with, if it is a paid world's route (R324):
+/// The hash of the key this device rides `course` with, if it is a paid world's route (R325):
 /// read anew each time, as the rider may have entered another since.
 async fn licence_of(course: Option<&Path>, data: &Path) -> Result<Option<KeyHash>, Failure> {
     let Some(which) = course.and_then(WorldRoute::parse) else {

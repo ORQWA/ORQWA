@@ -1,6 +1,6 @@
 class_name LicenceKeyBox
 extends VBoxContainer
-## The field for a paid world's licence key (R323, R326): on the world's page while it is locked,
+## The field for a paid world's licence key (R324, R327): on the world's page while it is locked,
 ## with World locked and a line on what to enter; in the dialog after importing it and in the one
 ## that changes it, the field alone.
 

@@ -128,6 +128,15 @@ impl OrqwaCore {
             .collect()
     }
 
+    /// The memory ORQWA's process holds (R323), in bytes: resident memory, or the working set
+    /// on Windows; -1 where the system does not tell.
+    #[func]
+    fn app_memory() -> i64 {
+        memory_stats::memory_stats()
+            .and_then(|stats| i64::try_from(stats.physical_mem).ok())
+            .unwrap_or(-1)
+    }
+
     /// Version of the ORQWA core.
     #[func]
     fn version() -> GString {
@@ -983,7 +992,7 @@ impl OrqwaApp {
     }
 
     /// Checks the licence key `key` for the world whose route is `path` and keeps it on this
-    /// device (R323): empty once the key opens the world, else why not, translated, to show
+    /// device (R324): empty once the key opens the world, else why not, translated, to show
     /// beside the field. A mistyped key is no failure to record.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
@@ -1006,7 +1015,7 @@ impl OrqwaApp {
         }
     }
 
-    /// Removes the licence key this device keeps for the world whose route is `path` (R326):
+    /// Removes the licence key this device keeps for the world whose route is `path` (R327):
     /// the world asks for one again. Emits `failed` on errors.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
@@ -2085,6 +2094,18 @@ impl OrqwaApp {
     #[func]
     fn set_keeps_worlds(&mut self, on: bool) {
         self.command(|app| app.set_keeps_worlds(on));
+    }
+
+    /// Whether rides on this computer show the frame rate and memory in use (R323).
+    #[func]
+    fn shows_performance(&self) -> bool {
+        self.app.as_ref().is_some_and(App::shows_performance)
+    }
+
+    /// Turns showing the frame rate and memory in rides on or off for this computer.
+    #[func]
+    fn set_shows_performance(&mut self, on: bool) {
+        self.command(|app| app.set_shows_performance(on));
     }
 
     /// How many bytes the kept worlds take on this computer.

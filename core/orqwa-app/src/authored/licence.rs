@@ -1,7 +1,7 @@
-//! Licence keys riders entered for paid worlds (R323, ADR 0043): checked offline against the
+//! Licence keys riders entered for paid worlds (R324, ADR 0043): checked offline against the
 //! hashes the world carries, and kept on this device in `licence-keys.json` by world id, so a
 //! new version of the world opens with the same key. A key opens its world on any number of
-//! devices; group rides tell the organizer a per-ride tag of it (R324).
+//! devices; group rides tell the organizer a per-ride tag of it (R325).
 
 use std::path::Path;
 
@@ -11,7 +11,7 @@ use orqwa_storage::world::{KeyHash, LicenceKey, Revocations, WorldFile};
 use crate::failure::{Failure, Kind};
 
 /// The key this device keeps for the world `world`, unless this release has withdrawn it: a
-/// withdrawn key is no key, and the world asks for another (R326).
+/// withdrawn key is no key, and the world asks for another (R327).
 #[must_use]
 pub fn stored(data: &Path, world: &str) -> Option<LicenceKey> {
     kept(data, world, super::trust().revocations())

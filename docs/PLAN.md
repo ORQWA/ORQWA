@@ -681,6 +681,8 @@ physically based materials and light, restyled group by group.
   its own value, kept per computer
 - [x] Default frame rate capped at 60 fps, including Auto at every quality preset (R111),
   from startup; explicit frame rate limits and Unlimited remain available
+- [x] Frame rate and memory on screen (R323): opt-in per computer in Settings → Graphics; a
+  frame-time graph, fps, ORQWA's memory and the GPU's over rides, measured only while shown
 - [ ] City courses at frame rate (R43): Zürich rode at 7–10 fps on Ultra on an M5 Pro
   ([measurements](benchmarks/city-courses.md)); views reaching far keep their land, streets
   and town, only drawn more cheaply:
@@ -1307,7 +1309,7 @@ main. Each step has its own PR and preserves the security limits in ADR 0035.
 - **Exit:** riders behind separate routers join deliberately, ride together and continue alone
   after dropout; tests demonstrate bounded resources and complete lifecycle cleanup
 
-### Phase 14 — Authored worlds (R282–R299, R323–R326, #433, [ADR 0042](adr/0042-world-files.md), [ADR 0043](adr/0043-signed-licensed-worlds.md))
+### Phase 14 — Authored worlds (R282–R299, R324–R327, #433, [ADR 0042](adr/0042-world-files.md), [ADR 0043](adr/0043-signed-licensed-worlds.md))
 
 Worlds built outside ORQWA, ridden as they are ([world-files.md](world-files.md)). Stage 1 is
 the format and riding it; the realistic Lake Biel world is built in a private repository.
@@ -1316,7 +1318,7 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [x] Reader and validator in `orqwa-storage`, with a fuzz target and `orqwa-cli world-check`
 - [x] Routes from a world's points (`Route::from_world`), in the world's own metres
 - [x] Library and app: `worlds/`, routes opening without building or fetching;
-  rides without positions for worlds not on Earth; no renaming or saving (group rides: R324)
+  rides without positions for worlds not on Earth; no renaming or saving (group rides: R325)
 - [x] One summary card per world with combined figures and a page to choose any of its routes (R312)
 - [x] Godot: runtime glTF sections and assets, levels of detail, terrain layers, the world's
   light and credits; textures mipmapped (GPU compression needs KTX2/Basis, not yet tested)
@@ -1342,15 +1344,15 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [x] World extensions in `world.json`, as in glTF: unknown optional ones ignored, unknown
   required ones ask for an update (R299)
 - [x] The maintainers' roots made offline and built in (`RELEASE_ROOTS`) before a release
-- [x] Licence keys checked offline (R323, ADR 0043 amendment 2026-12-03): the required
+- [x] Licence keys checked offline (R324, ADR 0043 amendment 2026-12-03): the required
   `ORQWA_licence_keys` extension with the keys' hashes, `orqwa-cli world-keys` and
   `world-check --key`, keys entered once on the world's page and kept by world id, withdrawn
   keys in `revocations.json`; free worlds open without one
-- [x] World routes in group rides (R324): named, never sent; each rider's own copy and key; a key
+- [x] World routes in group rides (R325): named, never sent; each rider's own copy and key; a key
   already in the group refused; protocol version 20
-- [x] A route sold as a world of its own rides with the whole world's buyers (R325)
+- [x] A route sold as a world of its own rides with the whole world's buyers (R326)
 - [x] The key on the world's page, asked for on import, World locked there until one opens it,
-  then changed from beside the World pill; a withdrawn key counts as none (R326)
+  then changed from beside the World pill; a withdrawn key counts as none (R327)
 - [ ] Licence keys for the first paid world made and uploaded to the shop in batches (owner)
 - [ ] The shop page: paid worlds as downloads under their licence
 - [ ] Premium video courses in world files (R298): FFmpeg reading stored, seekable entries

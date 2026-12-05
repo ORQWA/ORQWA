@@ -1245,7 +1245,7 @@ impl App {
         self.reversed
     }
     pub(crate) fn open_shared_course(&mut self, path: PathBuf) {
-        // A world's route is the rider's own copy, never one sent by the group (R324).
+        // A world's route is the rider's own copy, never one sent by the group (R325).
         match authored::WorldRoute::parse(&path) {
             Some(which) => self.open_world_route(path, which, false),
             None => self.open_course_mode(path, true, false),
@@ -2094,7 +2094,7 @@ impl App {
     }
 
     /// Checks the licence key the rider typed as `key` for the world whose route or file is
-    /// `path`, and keeps it on this device: the world can be ridden from now on (R323). A
+    /// `path`, and keeps it on this device: the world can be ridden from now on (R324). A
     /// world loaded for its page opens at once.
     ///
     /// # Errors
@@ -2113,7 +2113,7 @@ impl App {
     }
 
     /// Removes the licence key this device keeps for the world whose route or file is `path`:
-    /// the world asks for a key again (R326). A key never entered removes nothing.
+    /// the world asks for a key again (R327). A key never entered removes nothing.
     ///
     /// # Errors
     /// [`AppError::Reported`] if the world cannot be read or its key not removed.
@@ -3015,6 +3015,21 @@ impl App {
     /// [`AppError::Reported`] if it cannot be saved.
     pub fn set_fullscreen(&mut self, fullscreen: bool) -> Result<(), AppError> {
         computer::set_fullscreen(&self.computer, fullscreen)
+            .map_err(|e| AppError::Reported(Failure::new(Kind::SaveSetting, e)))
+    }
+
+    /// Whether rides on this computer show the frame rate and memory in use (R323).
+    #[must_use]
+    pub fn shows_performance(&self) -> bool {
+        computer::show_performance(&self.computer)
+    }
+
+    /// Turns showing the frame rate and memory in rides on or off for this computer.
+    ///
+    /// # Errors
+    /// [`AppError::Reported`] if it cannot be saved.
+    pub fn set_shows_performance(&mut self, on: bool) -> Result<(), AppError> {
+        computer::set_show_performance(&self.computer, on)
             .map_err(|e| AppError::Reported(Failure::new(Kind::SaveSetting, e)))
     }
 

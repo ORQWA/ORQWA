@@ -4,7 +4,7 @@ extends VBoxContainer
 ## (or moving the focus onto it) shows its elevation profile under the list and its own picture
 ## in place of the cover (R318), before the rider opens it. A paid world's licence key opens all
 ## its routes: while there is none, the page says the world is locked and asks for it; once one
-## opens it, its last five characters beside the World pill change it (R323, R326).
+## opens it, its last five characters beside the World pill change it (R324, R327).
 
 signal back_requested
 signal route_opened(course: Dictionary)

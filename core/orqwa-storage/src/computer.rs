@@ -1,7 +1,8 @@
 //! Settings of this computer (R78, #257): how detailed the 3D world is drawn (R43), the
 //! graphics options set apart from that preset (R90), whether the app fills the screen (#218),
-//! the phone remote (#228), whether courses' worlds are kept (R101) and the servers group rides
-//! ask for its internet address (R192) depend on the machine in front of the rider, so they live
+//! the phone remote (#228), whether courses' worlds are kept (R101), the servers group rides
+//! ask for its internet address (R192) and whether rides show the frame rate and memory (R323)
+//! depend on the machine in front of the rider, so they live
 //! in `computer.toml` next to the cache, never in the data directory, which a rider may share
 //! between computers (R30): there the last one to save would win.
 
@@ -37,6 +38,8 @@ struct ComputerFile {
     keep_worlds: Option<bool>,
     /// Whether regions' map detail is downloaded for courses (ADR 0033); off unless turned on.
     map_detail: Option<bool>,
+    /// Whether rides show the frame rate and memory (R323); off unless turned on.
+    show_performance: Option<bool>,
     /// The address lookup (STUN) servers group rides ask (R192); ORQWA's own when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     stun_servers: Vec<String>,
@@ -254,6 +257,23 @@ pub fn set_map_detail(file: &Path, on: bool) -> Result<(), ProfileError> {
     save(file, &computer)
 }
 
+/// Whether rides on this computer show the frame rate and memory in use (R323): no until
+/// turned on.
+#[must_use]
+pub fn show_performance(file: &Path) -> bool {
+    read(file).show_performance.unwrap_or(false)
+}
+
+/// Turns showing the frame rate and memory in rides on or off.
+///
+/// # Errors
+/// [`ProfileError`] if the file cannot be written.
+pub fn set_show_performance(file: &Path, on: bool) -> Result<(), ProfileError> {
+    let mut computer = read(file);
+    computer.show_performance = Some(on);
+    save(file, &computer)
+}
+
 /// The address lookup (STUN) servers the rider named for group rides on this computer (R192),
 /// as they were saved; empty when ORQWA asks its own. Lookups depend on the network the
 /// computer is on, so they are kept with it.
@@ -388,6 +408,20 @@ mod tests {
     }
 
     #[test]
+    fn performance_shows_once_turned_on() {
+        let file = temp_file("show-performance");
+        assert!(!show_performance(&file), "off for a new computer (R323)");
+
+        set_show_performance(&file, true).unwrap();
+        set_map_detail(&file, true).unwrap();
+
+        assert!(show_performance(&file), "kept beside other settings");
+        set_show_performance(&file, false).unwrap();
+        assert!(!show_performance(&file));
+        assert!(map_detail(&file));
+    }
+
+    #[test]
     fn group_rides_ask_the_named_lookup_servers_until_cleared() {
         let file = temp_file("stun-servers");
         assert_eq!(
@@ -452,6 +486,7 @@ mod tests {
         set_fullscreen(&file, true).unwrap();
         set_keep_worlds(&file, true).unwrap();
         set_check_updates(&file, false).unwrap();
+        set_show_performance(&file, true).unwrap();
 
         apply_graphics_benchmark(&file, GraphicsQuality::Medium).unwrap();
 
@@ -460,6 +495,7 @@ mod tests {
         assert!(fullscreen(&file));
         assert!(keep_worlds(&file));
         assert!(!check_updates(&file));
+        assert!(show_performance(&file));
     }
 
     #[test]

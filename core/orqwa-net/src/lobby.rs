@@ -108,7 +108,7 @@ pub enum LobbyEvent {
     /// also while nothing is selected (#557).
     Assistance(crate::activity::Assistance),
     /// The organizer refused this rider's readiness for `revision`: another rider in the group
-    /// rides the paid world with the same licence key (R324).
+    /// rides the paid world with the same licence key (R325).
     LicenceInUse {
         /// Selection the refused readiness was for.
         revision: u64,
@@ -564,7 +564,7 @@ impl HostLobby {
         self.ready_licensed(revision, ready, None).await
     }
     /// [`HostLobby::ready`] on a paid world, with the licence tag of the organizer's key
-    /// (R324).
+    /// (R325).
     ///
     /// # Errors
     /// As [`HostLobby::ready`], and
@@ -1028,7 +1028,7 @@ impl JoinerLobby {
         self.ready_licensed(revision, ready, None)
     }
     /// [`JoinerLobby::ready`] on a paid world, with the licence tag of this rider's key
-    /// (R324); the organizer answers a key in use with [`LobbyEvent::LicenceInUse`].
+    /// (R325); the organizer answers a key in use with [`LobbyEvent::LicenceInUse`].
     ///
     /// # Errors
     /// As [`JoinerLobby::ready`].
@@ -1870,7 +1870,7 @@ async fn host_loop(
                             broadcast(&peers,&Message::Readiness(id,revision,ready));
                             event(controls,LobbyEvent::Readiness {id,revision,ready})?;
                         }
-                        // Not ready, and told why: everyone else saw nothing change (R324).
+                        // Not ready, and told why: everyone else saw nothing change (R325).
                         Err(LobbyError::Activity(crate::activity::ActivityError::LicenceInUse)) => {
                             if peer.control.try_send(Control::Message(Message::LicenceInUse(revision))).is_err() {peer.connection.close();}
                             broadcast(&peers,&Message::Readiness(id,revision,false));

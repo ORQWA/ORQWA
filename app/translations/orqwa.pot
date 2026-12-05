@@ -143,7 +143,7 @@ msgstr ""
 msgid "%s does not follow this route."
 msgstr ""
 
-#: app/ui/graphics_benchmark.gd app/ui/graphics_settings.gd
+#: app/ui/graphics_benchmark.gd app/ui/graphics_settings.gd app/ui/performance_meter.gd
 msgid "%s fps"
 msgstr ""
 
@@ -1939,6 +1939,10 @@ msgstr ""
 msgid "Full view"
 msgstr ""
 
+#: app/ui/performance_meter.gd
+msgid "GPU %s"
+msgstr ""
+
 #: app/scenes/courses_tab.gd
 msgid "GPX routes"
 msgstr ""
@@ -3147,6 +3151,10 @@ msgstr ""
 msgid "Quit without saving"
 msgstr ""
 
+#: app/ui/performance_meter.gd
+msgid "RAM %s"
+msgstr ""
+
 #: app/scenes/course_detail.gd
 msgid "Race against"
 msgstr ""
@@ -3629,6 +3637,10 @@ msgstr ""
 
 #: app/ui/group_code_row.gd
 msgid "Show QR code"
+msgstr ""
+
+#: app/ui/graphics_settings.gd
+msgid "Show frame rate and memory in rides"
 msgstr ""
 
 #: app/scenes/ride_chart.gd

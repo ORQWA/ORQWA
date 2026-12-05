@@ -195,7 +195,7 @@ Options considered:
   file is shared.
 - **Keys made by the maintainers, checked offline.** Chosen.
 
-Decision (R323, R324):
+Decision (R324, R325):
 
 - The maintainers make random keys for a paid world, far more than they expect to sell, with
   `orqwa-cli world-keys`. The world carries only their hashes, in the required world

@@ -78,7 +78,7 @@ pub struct WorldInfo {
     pub licence: String,
     /// The names of all its routes, deleted with it.
     pub routes: Vec<String>,
-    /// Whether it is ridden only with a licence key (R323).
+    /// Whether it is ridden only with a licence key (R324).
     pub needs_key: bool,
     /// The last group of the key this device keeps for it, if it needs one and one was
     /// entered: [`App::courses`](crate::App::courses) fills it in.
@@ -106,7 +106,7 @@ pub struct Authored {
     parts: Mutex<HashMap<String, Result<Part, String>>>,
     /// Parts asked for and not taken yet.
     asked: Mutex<HashSet<String>>,
-    /// Whether this device may ride it: no key needed, or the key kept here opens it (R323).
+    /// Whether this device may ride it: no key needed, or the key kept here opens it (R324).
     unlocked: AtomicBool,
 }
 
@@ -126,7 +126,7 @@ impl Authored {
         self.file.description().origin.located
     }
 
-    /// Whether this device may ride it (R323).
+    /// Whether this device may ride it (R324).
     #[must_use]
     pub fn unlocked(&self) -> bool {
         self.unlocked.load(Ordering::Relaxed)
@@ -194,7 +194,7 @@ pub fn trust() -> world::Trust {
 }
 
 /// Opens the route `which` of a world file for riding, the other way if `reversed` (R316),
-/// unlocked if it needs no licence key or `data` keeps one that opens it (R323).
+/// unlocked if it needs no licence key or `data` keeps one that opens it (R324).
 ///
 /// # Errors
 /// A readable message if the file or its route cannot be read.

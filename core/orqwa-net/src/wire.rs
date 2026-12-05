@@ -28,7 +28,7 @@ pub(crate) enum Message {
     VoiceRoster([u64; MAX_RIDERS]),
     Selection(crate::activity::Selection),
     Ready(u64, bool, Option<crate::activity::LicenceTag>),
-    /// The organizer refused a rider's readiness: their licence key is in use (R324).
+    /// The organizer refused a rider's readiness: their licence key is in use (R325).
     LicenceInUse(u64),
     Readiness(RiderId, u64, bool),
     Preparation(u64, crate::lobby::Stage, u8),

@@ -1,5 +1,5 @@
 extends SceneTree
-## A paid world's licence key on its page (R323, R326): imported, the world's page says it is
+## A paid world's licence key on its page (R324, R327): imported, the world's page says it is
 ## locked and asks for its key; a wrong key is refused beside the field, one of its keys opens it
 ## for all its routes and a Licensed pill beside the World pill changes it. Uses the released
 ## fixture licensed-loop.oqx, sealed with the development key.

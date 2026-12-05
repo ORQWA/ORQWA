@@ -533,7 +533,7 @@ impl Snapshot {
     }
 
     /// The activity cannot be prepared, for a reason the rider can act on, such as a world
-    /// they have no copy or key of (R324): they retry once they have.
+    /// they have no copy or key of (R325): they retry once they have.
     fn activity_refused(&mut self, failure: Failure) {
         self.prepared = false;
         self.phase = Phase::Waiting;

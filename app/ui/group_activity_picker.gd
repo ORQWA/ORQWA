@@ -187,7 +187,7 @@ func refresh() -> void:
 		var video: String = entry.get("video", "")
 		var world: Dictionary = entry.get("world", {})
 		# A world is ridden on everyone's own copy, and a paid one with the organizer's own
-		# key too (R324): one this computer has no key for cannot be chosen.
+		# key too (R325): one this computer has no key for cannot be chosen.
 		if not video.is_empty() or world.get("locked", false):
 			continue
 		var course_name: String = entry["name"]
