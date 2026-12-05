@@ -1364,6 +1364,43 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [ ] Stage 3: an editor; `.oqc` courses as a starting point
 - **Exit:** a rider imports a world file and rides each of its routes offline, as authored
 
+### Phase 15 — Performance on every device (R330–R331, [ADR 0046](adr/0046-drawing-cheaper.md))
+
+The same picture drawn more cheaply, so Low runs on tablets and integrated GPUs and Ultra keeps
+its look: an Intel UHD 620 rode at 6–9 fps on Low, an M5 Pro at 36 fps on Ultra in a world file
+([Intel UHD 620](benchmarks/intel-uhd-620.md)). Each step is measured before and after on the
+UHD 620, the Galaxy Tab S7 and the M5 Pro, at the same places and cameras.
+
+- [ ] Measure first: `FrameMeasurer` in every installed build (`ORQWA_MEASURE=1`), a Windows
+  script, `floor` samples (sky as a flat colour, 3D off) and a world file's kinds (sections by
+  level, assets, horizon, backdrops); baselines for the three devices in `docs/benchmarks/`
+- [ ] The floor: the window's 3D off whenever the world is hidden (ADR 0034's amendment); the
+  sky in a cubemap refreshed only as sun, weather or cloud drift move visibly; bloom off below
+  High, a smaller radiance map on Low. Under 10 ms with no world on the UHD 620 and the Tab S7
+- [ ] Trees and ground cover: an impostor level and an intermediate ~400-triangle level in the
+  Blender pipeline and in the world pipeline's `lods.py`; full trees only while taller than
+  about 80 pixels; roadside variants get the far level; cards cut to their alpha; ground cover
+  casts no shadows. Renders before and after on High and Ultra within 300 m
+- [ ] Occlusion: a coarse occluder per chunk and per world section from the ground, sunk to
+  stay conservative; `use_occlusion_culling` on; its CPU cost measured on four cores
+- [ ] Shadows by screen size: distance and splits so the far cascade still covers a few pixels
+  per tree; far cells and coarser section levels cast none; PCSS only on Ultra and High
+- [ ] `ORQWA_gpu_textures`: BC7/BC1 and ASTC in KTX beside the PNG/JPEG in world files, loaded
+  at runtime, ignored by older ORQWA (ADR 0042); the world pipelines write them
+- [ ] Shaders by distance: terrain, road and world-file ground in three tiers (full to ~100 m,
+  one scale without normal maps to 1 km, colour and canopy beyond); the world pipelines atlas
+  village materials and the per-section horizon backdrops in blocks
+- [ ] Presets last, from the numbers: Low for tablets and integrated GPUs (no sun shadows,
+  render scale ~0.5, half the view, trees to 400 m, grass off, cheap shader tiers), Medium
+  roughly today's Low, High roughly today's Medium and High, Ultra unchanged near the rider;
+  the Mobile rendering method at start-up on integrated GPUs; a render scale floor of 33 %;
+  the benchmark steps the scale down when Low still misses
+- [ ] Stutter: frames of a second while riding; scene additions and cut-out mipmaps budgeted
+  per frame, shaders warmed before the ride
+- **Exit:** Low holds 60 fps on the Galaxy Tab S7 and 30 fps on the UHD 620 at 1920 × 1080, a
+  frame with no world under 10 ms on both; High and Ultra renders unchanged within 300 m; the
+  Twann – Chasseral and Lake Brienz world files ride at those rates (R330–R331)
+
 ### The name ORQWA (R102, [ADR 0026](adr/0026-the-name-orqwa.md))
 The project is named ORQWA (orca, torque and watt).
 - [x] Code identifiers: crates `orqwa-*`, `OrqwaApp` and the extension `orqwa_gd`, `ORQWA_*`
