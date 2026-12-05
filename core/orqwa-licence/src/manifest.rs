@@ -265,6 +265,7 @@ mod tests {
                 id: "w".into(),
                 version: Some("1".into()),
             }],
+            ..Revocations::default()
         };
         assert!(matches!(
             verify(&bytes, &signature, &Trust::new(roots.clone(), world)),
@@ -273,6 +274,7 @@ mod tests {
         let key = Revocations {
             keys: vec![dev::world_key().public().id()],
             worlds: vec![],
+            ..Revocations::default()
         };
         assert!(matches!(
             verify(&bytes, &signature, &Trust::new(roots, key)),

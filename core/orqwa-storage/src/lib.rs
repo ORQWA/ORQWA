@@ -8,6 +8,7 @@ pub mod computer;
 pub mod continuation;
 pub mod course;
 pub mod index;
+pub mod licence_keys;
 pub mod profiles;
 pub mod rides;
 pub mod segments;

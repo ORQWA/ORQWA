@@ -101,6 +101,20 @@ pub struct Revocations {
     /// Withdrawn worlds.
     #[serde(default)]
     pub worlds: Vec<WithdrawnWorld>,
+    /// Withdrawn licence keys of paid worlds, refunded ones for instance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub licence_keys: Vec<WithdrawnLicenceKey>,
+}
+
+/// A licence key that no longer opens its world: its hash, never the key itself
+/// ([`crate::licence_key::KeyHash::hex`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithdrawnLicenceKey {
+    /// The world's id.
+    pub world: String,
+    /// The key's hash for that world, in lowercase hexadecimal.
+    pub hash: String,
 }
 
 impl Revocations {
@@ -116,6 +130,15 @@ impl Revocations {
         self.worlds
             .iter()
             .any(|w| w.id == id && (w.version.is_none() || w.version.as_deref() == version))
+    }
+
+    /// Whether the licence key with `hash` is withdrawn for the world `world`.
+    #[must_use]
+    pub fn licence_key(&self, world: &str, hash: &crate::licence_key::KeyHash) -> bool {
+        let hash = hash.hex();
+        self.licence_keys
+            .iter()
+            .any(|k| k.world.eq_ignore_ascii_case(world) && k.hash.eq_ignore_ascii_case(&hash))
     }
 }
 
@@ -287,6 +310,7 @@ mod tests {
         let revocations = Revocations {
             keys: vec![root.public().id()],
             worlds: vec![],
+            ..Revocations::default()
         };
         let trust = Trust::new(vec![root.public().clone()], revocations);
         assert!(matches!(
@@ -309,12 +333,27 @@ mod tests {
                     version: None,
                 },
             ],
+            ..Revocations::default()
         };
         assert!(list.world("a", Some("1.0")));
         assert!(!list.world("a", Some("1.1")));
         assert!(list.world("b", Some("9")));
         assert!(list.world("b", None));
         assert!(!list.world("c", None));
+    }
+
+    #[test]
+    fn a_withdrawn_licence_key_is_withdrawn_for_its_world_only() {
+        let key = crate::licence_key::LicenceKey::generate().unwrap();
+        let other = crate::licence_key::LicenceKey::generate().unwrap();
+        let list: Revocations = serde_json::from_str(&format!(
+            r#"{{"licence_keys": [{{"world": "W", "hash": "{}"}}]}}"#,
+            key.hash("w").hex().to_ascii_uppercase()
+        ))
+        .unwrap();
+        assert!(list.licence_key("w", &key.hash("w")));
+        assert!(!list.licence_key("w", &other.hash("w")));
+        assert!(!list.licence_key("v", &key.hash("v")));
     }
 
     #[test]

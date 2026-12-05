@@ -519,17 +519,26 @@ impl Snapshot {
         self.refusals = self.refusals.wrapping_add(1);
     }
     fn report(&mut self, kind: Kind, details: impl std::fmt::Display) {
-        let failure = Failure::new(kind, details);
+        self.report_failure(Failure::new(kind, details));
+    }
+
+    fn report_failure(&mut self, failure: Failure) {
         self.error.clone_from(&failure.details);
         self.failure = Some(failure);
         self.failure_revision = self.failure_revision.saturating_add(1);
     }
 
     fn activity_error(&mut self, details: impl std::fmt::Display) {
+        self.activity_refused(Failure::new(Kind::GroupActivity, details));
+    }
+
+    /// The activity cannot be prepared, for a reason the rider can act on, such as a world
+    /// they have no copy or key of (R325): they retry once they have.
+    fn activity_refused(&mut self, failure: Failure) {
         self.prepared = false;
         self.phase = Phase::Waiting;
         self.activity_failed = true;
-        self.report(Kind::GroupActivity, details);
+        self.report_failure(failure);
     }
 
     /// A failed activity can be retried even if a subsequent voice error was dismissed.

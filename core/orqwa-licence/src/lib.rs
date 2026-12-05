@@ -9,12 +9,15 @@
 //! - trust: root keys built into ORQWA certify working keys, which can be replaced without an
 //!   update, and a root-signed list withdraws keys and world versions ([`trust`]);
 //! - files: a signed manifest of every entry's SHA-512 ([`manifest`]);
-//! - the maintainers' key files, encrypted with a password ([`keys`], [`files`]).
+//! - the maintainers' key files, encrypted with a password ([`keys`], [`files`]);
+//! - buyers' licence keys for paid worlds, checked offline against hashes the world carries
+//!   ([`licence_key`]).
 
 #[cfg(any(test, feature = "dev-keys"))]
 pub mod dev;
 pub mod files;
 pub mod keys;
+pub mod licence_key;
 pub mod manifest;
 pub mod trust;
 

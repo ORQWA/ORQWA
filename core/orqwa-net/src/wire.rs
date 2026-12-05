@@ -27,7 +27,9 @@ pub(crate) enum Message {
     VoiceEnabled(bool),
     VoiceRoster([u64; MAX_RIDERS]),
     Selection(crate::activity::Selection),
-    Ready(u64, bool),
+    Ready(u64, bool, Option<crate::activity::LicenceTag>),
+    /// The organizer refused a rider's readiness: their licence key is in use (R325).
+    LicenceInUse(u64),
     Readiness(RiderId, u64, bool),
     Preparation(u64, crate::lobby::Stage, u8),
     Preparations(RiderId, u64, crate::lobby::Stage, u8),
@@ -192,8 +194,16 @@ pub(crate) fn encode(message: &Message) -> Result<Vec<u8>, LobbyError> {
             bytes.push(8);
             bytes.extend_from_slice(&selection.encode().map_err(|_| LobbyError::Protocol)?);
         }
-        Message::Ready(revision, ready) => {
+        Message::Ready(revision, ready, licence) => {
             bytes.extend_from_slice(&[9, u8::from(*ready)]);
+            bytes.extend_from_slice(&revision.to_be_bytes());
+            bytes.push(u8::from(licence.is_some()));
+            if let Some(licence) = licence {
+                bytes.extend_from_slice(licence);
+            }
+        }
+        Message::LicenceInUse(revision) => {
+            bytes.push(25);
             bytes.extend_from_slice(&revision.to_be_bytes());
         }
         Message::Readiness(id, revision, ready) => {
@@ -448,8 +458,15 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Message, LobbyError> {
                 1 => true,
                 _ => return Err(LobbyError::Protocol),
             };
-            Message::Ready(u64::from_be_bytes(reader.take()?), ready)
+            let revision = u64::from_be_bytes(reader.take()?);
+            let licence = match reader.byte()? {
+                0 => None,
+                1 => Some(reader.take()?),
+                _ => return Err(LobbyError::Protocol),
+            };
+            Message::Ready(revision, ready, licence)
         }
+        25 => Message::LicenceInUse(u64::from_be_bytes(reader.take()?)),
         10 => {
             let id = reader.id()?;
             let ready = match reader.byte()? {
@@ -515,6 +532,29 @@ mod tests {
         assert!(decode(&invalid).is_err());
         values[1] = Some(Duration::from_secs(61));
         assert!(encode(&Message::Latencies(values)).is_err());
+    }
+
+    #[test]
+    fn readiness_carries_a_licence_tag_and_its_refusal_comes_back() {
+        for message in [
+            Message::Ready(3, true, None),
+            Message::Ready(3, false, None),
+            Message::Ready(3, true, Some([9; 32])),
+            Message::LicenceInUse(3),
+        ] {
+            let bytes = encode(&message).unwrap();
+            let decoded = decode(&bytes).unwrap();
+            assert_eq!(encode(&decoded).unwrap(), bytes, "{message:?}");
+            for len in 0..bytes.len() {
+                assert!(decode(&bytes[..len]).is_err());
+            }
+            let mut extra = bytes;
+            extra.push(0);
+            assert!(decode(&extra).is_err());
+        }
+        let mut flag = encode(&Message::Ready(3, true, None)).unwrap();
+        *flag.last_mut().unwrap() = 2;
+        assert!(decode(&flag).is_err(), "a licence flag nobody knows");
     }
 
     #[test]
