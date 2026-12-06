@@ -81,14 +81,15 @@ const JUMP_M: float = 50.0
 ## Graphics presets (R43): Medium targets 60 fps on M1; trees have separate ranges/density (R108).
 ## Each tree keeps its full model to `tree_full` metres and its medium form to `tree_medium`,
 ## then its far form to `tree_range`; a tree in a crowd switches at `tree_crowd` of those
-## distances, where its neighbours hide the change (TreeLevels, ADR 0046).
+## distances, where its neighbours hide the change (TreeLevels, ADR 0046). Ultra's are where
+## Godot's own screen-size LOD switched on a Retina display (R331): nearer switches showed.
 ## Low's earlier tree LODs save tablet GPUs 2–4 ms per frame.
 ## MSAA stays at 2×; 4× previously caused bright distant pixels to spread through bloom.
 const QUALITY: Dictionary[String, Dictionary] = {
 	"low":
 	{
-		"tree_full": 50.0,
-		"tree_medium": 140.0,
+		"tree_full": 60.0,
+		"tree_medium": 160.0,
 		"tree_crowd": 0.5,
 		"tree_density": 0.125,
 		"tree_lod_bias": 0.5,
@@ -112,8 +113,8 @@ const QUALITY: Dictionary[String, Dictionary] = {
 	},
 	"medium":
 	{
-		"tree_full": 80.0,
-		"tree_medium": 220.0,
+		"tree_full": 110.0,
+		"tree_medium": 300.0,
 		"tree_crowd": 0.5,
 		"tree_density": 0.25,
 		"tree_lod_bias": 1.0,
@@ -137,9 +138,9 @@ const QUALITY: Dictionary[String, Dictionary] = {
 	},
 	"high":
 	{
-		"tree_full": 110.0,
-		"tree_medium": 320.0,
-		"tree_crowd": 0.5,
+		"tree_full": 180.0,
+		"tree_medium": 550.0,
+		"tree_crowd": 0.6,
 		"tree_density": 0.5,
 		"tree_lod_bias": 1.0,
 		"tree_range": 2200.0,
@@ -162,9 +163,9 @@ const QUALITY: Dictionary[String, Dictionary] = {
 	},
 	"ultra":
 	{
-		"tree_full": 140.0,
-		"tree_medium": 450.0,
-		"tree_crowd": 0.6,
+		"tree_full": 260.0,
+		"tree_medium": 800.0,
+		"tree_crowd": 0.75,
 		"tree_density": 1.0,
 		"tree_lod_bias": 1.0,
 		"tree_range": 3240.0,
