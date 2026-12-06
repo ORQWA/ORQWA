@@ -97,9 +97,20 @@ cameras with `app/tools/frame_measurer.gd`, which any installed build runs with
 9. **Stutter.** Frames of a second while riding: scene additions and cut-out mipmap finishing
    budgeted per frame, shaders warmed before the ride.
 
+## Amendment 2026-12-06 — draw only what is needed
+
+Measured natively on the M5 Pro in the owner's Lake Biel course, Ultra takes 17, 28 and 34 ms
+at 0.2, 1.5 and 3 km, trees 5, 13 and 17 ms of it: the far form's cards out to 3,240 m, where
+a tree is a few pixels tall. The owner decided: a fourth tree form, an impostor of a few baked
+cards, much nearer, thinning with distance, the canopy carrying the forest beyond (R333);
+Ultra and High rendered below the window's pixels and upscaled temporally, as games on this
+chip do (R331); the Auto frame cap at the display's refresh rate (R332). Targets: Ultra 60 fps
+and High 120 fps on the M5 Pro at the default window, Low 30 fps on the UHD 620 at 1080p and
+60 on the Tab S7 (R330).
+
 ## Consequences
 
-- High and Ultra look the same within about 300 m. Beyond, trees become impostors and forests
+- High and Ultra look the same within about 100 m. Beyond, trees become impostors and forests
   a canopy, as world files already draw them; renders before and after are compared in the
   pull request. Low and Medium may draw less, by design.
 - World files keep opening in every ORQWA (ADR 0042): the texture and level-of-detail changes
