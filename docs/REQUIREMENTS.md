@@ -243,11 +243,13 @@ Rendering implementation note (2026-11-16, R43, #542): bushes, ferns and rocks a
 the same 160 m cells as trees on every preset; on the Galaxy Tab S7 this saves about 2–3 ms of
 GPU time per frame in forest and nothing in open country, with the same plants and ranges.
 
-Rendering implementation note (2026-12-05, R43/R108/R331, ADR 0046): each tree is drawn at the
+Rendering implementation note (2026-12-05, R43/R108/R331, ADR 0047): each tree is drawn at the
 level of detail its own distance asks for, switching at the preset's distances and nearer in a
-crowd, where neighbours hide the change, with a dithered cross-fade instead of a pop. Trees
-along a road and standing alone keep their full form as far as before; population, placement,
-ranges and kept worlds are unchanged.
+crowd, where neighbours hide the change, with a dithered cross-fade instead of a pop. Beyond
+the far form an impostor of three baked cards carries the tree, thinned to every second and
+then every fourth tree from the preset's thinning distance, and the ground's canopy carries the
+forest beyond the trees' range (Low 500 m to Ultra 2,500 m, from 3,240 m). Population,
+placement and kept worlds are unchanged.
 
 ## Workouts & overlay
 

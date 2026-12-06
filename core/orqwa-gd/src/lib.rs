@@ -105,8 +105,10 @@ impl OrqwaCore {
     /// one buffer per level of `until` (metres, the last may be `INF`) (ADR 0042, ADR 0047).
     /// Levels share the band of `bands[k]` metres either side of their switch (empty: sharp
     /// switches); copies flagged in `crowded` (one byte each, empty: none) switch at
-    /// `crowd_factor` of every distance; with `fades`, four floats follow each copy: where it
-    /// fades in, where it fades out and its level. Empty if `buffer` is not whole copies.
+    /// `crowd_factor` of every distance; beyond `thinning[0]` metres every second copy is
+    /// drawn, beyond `thinning[1]` every fourth, chosen by where they stand (R331); with
+    /// `fades`, four floats follow each copy: where it fades in, where it fades out and its
+    /// level. Empty if `buffer` is not whole copies.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
     #[allow(clippy::too_many_arguments)] // one call from the front end, mirroring the module
@@ -119,6 +121,7 @@ impl OrqwaCore {
         bands: PackedFloat32Array,
         crowded: PackedByteArray,
         crowd_factor: f64,
+        thinning: PackedFloat32Array,
         fades: bool,
     ) -> Array<PackedFloat32Array> {
         let floats = buffer.as_slice();
@@ -136,18 +139,15 @@ impl OrqwaCore {
             crowded: &flags,
             factor: crowd_factor as f32,
         });
-        orqwa_app::authored::copies::by_distance(
-            floats,
-            per_copy,
-            here,
-            until.as_slice(),
-            bands.as_slice(),
-            crowding,
-            fades,
-        )
-        .iter()
-        .map(|level| PackedFloat32Array::from(level.as_slice()))
-        .collect()
+        let spread = orqwa_app::authored::copies::Levels {
+            until: until.as_slice(),
+            bands: bands.as_slice(),
+            thinning: thinning.as_slice(),
+        };
+        orqwa_app::authored::copies::by_distance(floats, per_copy, here, spread, crowding, fades)
+            .iter()
+            .map(|level| PackedFloat32Array::from(level.as_slice()))
+            .collect()
     }
 
     /// Which of the copies in `buffer` (`per_copy` floats each) stand in a crowd: with at least

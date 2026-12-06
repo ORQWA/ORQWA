@@ -23,12 +23,49 @@ pub struct Crowding<'a> {
     pub factor: f32,
 }
 
+/// An asset's levels of detail and how far they reach.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Levels<'a> {
+    /// Each level's end in metres, ascending; the last may be infinite.
+    pub until: &'a [f32],
+    /// Half the width of the band either side of each level's end that it shares with the
+    /// next; zero or missing for a sharp switch.
+    pub bands: &'a [f32],
+    /// Beyond `thinning[0]` metres every second copy is drawn, beyond `thinning[1]` every
+    /// fourth, and so on ([`thinned_reach`]); empty for all of them.
+    pub thinning: &'a [f32],
+}
+
+/// Where a copy's own reach ends when the copies are thinned with distance (R331): beyond
+/// `from[0]` metres every second copy is drawn, beyond `from[1]` every fourth, and so on,
+/// each copy's share chosen by a hash of where it stands, so the same copies stay from
+/// every viewpoint. A thinned copy fades out at its distance like any level's end.
+#[must_use]
+pub fn thinned_reach(copy: &[f32], from: &[f32]) -> f32 {
+    // Position bits mixed as the ground shader hashes its lattice: stable, and even.
+    let east = (copy[3] * 8.0).round().to_bits();
+    let north = (copy[11] * 8.0).round().to_bits();
+    let mut hash = east.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    hash ^= north.wrapping_mul(22_695_477).wrapping_add(1);
+    hash ^= hash >> 16;
+    hash = hash.wrapping_mul(2_246_822_519);
+    hash ^= hash >> 13;
+    let mut reach = f32::INFINITY;
+    for (step, &distance) in from.iter().enumerate() {
+        // Every second step keeps copies whose bit is clear: half of those that stayed.
+        if (hash >> step) & 1 == 1 {
+            reach = reach.min(distance);
+            break;
+        }
+    }
+    reach
+}
+
 /// The copies in `buffer`, `per_copy` floats each (the 3 × 4 matrix row by row, then any tint),
-/// sorted into an asset's levels of detail: a copy goes to every level whose range its
-/// horizontal distance from `here` (x, z, in the copies' own frame) falls in. Level `k` reaches
-/// from `until[k-1] - bands[k-1]` to `until[k] + bands[k]` (metres; `until` ascending, the last
-/// may be infinite; `bands` are each switch's half-width, zero or missing for a sharp switch),
-/// so neighbouring levels share the band around their switch. Copies the `crowding` marks
+/// sorted into an asset's levels of detail (`spread`): a copy goes to every level whose range
+/// its horizontal distance from `here` (x, z, in the copies' own frame) falls in. Level `k`
+/// reaches from `until[k-1] - bands[k-1]` to `until[k] + bands[k]`, so neighbouring levels
+/// share the band around their switch; thinned copies end earlier. Copies the `crowding` marks
 /// take every switch at its factor; the last level's end is the copies' reach, not a switch,
 /// and stays. With `fades`, each copy is followed by [`FADES`] floats: the distance its level
 /// fades in at (0 for the first level), fades out at (the reach, infinite if there is none)
@@ -42,8 +79,7 @@ pub fn by_distance(
     buffer: &[f32],
     per_copy: usize,
     here: [f32; 2],
-    until: &[f32],
-    bands: &[f32],
+    spread: Levels,
     crowding: Option<Crowding>,
     fades: bool,
 ) -> Vec<Vec<f32>> {
@@ -51,15 +87,23 @@ pub fn by_distance(
         per_copy >= MATRIX && buffer.len().is_multiple_of(per_copy),
         "copies of {per_copy} floats"
     );
+    let Levels {
+        until,
+        bands,
+        thinning,
+    } = spread;
     let mut levels = vec![Vec::new(); until.len()];
     let band = |level: usize| bands.get(level).copied().unwrap_or(0.0);
+    let last = until.len() - 1;
     for (index, copy) in buffer.chunks_exact(per_copy).enumerate() {
         let distance = (copy[3] - here[0]).hypot(copy[11] - here[1]);
         let factor = match crowding {
             Some(crowd) if crowd.crowded.get(index).copied().unwrap_or(false) => crowd.factor,
             _ => 1.0,
         };
-        let last = until.len() - 1;
+        // Thinned out, a copy ends where its share of the thinning says, within its level's
+        // band so that it fades like a level's end.
+        let reach = thinned_reach(copy, thinning);
         for (level, &limit) in until.iter().enumerate() {
             let from = if level == 0 {
                 f32::NEG_INFINITY
@@ -67,7 +111,8 @@ pub fn by_distance(
                 (until[level - 1] - band(level - 1)) * factor
             };
             let end_factor = if level == last { 1.0 } else { factor };
-            let to = (limit + band(level)) * end_factor;
+            let end = (limit * end_factor).min(reach);
+            let to = end + band(level) * end_factor;
             if distance < from || distance >= to {
                 continue;
             }
@@ -79,7 +124,7 @@ pub fn by_distance(
                     until[level - 1] * factor
                 };
                 #[allow(clippy::cast_precision_loss)] // a handful of levels
-                levels[level].extend_from_slice(&[fade_in, limit * end_factor, level as f32, 0.0]);
+                levels[level].extend_from_slice(&[fade_in, end, level as f32, 0.0]);
             }
         }
     }
@@ -178,7 +223,17 @@ mod tests {
     }
 
     fn sharp(buffer: &[f32], per_copy: usize, here: [f32; 2], until: &[f32]) -> Vec<Vec<f32>> {
-        by_distance(buffer, per_copy, here, until, &[], None, false)
+        by_distance(
+            buffer,
+            per_copy,
+            here,
+            Levels {
+                until,
+                ..Levels::default()
+            },
+            None,
+            false,
+        )
     }
 
     #[test]
@@ -241,8 +296,11 @@ mod tests {
             &copies,
             16,
             [0.0, 0.0],
-            &[150.0, f32::INFINITY],
-            &[20.0, 0.0],
+            Levels {
+                until: &[150.0, f32::INFINITY],
+                bands: &[20.0, 0.0],
+                thinning: &[],
+            },
             None,
             false,
         );
@@ -258,8 +316,11 @@ mod tests {
             &copies,
             16,
             [0.0, 0.0],
-            &[150.0, 400.0, f32::INFINITY],
-            &[10.0, 10.0, 0.0],
+            Levels {
+                until: &[150.0, 400.0, f32::INFINITY],
+                bands: &[10.0, 10.0, 0.0],
+                thinning: &[],
+            },
             Some(Crowding {
                 crowded: &crowded,
                 factor: 0.5,
@@ -316,8 +377,11 @@ mod tests {
             &copies,
             16,
             [0.0, 0.0],
-            &[50.0, 140.0, 600.0],
-            &[6.0, 16.8, 72.0],
+            Levels {
+                until: &[50.0, 140.0, 600.0],
+                bands: &[6.0, 16.8, 72.0],
+                thinning: &[],
+            },
             Some(Crowding {
                 crowded: &crowded,
                 factor: 0.5,
@@ -332,6 +396,58 @@ mod tests {
             .map(|copy| [copy[3], copy[17]])
             .collect();
         assert_eq!(far, [[500.0, 600.0], [500.0, 600.0]]);
+    }
+
+    #[test]
+    fn thinning_keeps_half_then_a_quarter_of_the_copies_each_fading_at_its_distance() {
+        let spread = Levels {
+            until: &[100.0, 2500.0],
+            bands: &[10.0, 60.0],
+            thinning: &[600.0, 900.0],
+        };
+        // At 1,100 m, past both thinnings, only a quarter of the copies are drawn.
+        let xs: Vec<f32> = (0..400u16).map(|i| 1100.0 + f32::from(i) * 0.7).collect();
+        let far = by_distance(&row(&xs), 16, [0.0, 0.0], spread, None, true);
+        let quarter = far[1].len() / 20;
+        assert!(
+            (60..=140).contains(&quarter),
+            "a quarter of 400 stay past 900 m: {quarter}"
+        );
+        // At 700 m half of them stay, and of those half end at 900 m, the rest reach on.
+        let xs: Vec<f32> = (0..400u16).map(|i| 700.0 + f32::from(i) * 0.3).collect();
+        let copies = row(&xs);
+        let levels = by_distance(&copies, 16, [0.0, 0.0], spread, None, true);
+        let ends: Vec<f32> = levels[1]
+            .as_chunks::<20>()
+            .0
+            .iter()
+            .map(|copy| copy[17])
+            .collect();
+        let kept = ends.len();
+        assert!(
+            (150..=250).contains(&kept),
+            "about half stay past 600 m: {kept}"
+        );
+        let to_quarter = ends
+            .iter()
+            .filter(|&&end| (end - 900.0).abs() < 0.5)
+            .count();
+        assert!(
+            (60..=140).contains(&to_quarter),
+            "about half of those end at 900 m: {to_quarter}"
+        );
+        assert!(
+            ends.iter()
+                .all(|&end| (end - 900.0).abs() < 0.5 || (end - 2500.0).abs() < 0.5)
+        );
+        // Seen from elsewhere, the same copies are the thinned ones.
+        let same = by_distance(&copies, 16, [300.0, 50.0], spread, None, true);
+        let here: Vec<f32> = levels[1].as_chunks::<20>().0.iter().map(|c| c[3]).collect();
+        let there: Vec<f32> = same[1].as_chunks::<20>().0.iter().map(|c| c[3]).collect();
+        assert!(
+            there.iter().all(|x| here.contains(x)) || here.iter().all(|x| there.contains(x)),
+            "the same copies are the thinned ones from another place"
+        );
     }
 
     #[test]
