@@ -30,7 +30,8 @@ extends Node
 
 const CSV_HEADER: String = (
 	"label,quality,place_m,sample,fps,median_ms,p95_ms,"
-	+ "view_draw_calls,view_primitives,shadow_draw_calls,shadow_primitives"
+	+ "view_draw_calls,view_primitives,shadow_draw_calls,shadow_primitives,"
+	+ "process_ms,render_cpu_ms,render_gpu_ms"
 )
 ## Software rendering is slow: a few frames to settle and to sample.
 const SETTLE_FRAMES: int = 10
@@ -259,6 +260,10 @@ func _settle(frames: int, seconds: float) -> void:
 ## Samples the frames as they are now under `name`: frame times (on a GPU) and what the last
 ## frame drew, in view and into the shadow maps.
 func _sample(name: String) -> void:
+	# The world applies its preset's cap and V-Sync again when its quality is applied during
+	# the ride (a chunk's season, a kept world); measured frames must stay uncapped.
+	Engine.max_fps = 0
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	await _settle(2, CHANGE_S)
 	var times: Array[float] = []
 	var started: int = Time.get_ticks_usec()
@@ -284,7 +289,20 @@ func _sample(name: String) -> void:
 	]:
 		drawn.append(root.get_render_info(type, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME))
 		drawn.append(root.get_render_info(type, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME))
-	var timing: String = "%6.1f fps, median %6.2f ms, p95 %6.2f ms" % [fps, median, p95]
+	# Where the last frame's time went: the main loop (scripts and the core), the renderer's
+	# CPU work (culling, draw submission) and the GPU, as the engine measures them.
+	var process_ms: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	# Milliseconds already; the GPU's is zero where the driver gives no timestamps (Metal).
+	var render_cpu_ms: float = RenderingServer.viewport_get_measured_render_time_cpu(
+		root.get_viewport_rid()
+	)
+	var render_gpu_ms: float = RenderingServer.viewport_get_measured_render_time_gpu(
+		root.get_viewport_rid()
+	)
+	var timing: String = (
+		"%6.1f fps, median %6.2f ms, p95 %6.2f ms, process %5.2f render cpu %5.2f gpu %6.2f"
+		% [fps, median, p95, process_ms, render_cpu_ms, render_gpu_ms]
+	)
 	if not _timed():
 		fps = 0.0
 		median = 0.0
@@ -298,7 +316,7 @@ func _sample(name: String) -> void:
 	)
 	_csv.store_line(
 		(
-			"%s,%s,%.0f,%s,%.1f,%.2f,%.2f,%d,%d,%d,%d"
+			"%s,%s,%.0f,%s,%.1f,%.2f,%.2f,%d,%d,%d,%d,%.2f,%.2f,%.2f"
 			% [
 				_label,
 				_quality,
@@ -310,7 +328,10 @@ func _sample(name: String) -> void:
 				drawn[0],
 				drawn[1],
 				drawn[2],
-				drawn[3]
+				drawn[3],
+				process_ms,
+				render_cpu_ms,
+				render_gpu_ms
 			]
 		)
 	)
