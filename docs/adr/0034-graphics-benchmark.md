@@ -31,6 +31,18 @@ was below target. Only a complete run can yield a result. Applying it atomically
 preset and clears every detail override in `computer.toml`, including the frame cap and
 V-Sync overrides, so the next ride uses what was measured with the usual 60 fps cap.
 
+*Amended 2026-12-06 (R333, ADR 0047):* on integrated GPUs no preset reaches 60 fps, and Low
+with its details at Auto can stay far from rideable. When none of the four presets meets the
+budget, the run goes on with Low relieved step by step (`orqwa_app::graphics::RELIEF`: a
+render scale of 40 %, then 33 %, then 33 % without sun shadows), each measured as the presets
+are. The recommendation is the first relief that meets the budget; failing that, the sharpest
+of plain Low and its reliefs that keeps 30 fps with the same tolerance; failing that, Low with
+every relief. Applying a relieved result saves those details set and the others Auto, in one
+write, with the frame rate limit at 30 when the result stays below the budget: on a 60 Hz
+display 40 fps wavers between one and two refresh intervals, a steady 30 does not, and the
+chip runs cooler. The settings say what was applied. Fast computers see no change: the run ends
+with the presets as before.
+
 Cancel, Escape, closing the preview, application focus loss, resizing the main window or a
 two-minute timeout discards the run. Completion and cancellation restore the previous live
 frame cap, V-Sync and global shadow-atlas size before closing the preview. Headless rendering

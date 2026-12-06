@@ -182,14 +182,27 @@ pub fn set_graphics_quality(file: &Path, quality: GraphicsQuality) -> Result<(),
 }
 
 /// Saves the calibrated preset and resets its details together, so the next ride draws
-/// exactly what the benchmark measured (R151).
+/// exactly what the benchmark measured (R151), with the details it relieved Low by (R333) set
+/// and every other one Auto; unknown details are dropped.
 ///
 /// # Errors
 /// On file system errors; the previous settings are kept if the atomic write fails.
-pub fn apply_graphics_benchmark(file: &Path, quality: GraphicsQuality) -> Result<(), ProfileError> {
+pub fn apply_graphics_benchmark(
+    file: &Path,
+    quality: GraphicsQuality,
+    options: &[(&str, &str)],
+) -> Result<(), ProfileError> {
     let mut computer = read(file);
     computer.graphics_quality = Some(quality);
-    computer.graphics.clear();
+    computer.graphics = options
+        .iter()
+        .filter(|(name, value)| {
+            GRAPHICS_OPTIONS
+                .iter()
+                .any(|(known, values)| known == name && values.contains(value))
+        })
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect();
     save(file, &computer)
 }
 
@@ -500,7 +513,7 @@ mod tests {
         set_check_updates(&file, false).unwrap();
         set_show_performance(&file, true).unwrap();
 
-        apply_graphics_benchmark(&file, GraphicsQuality::Medium).unwrap();
+        apply_graphics_benchmark(&file, GraphicsQuality::Medium, &[]).unwrap();
 
         assert_eq!(graphics_quality(&file), GraphicsQuality::Medium);
         assert!(graphics_options(&file).is_empty());
@@ -510,6 +523,26 @@ mod tests {
         assert!(show_performance(&file));
     }
 
+    #[test]
+    fn a_benchmark_that_relieved_low_saves_those_details_and_drops_unknown_ones() {
+        let file = temp_file("benchmark-relief");
+        set_graphics_option(&file, "bloom", "off").unwrap();
+        apply_graphics_benchmark(
+            &file,
+            GraphicsQuality::Low,
+            &[
+                ("render_scale", "33"),
+                ("shadows", "off"),
+                ("nothing", "here"),
+            ],
+        )
+        .unwrap();
+        let options = graphics_options(&file);
+        assert_eq!(options.get("render_scale").map(String::as_str), Some("33"));
+        assert_eq!(options.get("shadows").map(String::as_str), Some("off"));
+        assert_eq!(options.len(), 2, "the rest is Auto again: {options:?}");
+        assert_eq!(graphics_quality(&file), GraphicsQuality::Low);
+    }
     #[test]
     fn tree_density_is_kept_independently_of_quality_and_distance() {
         let file = temp_file("tree-density");
