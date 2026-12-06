@@ -156,7 +156,7 @@ func _benchmark_finished(result: Dictionary) -> void:
 			% [tr(quality.capitalize()), roundi(fps)]
 		)
 	else:
-		# Low relieved (R333): those details are set, the others Auto.
+		# Low relieved (R334): those details are set, the others Auto.
 		_benchmark_note.text = (
 			tr("Applied %s %s (%d fps). Other details are Auto. Applies from the next ride.")
 			% [tr(quality.capitalize()), GraphicsBenchmark.relief_name(relief), roundi(fps)]
