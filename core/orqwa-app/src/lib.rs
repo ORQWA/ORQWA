@@ -2919,7 +2919,7 @@ impl App {
     }
 
     /// Applies a completed graphics benchmark: the preset, the details it relieved Low by
-    /// (R333) and every other detail Auto (R151).
+    /// (R334) and every other detail Auto (R151).
     ///
     /// # Errors
     /// [`AppError::Reported`] if the settings cannot be saved together.

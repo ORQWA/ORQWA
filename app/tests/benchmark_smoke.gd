@@ -46,7 +46,7 @@ func _run() -> void:
 	var quality: OptionButton = graphics.get("_quality")
 	var selected: String = quality.get_item_metadata(quality.selected)
 	_check(selected == "medium", "selection refreshes")
-	# Slow hardware (R333): no preset reaches 60 fps, so Low goes on relieved, and the
+	# Slow hardware (R334): no preset reaches 60 fps, so Low goes on relieved, and the
 	# sharpest step above 30 fps is applied with its details set.
 	var slow: OrqwaGraphicsBenchmark = OrqwaGraphicsBenchmark.new()
 	for _preset: int in 4:

@@ -180,7 +180,7 @@ pub fn set_graphics_quality(file: &Path, quality: GraphicsQuality) -> Result<(),
 }
 
 /// Saves the calibrated preset and resets its details together, so the next ride draws
-/// exactly what the benchmark measured (R151), with the details it relieved Low by (R333) set
+/// exactly what the benchmark measured (R151), with the details it relieved Low by (R334) set
 /// and every other one Auto; unknown details are dropped.
 ///
 /// # Errors

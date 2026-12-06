@@ -38,7 +38,7 @@ impl OrqwaGraphicsBenchmark {
             .map_or_else(GString::new, |q| q.name().into())
     }
 
-    /// Graphics details to set apart from the preset while rendering the current step (R333):
+    /// Graphics details to set apart from the preset while rendering the current step (R334):
     /// empty for a plain preset.
     #[func]
     fn options(&self) -> VarDictionary {

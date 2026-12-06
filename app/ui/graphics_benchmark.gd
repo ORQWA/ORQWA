@@ -120,7 +120,7 @@ func _exit_tree() -> void:
 func _select_preset() -> void:
 	var quality: String = _run.quality()
 	var options: Dictionary = {"fps_limit": "unlimited", "vsync": "off"}
-	# Low relieved step by step once no preset reached the budget (R333).
+	# Low relieved step by step once no preset reached the budget (R334).
 	var relief: Dictionary = _run.options()
 	options.merge(relief, true)
 	_world.apply_quality(quality, options)

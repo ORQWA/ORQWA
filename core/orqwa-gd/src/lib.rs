@@ -1822,7 +1822,7 @@ impl OrqwaApp {
         self.command(|app| app.set_graphics_quality(quality))
     }
 
-    /// Saves the completed benchmark's preset with the details it relieved Low by (R333),
+    /// Saves the completed benchmark's preset with the details it relieved Low by (R334),
     /// every other detail Auto, together.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // Godot calls pass strings by value

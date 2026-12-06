@@ -31,7 +31,7 @@ was below target. Only a complete run can yield a result. Applying it atomically
 preset and clears every detail override in `computer.toml`, including the frame cap and
 V-Sync overrides, so the next ride uses what was measured with the usual 60 fps cap.
 
-*Amended 2026-12-06 (R333, ADR 0047):* on integrated GPUs no preset reaches 60 fps, and Low
+*Amended 2026-12-06 (R334, ADR 0047):* on integrated GPUs no preset reaches 60 fps, and Low
 with its details at Auto can stay far from rideable. When none of the four presets meets the
 budget, the run goes on with Low relieved step by step (`orqwa_app::graphics::RELIEF`: a
 render scale of 40 %, then 33 %, then 33 % without sun shadows), each measured as the presets

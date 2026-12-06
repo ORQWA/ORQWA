@@ -1,4 +1,4 @@
-//! Graphics calibration from rendered frames (R151, R333, #353). The front end draws the same
+//! Graphics calibration from rendered frames (R151, R334, #353). The front end draws the same
 //! offline scene at each preset; this policy excludes warm-up and chooses for smooth 60 fps.
 //! When no preset reaches that, it goes on with Low relieved step by step (a lower render
 //! scale, then no sun shadows) and chooses the sharpest that keeps a ride above 30 fps.
@@ -17,7 +17,7 @@ const BUDGET: f64 = 1.05 / 60.0;
 const RIDEABLE: f64 = 1.05 / 30.0;
 
 /// Graphics details (R90) that relieve Low when no preset reaches the budget, measured in
-/// this order after the presets, each lighter than the one before (R333).
+/// this order after the presets, each lighter than the one before (R334).
 pub const RELIEF: &[&[(&str, &str)]] = &[
     &[("render_scale", "40")],
     &[("render_scale", "33")],
@@ -158,7 +158,7 @@ impl Benchmark {
         measurement.p95.as_secs_f64() <= BUDGET
     }
 
-    /// Whether this measurement keeps a ride above 30 fps (R333).
+    /// Whether this measurement keeps a ride above 30 fps (R334).
     #[must_use]
     pub fn rideable(measurement: Measurement) -> bool {
         measurement.p95.as_secs_f64() <= RIDEABLE
@@ -166,7 +166,7 @@ impl Benchmark {
 
     /// The details to save with a recommendation: those it relieved Low by, and, when it
     /// stays below the budget, a frame rate limit of 30 so frames come evenly instead of
-    /// wavering between one and two refresh intervals (R333).
+    /// wavering between one and two refresh intervals (R334).
     #[must_use]
     pub fn settings(measurement: Measurement) -> Vec<(&'static str, &'static str)> {
         let mut settings = measurement.options.to_vec();
