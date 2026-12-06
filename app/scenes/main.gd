@@ -35,6 +35,12 @@ var _quit_dialog: AcceptDialog
 func _ready() -> void:
 	var build: String = OrqwaCore.build()
 	print("ORQWA %s" % OrqwaCore.version() + ("" if build.is_empty() else " (%s)" % build))
+	# Before anything is set up: the rendering method the GPU asks for (R332) takes a fresh
+	# start of the engine, and this copy then only quits.
+	var renderer: String = _orqwa.graphics_options().get("renderer", "auto")
+	if RenderingMethod.relaunch_if_needed(renderer):
+		get_tree().quit()
+		return
 	UiScale.apply(get_window())
 	UiScale.size_new(get_window())
 	add_child(_idle_pointer)

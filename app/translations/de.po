@@ -2247,6 +2247,21 @@ msgstr "Unbegrenzt"
 msgid "V-Sync"
 msgstr "V-Sync"
 
+msgid "Renderer"
+msgstr "Renderer"
+
+msgid "Auto (by graphics chip)"
+msgstr "Auto (nach Grafikchip)"
+
+msgid "Standard"
+msgstr "Standard"
+
+msgid "Mobile (integrated graphics)"
+msgstr "Mobil (integrierte Grafik)"
+
+msgid "The renderer changes when ORQWA is next started."
+msgstr "Der Renderer wechselt beim nächsten Start von ORQWA."
+
 msgid "View distance"
 msgstr "Sichtweite"
 
