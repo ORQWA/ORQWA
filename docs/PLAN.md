@@ -1400,7 +1400,7 @@ UHD 620, the Galaxy Tab S7 and the M5 Pro, at the same places and cameras.
 - [ ] Presets last, from the numbers: Low for tablets and integrated GPUs (no sun shadows,
   render scale ~0.5, half the view, trees to 400 m, grass off, cheap shader tiers), Medium
   roughly today's Low, High roughly today's Medium and High, Ultra unchanged near the rider;
-  the Mobile rendering method at start-up on integrated GPUs; a render scale floor of 33 %;
+  the Mobile rendering method at start-up on integrated GPUs (#750); a render scale floor of 33 %;
   the benchmark steps the scale down when Low still misses
 - [ ] Stutter: frames of a second while riding; scene additions and cut-out mipmaps budgeted
   per frame, shaders warmed before the ride
