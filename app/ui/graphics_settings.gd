@@ -213,6 +213,7 @@ func _build_details() -> void:
 		"render_scale": "Render scale",
 		"fps_limit": "Frame rate limit",
 		"vsync": "V-Sync",
+		"renderer": "Renderer",
 	}
 	var values: Dictionary[String, String] = {
 		"auto": "Auto (preset)",
@@ -228,6 +229,8 @@ func _build_details() -> void:
 		"msaa_2x": "MSAA 2×",
 		"msaa_4x": "MSAA 4×",
 		"unlimited": "Unlimited",
+		"forward_plus": "Standard",
+		"mobile": "Mobile (integrated graphics)",
 	}
 	# i18n-end
 	var choices: Dictionary = OrqwaApp.graphics_option_values()
@@ -255,6 +258,8 @@ func _build_details() -> void:
 
 ## A value's name: numbers of the render scale and frame rate limit with their unit.
 func _value_name(option: String, value: String, values: Dictionary[String, String]) -> String:
+	if option == "renderer" and value == "auto":
+		return tr("Auto (by graphics chip)")
 	if values.has(value):
 		return tr(values[value])
 	if option == "render_scale":
@@ -269,6 +274,9 @@ func _on_detail_selected(index: int, option: String) -> void:
 	_orqwa.set_graphics_option(option, value)
 	_remember_upload_radius()
 	_show_benchmark_help()
+	# The engine fixes its rendering method as it starts (R332).
+	if option == "renderer":
+		_benchmark_note.text = tr("The renderer changes when ORQWA is next started.")
 
 
 func _reset_details() -> void:
