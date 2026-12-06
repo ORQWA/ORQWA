@@ -231,4 +231,5 @@ file. Every piece ends in `.oqxpart` because native file dialogs filter by the l
 Considered instead: a link to the file on our own storage in the shop's description (the same
 link for every buyer), mesh compression (`EXT_meshopt_compression`, Draco: a new dependency
 and days of work), and instancing repeated geometry (perhaps 20 %, at a risk to the look).
-Earlier releases do not import pieces; a buyer joins them by hand.
+No release before this one opens a paid world either (licence keys, R324, are not in v0.7.0),
+so shipping both in the same release means no buyer has to join pieces by hand.
