@@ -4,7 +4,7 @@
 the Retina scale (1728 × 972 interface units reported, about 3456 × 1944 pixels), the native
 measuring tool (`app/tools/measure_frames.gd` with `TIMED=1`, see
 [measuring frame rate](../development.md#measuring-frame-rate)); counts under software Vulkan
-in the dev container where noted. ADR 0046, step 3, first part.
+in the dev container where noted. ADR 0047, step 3, first part.
 
 ## What changed
 

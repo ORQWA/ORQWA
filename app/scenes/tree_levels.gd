@@ -1,7 +1,7 @@
 class_name TreeLevels
 extends RefCounted
 ## Each tree of ORQWA's world at the level of detail its own distance from the camera asks for
-## (ADR 0046): the full model near, the authored medium and far forms further off, switching at
+## (ADR 0047): the full model near, the authored medium and far forms further off, switching at
 ## the preset's distances and, for trees standing in a crowd, whose neighbours hide the change,
 ## at a share of them. Godot's own mesh LOD chose one level per 160 m cell from the cell's
 ## closest point, so one near tree kept a whole cell in full detail. Here the core sorts a

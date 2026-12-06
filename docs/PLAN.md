@@ -641,7 +641,7 @@ physically based materials and light, restyled group by group.
   distant canopies and their shadows, with screen-size selection and bounded spatial batches;
   verify native FPS and Low's rendering cost without changing kept worlds.
   - [x] Each tree at the level its own distance asks for, nearer in a crowd, cross-faded by a
-    dither instead of popping (ADR 0046, [per-tree levels](benchmarks/tree-levels.md))
+    dither instead of popping (ADR 0047, [per-tree levels](benchmarks/tree-levels.md))
   - [x] Tall and broad conifers have one short, slender leader, blended into upper whorls at
     every detail level, with front, side, rear and elevated model renders for silhouette review.
 - [x] Distant land under the corridor too (R266, #560): the coarse land stands in for every

@@ -1,4 +1,4 @@
-// A tree's level of detail fading in and out (TreeLevels, ADR 0046): the core gives each copy,
+// A tree's level of detail fading in and out (TreeLevels, ADR 0047): the core gives each copy,
 // in its instance's custom data, where its level fades in (x, 0 for the nearest level), where it
 // fades out (y, infinite for the farthest) and the level's number (z). Two levels share the band
 // around a switch; one is dithered away as the other is dithered in, with the pattern turned

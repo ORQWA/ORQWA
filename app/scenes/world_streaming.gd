@@ -329,7 +329,7 @@ func _add_chunk(world: RideWorld, chunk: Dictionary, index: int) -> Node3D:
 	for model: String in plants:
 		var buffer: PackedFloat32Array = plants[model]
 		if VegetationModels.is_tree(model):
-			# Each tree at the level its own distance asks for (ADR 0046).
+			# Each tree at the level its own distance asks for (ADR 0047).
 			world._tree_levels.add(node, model, buffer)
 			continue
 		VegetationModels.add_to(
