@@ -1,6 +1,6 @@
 class_name GroundOccluder
 extends RefCounted
-## Occluders from the ground, so that what lies behind a hill is not drawn (ADR 0046): Godot's
+## Occluders from the ground, so that what lies behind a hill is not drawn (ADR 0047): Godot's
 ## occlusion culling drops every instance whose bounds an occluder hides from the camera. An
 ## occluder must never stand above the real ground, or things in plain view would vanish, so it
 ## is a coarse grid of the ground's lowest points: each grid node takes the lowest vertex of the
