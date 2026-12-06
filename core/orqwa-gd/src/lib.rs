@@ -100,18 +100,29 @@ impl OrqwaCore {
         )
     }
 
-    /// The copies an `instances` group places (`per_copy` floats each) sorted into an asset's
-    /// levels of detail by each one's horizontal distance from (`x`, `z`) in the section's frame,
-    /// one buffer per level of `until` (metres, the last may be `INF`) (ADR 0042); empty if
-    /// `buffer` is not whole copies.
+    /// The copies an `instances` group or a chunk places (`per_copy` floats each) sorted into
+    /// levels of detail by each one's horizontal distance from (`x`, `z`) in the copies' frame,
+    /// one buffer per level of `until` (metres, the last may be `INF`) (ADR 0042, ADR 0047).
+    /// Levels share the band of `bands[k]` metres either side of their switch (empty: sharp
+    /// switches); copies flagged in `crowded` (one byte each, empty: none) switch at
+    /// `crowd_factor` of every distance; beyond `thinning[0]` metres every second copy is
+    /// drawn, beyond `thinning[1]` every fourth, chosen by where they stand (R331); with
+    /// `fades`, four floats follow each copy: where it fades in, where it fades out and its
+    /// level. Empty if `buffer` is not whole copies.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    #[allow(clippy::too_many_arguments)] // one call from the front end, mirroring the module
     fn copies_by_distance(
         buffer: PackedFloat32Array,
         per_copy: i64,
         x: f64,
         z: f64,
         until: PackedFloat32Array,
+        bands: PackedFloat32Array,
+        crowded: PackedByteArray,
+        crowd_factor: f64,
+        thinning: PackedFloat32Array,
+        fades: bool,
     ) -> Array<PackedFloat32Array> {
         let floats = buffer.as_slice();
         let Ok(per_copy) = usize::try_from(per_copy) else {
@@ -122,10 +133,48 @@ impl OrqwaCore {
         }
         #[allow(clippy::cast_possible_truncation)] // metres within a world
         let here = [x as f32, z as f32];
-        orqwa_app::authored::copies::by_distance(floats, per_copy, here, until.as_slice())
+        let flags: Vec<bool> = crowded.as_slice().iter().map(|&flag| flag != 0).collect();
+        #[allow(clippy::cast_possible_truncation)] // a share in 0–1
+        let crowding = (!flags.is_empty()).then_some(orqwa_app::authored::copies::Crowding {
+            crowded: &flags,
+            factor: crowd_factor as f32,
+        });
+        let spread = orqwa_app::authored::copies::Levels {
+            until: until.as_slice(),
+            bands: bands.as_slice(),
+            thinning: thinning.as_slice(),
+        };
+        orqwa_app::authored::copies::by_distance(floats, per_copy, here, spread, crowding, fades)
             .iter()
             .map(|level| PackedFloat32Array::from(level.as_slice()))
             .collect()
+    }
+
+    /// Which of the copies in `buffer` (`per_copy` floats each) stand in a crowd: with at least
+    /// `min_neighbours` others within `radius` metres (ADR 0047), one byte each; empty if
+    /// `buffer` is not whole copies.
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn crowded_copies(
+        buffer: PackedFloat32Array,
+        per_copy: i64,
+        radius: f64,
+        min_neighbours: i64,
+    ) -> PackedByteArray {
+        let floats = buffer.as_slice();
+        let (Ok(per_copy), Ok(min_neighbours)) =
+            (usize::try_from(per_copy), usize::try_from(min_neighbours))
+        else {
+            return PackedByteArray::new();
+        };
+        if per_copy < 12 || !floats.len().is_multiple_of(per_copy) {
+            return PackedByteArray::new();
+        }
+        #[allow(clippy::cast_possible_truncation)] // metres within a chunk
+        let flags =
+            orqwa_app::authored::copies::crowded(floats, per_copy, radius as f32, min_neighbours);
+        let bytes: Vec<u8> = flags.iter().map(|&flag| u8::from(flag)).collect();
+        PackedByteArray::from(bytes.as_slice())
     }
 
     /// The memory ORQWA's process holds (R323), in bytes: resident memory, or the working set
@@ -1822,14 +1871,23 @@ impl OrqwaApp {
         self.command(|app| app.set_graphics_quality(quality))
     }
 
-    /// Saves the completed benchmark's preset and returns all details to Auto together.
+    /// Saves the completed benchmark's preset with the details it relieved Low by (R333),
+    /// every other detail Auto, together.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // Godot calls pass strings by value
-    fn apply_graphics_benchmark(&mut self, name: GString) -> bool {
+    fn apply_graphics_benchmark(&mut self, name: GString, options: VarDictionary) -> bool {
         let Some(quality) = orqwa_app::GraphicsQuality::from_name(&name.to_string()) else {
             return false;
         };
-        self.command(|app| app.apply_graphics_benchmark(quality))
+        let options: Vec<(String, String)> = options
+            .iter_shared()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        let options: Vec<(&str, &str)> = options
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        self.command(|app| app.apply_graphics_benchmark(quality, &options))
     }
 
     /// The graphics options a rider may set apart from the preset (R90): option name → the

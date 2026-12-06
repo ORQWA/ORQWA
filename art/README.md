@@ -611,9 +611,26 @@ French city houses:
 ### Tree detail levels
 
 Each comparison shows the unchanged nearby model, then its authored medium and far forms.
-The app switches by projected size, so the simpler forms are normally much smaller on screen.
-These are geometry references; [native forest measurements](../docs/benchmarks/tree-lods.md)
-and route screenshots check their cost and coverage in context.
+The app switches each tree by its distance (`TreeLevels`, R331: the full model to 60–260 m by
+preset, the medium form to 120–500 m, the far form to 220–1,000 m, then an impostor to
+500–2,500 m, earlier for a tree in a crowd), cross-fading the forms over a band so none pops,
+and beyond the impostors the ground's canopy carries the forest. These are geometry
+references; [native forest measurements](../docs/benchmarks/tree-lods.md),
+[per-tree levels](../docs/benchmarks/tree-levels.md) and route screenshots check their cost
+and coverage in context.
+
+#### Impostors
+
+```sh
+scripts/art.sh blender --background --factory-startup --python art/vegetation/impostors.py
+```
+
+`art/vegetation/impostors.py` renders each tree's full model unlit from the front, the side and
+above into `app/assets/models/vegetation/impostors/<name>.webp` (an atlas, 512 × 512 a view)
+and `<name>_mask.webp` (white where leaves, needles or fronds are), with the views' extents in
+`impostors.json`. The app builds three cards from them, two upright and crossed and one flat at
+the crown, and tints the leaves per tree by the mask as it tints the full model
+(`app/shaders/impostor.gdshader`). A tree's fourth form costs six triangles.
 
 | Conifers | Broadleaf trees |
 |---|---|

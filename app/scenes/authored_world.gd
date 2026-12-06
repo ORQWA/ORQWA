@@ -441,9 +441,44 @@ static func _make_scene(
 			AuthoredMaterials.use_vertex_colours(node)
 			AuthoredMaterials.apply_terrain_layers(state, node)
 			node.set_meta("cutouts", cutouts)
+			node.set_meta("occluder", _ground_occluder(node))
 	made_lock.lock()
 	made[file] = node
 	made_lock.unlock()
+
+
+## The occluder of a section's ground (`GroundOccluder.grid`): the meshes named `terrain` or
+## carrying ORQWA's terrain layers (docs/world-files.md), in the scene's frame. Empty arrays
+## when the section has no ground.
+static func _ground_occluder(root: Node3D) -> Array:
+	var vertices: PackedVector3Array = PackedVector3Array()
+	for found: Node in root.find_children("*", "MeshInstance3D", true, false):
+		var instance: MeshInstance3D = found as MeshInstance3D
+		var mesh: Mesh = instance.mesh
+		if mesh == null:
+			continue
+		var ground: bool = String(instance.name).begins_with("terrain")
+		var terrain_shaders: Array[Shader] = [
+			AuthoredMaterials.terrain_shader(), AuthoredMaterials.terrain_shader(true)
+		]
+		if not ground:
+			for surface: int in mesh.get_surface_count():
+				var material: ShaderMaterial = mesh.surface_get_material(surface) as ShaderMaterial
+				if material != null and material.shader in terrain_shaders:
+					ground = true
+		if not ground:
+			continue
+		# Positions in the scene's frame: the root itself is placed at the section's centre.
+		var placed: Transform3D = instance.transform
+		var parent: Node = instance.get_parent()
+		while parent != null and parent != root and parent is Node3D:
+			placed = (parent as Node3D).transform * placed
+			parent = parent.get_parent()
+		for surface: int in mesh.get_surface_count():
+			var arrays: Array = mesh.surface_get_arrays(surface)
+			var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			vertices.append_array(placed * positions)
+	return GroundOccluder.grid(vertices)
 
 
 ## Optional glTF node metadata links a horizon group to a section, without burying either
@@ -542,6 +577,10 @@ func _use_scene(file: String, node: Node3D) -> void:
 		node.position = section["center"]
 		if wanted > 0:
 			_no_shadows(node)
+		var grid: Array = node.get_meta("occluder", [PackedVector3Array(), PackedInt32Array()])
+		var occluder: OccluderInstance3D = GroundOccluder.instance(grid)
+		if occluder != null:
+			node.add_child(occluder)
 		var before: Node3D = _section_nodes.get(index)
 		if before != null:
 			before.hide()
@@ -662,7 +701,19 @@ func _choose_asset_lods(index: int) -> void:
 			for level: int in until.size():
 				levels.append(buffer if level == whole else PackedFloat32Array())
 		else:
-			levels = OrqwaCore.copies_by_distance(buffer, per_copy, here.x, here.y, until)
+			# A world file's levels switch where it says, sharply: its reaches are the author's.
+			levels = OrqwaCore.copies_by_distance(
+				buffer,
+				per_copy,
+				here.x,
+				here.y,
+				until,
+				PackedFloat32Array(),
+				PackedByteArray(),
+				1.0,
+				PackedFloat32Array(),
+				false
+			)
 		group["whole"] = whole
 		for level: int in mini(nodes.size(), levels.size()):
 			_draw_copies(nodes[level], levels[level], per_copy)

@@ -129,6 +129,15 @@ func _details(orqwa: OrqwaApp, graphics: GraphicsSettings) -> void:
 	shadows.item_selected.emit(last)
 	_check(_shadows(orqwa) == "ultra", "the choice is kept")
 	_check(not orqwa.set_graphics_option("shadows", "extreme"), "unknown values refused")
+	# Off, for tablets and integrated GPUs: the sun casts no shadows, and casts them again on Auto.
+	var world: RideWorld = graphics.get_tree().root.find_child("World", true, false)
+	var sun: DirectionalLight3D = world.get_node("Sun")
+	orqwa.set_graphics_option("shadows", "off")
+	world.apply_quality(orqwa.graphics_quality(), orqwa.graphics_options())
+	_check(not sun.shadow_enabled, "shadows off casts none")
+	orqwa.set_graphics_option("shadows", "auto")
+	world.apply_quality(orqwa.graphics_quality(), orqwa.graphics_options())
+	_check(sun.shadow_enabled, "and Auto casts them again")
 	var trees: OptionButton = details["tree_density"]
 	_check(trees.item_count == 5, "tree density offers Auto and all four levels")
 	var first_density: String = trees.get_item_metadata(0)
@@ -216,14 +225,16 @@ func _tree_density_override(world: RideWorld) -> void:
 		var tree_range: float = quality["tree_range"]
 		var shadow_distance: float = quality["shadow_distance"]
 		_check(density > previous_density, level + " raises the overridden density")
-		_check(tree_range == 600.0, "View distance stays independent from density")
-		_check(shadow_distance == 900.0, "Ultra shadows stay with the quality preset")
+		_check(tree_range == 500.0, "View distance stays independent from density")
+		var ultra: Dictionary = RideWorld.QUALITY["ultra"]
+		var ultra_shadows: float = ultra["shadow_distance"]
+		_check(shadow_distance == ultra_shadows, "Ultra shadows stay with the quality preset")
 		previous_density = density
 	world.apply_quality("low", {"tree_density": "ultra"})
 	var dense: Dictionary = world.get("_quality")
 	var dense_density: float = dense["tree_density"]
 	var nearby: float = dense["tree_range"]
-	_check(dense_density == 1.0 and nearby == 600.0, "dense trees can stay nearby on Low")
+	_check(dense_density == 1.0 and nearby == 500.0, "dense trees can stay nearby on Low")
 	world.apply_quality("low", {"tree_density": "auto"})
 	var automatic: Dictionary = world.get("_quality")
 	var auto_density: float = automatic["tree_density"]

@@ -144,22 +144,35 @@ func _benchmark_finished(result: Dictionary) -> void:
 		_benchmark_note.text = tr("Benchmark cancelled. Your settings have been kept.")
 		return
 	var quality: String = result["quality"]
-	if not _orqwa.apply_graphics_benchmark(quality):
+	var relief: Dictionary = result.get("options", {})
+	if not _orqwa.apply_graphics_benchmark(quality, relief):
 		return
 	bind(_orqwa)
 	var fps: float = result["fps"]
 	_benchmark_note.remove_theme_color_override("font_color")
-	_benchmark_note.text = (
-		tr("Applied %s (%d fps). Details are Auto. Applies from the next ride.")
-		% [tr(quality.capitalize()), roundi(fps)]
-	)
+	if relief.is_empty():
+		_benchmark_note.text = (
+			tr("Applied %s (%d fps). Details are Auto. Applies from the next ride.")
+			% [tr(quality.capitalize()), roundi(fps)]
+		)
+	else:
+		# Low relieved (R333): those details are set, the others Auto.
+		_benchmark_note.text = (
+			tr("Applied %s %s (%d fps). Other details are Auto. Applies from the next ride.")
+			% [tr(quality.capitalize()), GraphicsBenchmark.relief_name(relief), roundi(fps)]
+		)
 	if result.has("width") and result.has("height"):
 		var width: int = result["width"]
 		var height: int = result["height"]
 		_benchmark_note.text += " " + tr("Tested at %d × %d pixels.") % [width, height]
 	var meets_target: bool = result["meets_target"]
-	if not meets_target:
-		_benchmark_note.text += " " + tr("Even Low was below 60 fps. Try a smaller window.")
+	var rideable: bool = result.get("rideable", meets_target)
+	if not meets_target and rideable:
+		_benchmark_note.text += " " + tr("Below 60 fps even so; rides are paced at a steady 30.")
+	elif not meets_target:
+		_benchmark_note.text += (
+			" " + tr("Even the lightest settings were below 30 fps. Try a smaller window.")
+		)
 
 
 func _notification(what: int) -> void:
@@ -213,6 +226,7 @@ func _build_details() -> void:
 		"render_scale": "Render scale",
 		"fps_limit": "Frame rate limit",
 		"vsync": "V-Sync",
+		"renderer": "Renderer",
 	}
 	var values: Dictionary[String, String] = {
 		"auto": "Auto (preset)",
@@ -228,6 +242,8 @@ func _build_details() -> void:
 		"msaa_2x": "MSAA 2×",
 		"msaa_4x": "MSAA 4×",
 		"unlimited": "Unlimited",
+		"forward_plus": "Standard",
+		"mobile": "Mobile (integrated graphics)",
 	}
 	# i18n-end
 	var choices: Dictionary = OrqwaApp.graphics_option_values()
@@ -255,6 +271,8 @@ func _build_details() -> void:
 
 ## A value's name: numbers of the render scale and frame rate limit with their unit.
 func _value_name(option: String, value: String, values: Dictionary[String, String]) -> String:
+	if option == "renderer" and value == "auto":
+		return tr("Auto (by graphics chip)")
 	if values.has(value):
 		return tr(values[value])
 	if option == "render_scale":
@@ -269,6 +287,9 @@ func _on_detail_selected(index: int, option: String) -> void:
 	_orqwa.set_graphics_option(option, value)
 	_remember_upload_radius()
 	_show_benchmark_help()
+	# The engine fixes its rendering method as it starts (R332).
+	if option == "renderer":
+		_benchmark_note.text = tr("The renderer changes when ORQWA is next started.")
 
 
 func _reset_details() -> void:

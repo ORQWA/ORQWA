@@ -37,8 +37,20 @@ msgstr "Grafiktest abgebrochen. Deine Einstellungen bleiben erhalten."
 msgid "Applied %s (%d fps). Details are Auto. Applies from the next ride."
 msgstr "%s eingestellt (%d fps). Details stehen auf Auto. Gilt ab der nächsten Fahrt."
 
-msgid "Even Low was below 60 fps. Try a smaller window."
-msgstr "Auch Niedrig lag unter 60 fps. Versuche ein kleineres Fenster."
+msgid "Even the lightest settings were below 30 fps. Try a smaller window."
+msgstr "Auch die leichtesten Einstellungen lagen unter 30 fps. Versuche ein kleineres Fenster."
+
+msgid "Below 60 fps even so; rides are paced at a steady 30."
+msgstr "Auch so unter 60 fps; Fahrten laufen gleichmässig mit 30."
+
+msgid "Applied %s %s (%d fps). Other details are Auto. Applies from the next ride."
+msgstr "%s %s eingestellt (%d fps). Die übrigen Details stehen auf Auto. Gilt ab der nächsten Fahrt."
+
+msgid "at %s %%"
+msgstr "bei %s %%"
+
+msgid "shadows off"
+msgstr "Schatten aus"
 
 msgid "Tested at %d × %d pixels."
 msgstr "Getestet mit %d × %d Pixeln."
@@ -2246,6 +2258,21 @@ msgstr "Unbegrenzt"
 
 msgid "V-Sync"
 msgstr "V-Sync"
+
+msgid "Renderer"
+msgstr "Renderer"
+
+msgid "Auto (by graphics chip)"
+msgstr "Auto (nach Grafikchip)"
+
+msgid "Standard"
+msgstr "Standard"
+
+msgid "Mobile (integrated graphics)"
+msgstr "Mobil (integrierte Grafik)"
+
+msgid "The renderer changes when ORQWA is next started."
+msgstr "Der Renderer wechselt beim nächsten Start von ORQWA."
 
 msgid "View distance"
 msgstr "Sichtweite"

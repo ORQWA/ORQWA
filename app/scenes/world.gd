@@ -4,56 +4,10 @@ extends Node3D
 
 enum CameraMode { CHASE, FIRST_PERSON, DRONE }
 
-# i18n-begin: time-of-day and weather names are shown in the setup screen.
-## Sun angles and palette colours per time of day; low sun gets more sky fill.
-const TIMES: Dictionary[String, Dictionary] = {
-	"Morning":
-	{
-		"elevation": 14.0,
-		"azimuth": 110.0,
-		"energy": 1.3,
-		"ambient": 0.85,
-		"sun": "light.morning_sun",
-		"horizon": "sky.morning_horizon",
-	},
-	"Midday":
-	{
-		"elevation": 55.0,
-		"azimuth": 190.0,
-		"energy": 1.55,
-		"ambient": 0.75,
-		"sun": "light.sun",
-		"horizon": "sky.horizon",
-	},
-	"Evening":
-	{
-		"elevation": 12.0,
-		"azimuth": 265.0,
-		"energy": 1.3,
-		"ambient": 0.85,
-		"sun": "light.evening_sun",
-		"horizon": "sky.evening_horizon",
-	},
-}
-const WEATHERS: Array[String] = ["Clear", "Cloudy", "Hazy", "Rain"]
-# i18n-end
-
-## Textures baked in Blender (art/textures, ADR 0020) for the ground and roads.
-const TEXTURES: Dictionary[String, Texture2D] = {
-	"grass_albedo": preload("res://assets/textures/grass_albedo.webp"),
-	"grass_normal": preload("res://assets/textures/grass_normal.webp"),
-	"dirt_albedo": preload("res://assets/textures/dirt_albedo.webp"),
-	"dirt_normal": preload("res://assets/textures/dirt_normal.webp"),
-	"gravel_albedo": preload("res://assets/textures/gravel_albedo.webp"),
-	"gravel_normal": preload("res://assets/textures/gravel_normal.webp"),
-	"rock_albedo": preload("res://assets/textures/rock_albedo.webp"),
-	"rock_normal": preload("res://assets/textures/rock_normal.webp"),
-	"canopy_albedo": preload("res://assets/textures/canopy_albedo.webp"),
-	"canopy_normal": preload("res://assets/textures/canopy_normal.webp"),
-	"asphalt_albedo": preload("res://assets/textures/asphalt_albedo.webp"),
-	"asphalt_normal": preload("res://assets/textures/asphalt_normal.webp"),
-	"asphalt_rough": preload("res://assets/textures/asphalt_rough.webp"),
-}
+## The sun and palette per time of day, the weathers and the ground textures (WorldTables).
+const TIMES: Dictionary[String, Dictionary] = WorldTables.TIMES
+const WEATHERS: Array[String] = WorldTables.WEATHERS
+const TEXTURES: Dictionary[String, Texture2D] = WorldTables.TEXTURES
 
 ## Chunks are turned into meshes gradually, so building the world never stalls a frame.
 const CHUNKS_PER_FRAME: int = 6
@@ -80,35 +34,50 @@ const FREE_TURN: float = 1.2
 const JUMP_M: float = 50.0
 ## Graphics presets (R43): Medium targets 60 fps on M1; trees have separate ranges/density (R108).
 ## Low's earlier tree LODs save tablet GPUs 2–4 ms per frame.
-## MSAA stays at 2×; 4× previously caused bright distant pixels to spread through bloom.
+## Every preset renders the 3D below the window's pixels and upscales (R329, R330, ADR 0047): Ultra
+## and High temporally with FSR 2, which anti-aliases on its own (MSAA 2× cost 2–3 ms of an
+## M5 Pro's frame; 4× spread bright distant pixels through bloom), Medium and Low with FSR 1
+## and FXAA. Shadows reach as far as they show: on an M5 Pro at Ultra the 900 m, four-split
+## sun cost 7 ms of 34.
 const QUALITY: Dictionary[String, Dictionary] = {
 	"low":
 	{
+		"tree_full": 60.0,
+		"tree_medium": 120.0,
+		"tree_far": 220.0,
+		"tree_thin": 300.0,
+		"tree_crowd": 0.5,
 		"tree_density": 0.125,
 		"tree_lod_bias": 0.5,
-		"tree_range": 600.0,
+		"tree_range": 500.0,
 		"model_range": 200.0,
 		"building_detail": false,
 		"grass_range": 0.0,
 		"grass_shadows": false,
-		"shadow_atlas": 2048,
-		"shadow_distance": 180.0,
-		"shadow_splits": 2,
+		"shadow_atlas": 1024,
+		"shadow_distance": 80.0,
+		"shadow_splits": 1,
 		"soft_shadows": 0.0,
 		"ssao": false,
 		"ssr": false,
 		"glow": false,
 		"msaa": Viewport.MSAA_DISABLED,
 		"fxaa": true,
-		"render_scale": 0.77,
+		"render_scale": 0.5,
+		"upscale": "fsr",
 		"distance": 0.65,
 		"rain": 1200,
 	},
 	"medium":
 	{
+		"tree_full": 110.0,
+		"tree_medium": 200.0,
+		"tree_far": 400.0,
+		"tree_thin": 500.0,
+		"tree_crowd": 0.5,
 		"tree_density": 0.25,
 		"tree_lod_bias": 1.0,
-		"tree_range": 1200.0,
+		"tree_range": 900.0,
 		"model_range": 400.0,
 		"building_detail": false,
 		"grass_range": 60.0,
@@ -120,53 +89,66 @@ const QUALITY: Dictionary[String, Dictionary] = {
 		"ssao": true,
 		"ssr": false,
 		"glow": true,
-		"msaa": Viewport.MSAA_2X,
-		"fxaa": false,
-		"render_scale": 1.0,
+		"msaa": Viewport.MSAA_DISABLED,
+		"fxaa": true,
+		"render_scale": 0.77,
+		"upscale": "fsr",
 		"distance": 1.0,
 		"rain": 2500,
 	},
 	"high":
 	{
+		"tree_full": 180.0,
+		"tree_medium": 350.0,
+		"tree_far": 700.0,
+		"tree_thin": 900.0,
+		"tree_crowd": 0.6,
 		"tree_density": 0.5,
 		"tree_lod_bias": 1.0,
-		"tree_range": 2200.0,
+		"tree_range": 1600.0,
 		"model_range": 600.0,
 		"building_detail": false,
 		"grass_range": 120.0,
 		"grass_shadows": true,
 		"shadow_atlas": 4096,
-		"shadow_distance": 600.0,
-		"shadow_splits": 4,
-		"soft_shadows": 0.5,
+		"shadow_distance": 300.0,
+		"shadow_splits": 2,
+		"soft_shadows": 0.0,
 		"ssao": true,
 		"ssr": true,
 		"glow": true,
-		"msaa": Viewport.MSAA_2X,
+		"msaa": Viewport.MSAA_DISABLED,
 		"fxaa": false,
-		"render_scale": 1.0,
+		"render_scale": 0.77,
+		"upscale": "fsr2",
 		"distance": 1.4,
 		"rain": 4000,
 	},
 	"ultra":
 	{
+		"tree_full": 260.0,
+		"tree_medium": 500.0,
+		"tree_far": 1000.0,
+		"tree_thin": 1200.0,
+		"tree_crowd": 0.75,
 		"tree_density": 1.0,
 		"tree_lod_bias": 1.0,
-		"tree_range": 3240.0,
+		"tree_range": 2500.0,
 		"model_range": 900.0,
 		"building_detail": true,
 		"grass_range": 180.0,
 		"grass_shadows": true,
 		"shadow_atlas": 8192,
-		"shadow_distance": 900.0,
+		"shadow_distance": 600.0,
 		"shadow_splits": 4,
 		"soft_shadows": 0.7,
 		"ssao": true,
 		"ssr": true,
 		"glow": true,
-		"msaa": Viewport.MSAA_2X,
+		"msaa": Viewport.MSAA_DISABLED,
 		"fxaa": false,
-		"render_scale": 1.0,
+		"render_scale": 0.67,
+		"upscale": "fsr2",
 		"distance": 1.8,
 		"rain": 6000,
 	},
@@ -263,6 +245,8 @@ var _rail_material: ShaderMaterial = ShaderMaterial.new()
 ## The railways near the route, on their own lines like the road (#85).
 var _railways: MeshInstance3D
 var _ground_lods: GroundLods = GroundLods.new()
+## The chunks' trees, each at the level of detail its distance asks for (ADR 0047).
+var _tree_levels: TreeLevels = TreeLevels.new()
 ## A world file's world, when the course is one (R282); ORQWA's own world stays empty then.
 var _authored: AuthoredWorld
 
@@ -413,13 +397,18 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 	var shadow_atlas: int = _quality["shadow_atlas"]
 	RenderingServer.directional_shadow_atlas_set_size(shadow_atlas, true)
 	shadow_atlas_size = shadow_atlas
+	# Off: a detail for tablets and integrated GPUs, where the shadow passes cost a tenth of the
+	# frame (docs/benchmarks/tablet-frame-rate.md); no preset turns them off.
+	_sun.shadow_enabled = _quality.get("sun_shadows", true)
 	_sun.directional_shadow_max_distance = _quality["shadow_distance"]
 	var splits: int = _quality["shadow_splits"]
-	_sun.directional_shadow_mode = (
-		DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		if splits == 4
-		else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	)
+	match splits:
+		1:
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		4:
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		_:
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	# A sun of real size casts soft shadows (PCSS): softer further from the caster.
 	_sun.light_angular_distance = _quality["soft_shadows"]
 	_environment.ssao_enabled = _quality["ssao"]
@@ -433,9 +422,9 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 		Viewport.SCREEN_SPACE_AA_FXAA if _quality["fxaa"] else Viewport.SCREEN_SPACE_AA_DISABLED
 	)
 	var render_scale: float = _quality["render_scale"]
-	viewport.scaling_3d_mode = (
-		Viewport.SCALING_3D_MODE_FSR if render_scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
-	)
+	var upscale: String = _quality["upscale"]
+	var msaa: int = _quality["msaa"]
+	viewport.scaling_3d_mode = RenderOutput.scaling_mode(render_scale, upscale, msaa)
 	viewport.scaling_3d_scale = render_scale
 	# Lighter presets refresh the sky's light over several frames.
 	_environment.sky.process_mode = (
@@ -443,6 +432,7 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 	)
 	var distance: float = _quality["distance"]
 	_set_distance(distance)
+	_tree_levels.apply(_quality)
 	var tree_density: float = _quality["tree_density"]
 	TerrainMaterial.set_tree_density(_terrain_material, tree_density)
 	TerrainMaterial.set_forest_edge_detail(_terrain_material, name in ["high", "ultra"])
@@ -455,7 +445,7 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 		if not _quality["building_detail"]:
 			BuildingModels.clear_detail_cache()
 	var fps_limit: String = options.get("fps_limit", "auto")
-	Engine.max_fps = 60
+	Engine.max_fps = RenderOutput.display_refresh_rate(get_window())
 	if fps_limit != "auto":
 		Engine.max_fps = 0 if fps_limit == "unlimited" else int(fps_limit)
 	var vsync: String = options.get("vsync", "auto")
@@ -473,6 +463,7 @@ func _apply_options_over_preset(options: Dictionary) -> void:
 	if levels.has(shadows):
 		for key: String in ["shadow_atlas", "shadow_distance", "shadow_splits", "soft_shadows"]:
 			_quality[key] = QUALITY[shadows][key]
+	_quality["sun_shadows"] = shadows != "off"
 	var view_distance: String = options.get("view_distance", "auto")
 	if levels.has(view_distance):
 		for key: String in ["distance", "model_range", "tree_range"]:
@@ -647,6 +638,7 @@ func _process(delta: float) -> void:
 	_build_some_chunks()
 	if _orqwa != null and _orqwa.world_failed():
 		return
+	_tree_levels.update(_camera.global_position)
 	if _authored.active():
 		_authored.update(_camera.global_position, view_distance(), _camera)
 	_ground_lods.add_ready()
@@ -926,6 +918,8 @@ func _set_distance(factor: float) -> void:
 	_distance = factor
 	for node: Node in _terrain.find_children("*", "GeometryInstance3D", true, false):
 		var geometry: GeometryInstance3D = node as GeometryInstance3D
+		if geometry.has_meta("tree_level"):
+			continue  # Its trees end one by one at the range `_tree_levels.apply` takes next.
 		if geometry.has_meta("tree"):
 			var tree_range: float = _quality["tree_range"]
 			geometry.visibility_range_end = tree_range

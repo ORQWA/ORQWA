@@ -640,6 +640,8 @@ physically based materials and light, restyled group by group.
 - [x] Authored tree LODs (R43, R108): retain nearby detail and forest population, simplify
   distant canopies and their shadows, with screen-size selection and bounded spatial batches;
   verify native FPS and Low's rendering cost without changing kept worlds.
+  - [x] Each tree at the level its own distance asks for, nearer in a crowd, cross-faded by a
+    dither instead of popping (ADR 0047, [per-tree levels](benchmarks/tree-levels.md))
   - [x] Tall and broad conifers have one short, slender leader, blended into upper whorls at
     every detail level, with front, side, rear and elevated model renders for silhouette review.
 - [x] Distant land under the corridor too (R266, #560): the coarse land stands in for every
@@ -1363,6 +1365,49 @@ the format and riding it; the realistic Lake Biel world is built in a private re
   the private repository's Lake Biel world is renamed to Twann – Chasseral (owner)
 - [ ] Stage 3: an editor; `.oqc` courses as a starting point
 - **Exit:** a rider imports a world file and rides each of its routes offline, as authored
+
+### Phase 15 — Performance on every device (R328–R329, [ADR 0047](adr/0047-drawing-cheaper.md))
+
+The same picture drawn more cheaply, so Low runs on tablets and integrated GPUs and Ultra keeps
+its look: an Intel UHD 620 rode at 6–9 fps on Low, an M5 Pro at 36 fps on Ultra in a world file
+([Intel UHD 620](benchmarks/intel-uhd-620.md)). Each step is measured before and after on the
+UHD 620, the Galaxy Tab S7 and the M5 Pro, at the same places and cameras.
+
+- [ ] Measure first: `FrameMeasurer` in every installed build (`ORQWA_MEASURE=1`), a Windows
+  script, `floor` samples (sky as a flat colour, 3D off) and a world file's kinds (sections by
+  level, assets, horizon, backdrops); baselines for the three devices in `docs/benchmarks/`
+- [ ] The floor: the window's 3D off whenever the world is hidden (ADR 0034's amendment); the
+  sky in a cubemap refreshed only as sun, weather or cloud drift move visibly; bloom off below
+  High, a smaller radiance map on Low. Under 10 ms with no world on the UHD 620 and the Tab S7
+- [ ] Presets and upscaling (R329, R330): Ultra and High rendered at 67 % and 77 % with FSR 2
+  (temporal, replacing MSAA), Medium at 77 % and Low at 50 % with FSR 1 and FXAA; shadows
+  Low 1 split 1024 to 80 m, Medium 2 × 2048 to 180 m, High 2 × 4096 to 300 m, Ultra 4 × 8192
+  to 600 m; Auto frame cap at the display's refresh rate
+- [ ] Trees in four forms (R331): an impostor of a few cards baked in Blender, no shadow,
+  thinning by a stable hash, the ranges of R331; the same in the world pipeline's `lods.py`
+  with the canopy in every section level; renders before and after on High and Ultra
+- [ ] Chunk meshes built on worker threads and added in one call: no 90 ms frame per chunk
+- [ ] Shadow casters by distance per tree; PCSS only on Ultra
+- [ ] Occlusion: a coarse occluder per chunk and per world section from the ground, sunk to
+  stay conservative; `use_occlusion_culling` on; its CPU cost measured on four cores
+- [ ] Shadows by screen size: distance and splits so the far cascade still covers a few pixels
+  per tree; far cells and coarser section levels cast none; PCSS only on Ultra and High
+- [ ] `ORQWA_gpu_textures`: BC7/BC1 and ASTC in KTX beside the PNG/JPEG in world files, loaded
+  at runtime, ignored by older ORQWA (ADR 0042); the world pipelines write them
+- [ ] Shaders by distance: terrain, road and world-file ground in three tiers (full to ~100 m,
+  one scale without normal maps to 1 km, colour and canopy beyond); the world pipelines atlas
+  village materials and the per-section horizon backdrops in blocks
+- [ ] Presets last, from the numbers: Low for tablets and integrated GPUs (no sun shadows,
+  render scale ~0.5, half the view, trees to 400 m, grass off, cheap shader tiers), Medium
+  roughly today's Low, High roughly today's Medium and High, Ultra unchanged near the rider;
+  the Mobile rendering method at start-up on integrated GPUs; a render scale floor of 33 %;
+  the benchmark steps the scale down when Low still misses
+- [ ] Stutter: frames of a second while riding; scene additions and cut-out mipmaps budgeted
+  per frame, shaders warmed before the ride
+- **Exit:** Low holds 60 fps on the Galaxy Tab S7 and 30 fps on the UHD 620 at 1920 × 1080, a
+  frame with no world under 10 ms on both; Ultra 60 fps and High 120 fps on the M5 Pro at the
+  default window; High and Ultra renders unchanged within 100 m; the Twann – Chasseral and
+  Lake Brienz world files ride at those rates (R328–R331)
 
 ### The name ORQWA (R102, [ADR 0026](adr/0026-the-name-orqwa.md))
 The project is named ORQWA (orca, torque and watt).

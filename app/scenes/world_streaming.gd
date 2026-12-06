@@ -249,6 +249,7 @@ func _let_go(world: RideWorld, index: int) -> void:
 	_fill_stale = true
 	world._building_detail_streaming.unregister(index)
 	if node != null:
+		world._tree_levels.forget(node)
 		world._terrain.remove_child(node)
 		node.queue_free()
 
@@ -327,6 +328,10 @@ func _add_chunk(world: RideWorld, chunk: Dictionary, index: int) -> Node3D:
 	var tree_lod_bias: float = world._quality["tree_lod_bias"]
 	for model: String in plants:
 		var buffer: PackedFloat32Array = plants[model]
+		if VegetationModels.is_tree(model):
+			# Each tree at the level its own distance asks for (ADR 0047).
+			world._tree_levels.add(node, model, buffer)
+			continue
 		VegetationModels.add_to(
 			node,
 			model,

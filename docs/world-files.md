@@ -446,6 +446,14 @@ terrain to hide it, as the transition becomes a visible cliff. Land and water sh
 disjoint footprints and shared shoreline heights, avoiding coplanar water/terrain flicker.
 This optional application metadata needs the updated viewer; older viewers ignore it.
 
+### Ground as an occluder
+
+ORQWA does not draw what a section's ground hides from the camera: from the meshes of a
+section's scene whose node names begin with `terrain`, or whose material carries
+`ORQWA_terrain_layers`, it builds a coarse occluder under the ground's lowest points. Name the
+ground so at every level of detail; walls, roads and buildings are not ground and need no name.
+Nothing in the file changes for it, and an older ORQWA draws the section as before.
+
 ### Diffuse surfaces
 
 Dry porous surfaces can request diffuse lighting without the broad sky reflection that

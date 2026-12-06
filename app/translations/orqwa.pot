@@ -500,6 +500,10 @@ msgid "Anti-aliasing"
 msgstr ""
 
 #: app/ui/graphics_settings.gd
+msgid "Applied %s %s (%d fps). Other details are Auto. Applies from the next ride."
+msgstr ""
+
+#: app/ui/graphics_settings.gd
 msgid "Applied %s (%d fps). Details are Auto. Applies from the next ride."
 msgstr ""
 
@@ -565,6 +569,10 @@ msgstr ""
 
 #: app/ui/ui_theme.gd
 msgid "Aug"
+msgstr ""
+
+#: app/ui/graphics_settings.gd
+msgid "Auto (by graphics chip)"
 msgstr ""
 
 #: app/ui/graphics_settings.gd
@@ -641,6 +649,10 @@ msgstr ""
 
 #: app/ui/course_settings.gd
 msgid "Being prepared…"
+msgstr ""
+
+#: app/ui/graphics_settings.gd
+msgid "Below 60 fps even so; rides are paced at a steady 30."
 msgstr ""
 
 #: app/scenes/ride_screen.gd
@@ -895,7 +907,7 @@ msgstr ""
 msgid "Chosen by %s"
 msgstr ""
 
-#: app/scenes/world.gd
+#: app/scenes/world_tables.gd
 msgid "Clear"
 msgstr ""
 
@@ -963,7 +975,7 @@ msgstr ""
 msgid "Close"
 msgstr ""
 
-#: app/scenes/world.gd
+#: app/scenes/world_tables.gd
 msgid "Cloudy"
 msgstr ""
 
@@ -1648,10 +1660,10 @@ msgid "Estimated total time"
 msgstr ""
 
 #: app/ui/graphics_settings.gd
-msgid "Even Low was below 60 fps. Try a smaller window."
+msgid "Even the lightest settings were below 30 fps. Try a smaller window."
 msgstr ""
 
-#: app/scenes/world.gd
+#: app/scenes/world_tables.gd
 msgid "Evening"
 msgstr ""
 
@@ -2059,7 +2071,7 @@ msgstr ""
 msgid "Have left the group."
 msgstr ""
 
-#: app/scenes/world.gd
+#: app/scenes/world_tables.gd
 msgid "Hazy"
 msgstr ""
 
@@ -2507,12 +2519,16 @@ msgstr ""
 msgid "Microphone level"
 msgstr ""
 
-#: app/scenes/world.gd
+#: app/scenes/world_tables.gd
 msgid "Midday"
 msgstr ""
 
 #: app/scenes/button_dialog.gd
 msgid "Minus (−)"
+msgstr ""
+
+#: app/ui/graphics_settings.gd
+msgid "Mobile (integrated graphics)"
 msgstr ""
 
 #: app/ui/about_page.gd
@@ -2535,7 +2551,7 @@ msgstr ""
 msgid "More connection options"
 msgstr ""
 
-#: app/scenes/world.gd
+#: app/scenes/world_tables.gd
 msgid "Morning"
 msgstr ""
 
@@ -3163,7 +3179,7 @@ msgstr ""
 msgid "Race against a recorded activity"
 msgstr ""
 
-#: app/scenes/world.gd
+#: app/scenes/world_tables.gd
 msgid "Rain"
 msgstr ""
 
@@ -3277,6 +3293,10 @@ msgstr ""
 
 #: app/ui/graphics_settings.gd
 msgid "Render scale"
+msgstr ""
+
+#: app/ui/graphics_settings.gd
+msgid "Renderer"
 msgstr ""
 
 #: app/scenes/courses_tab.gd
@@ -3719,6 +3739,10 @@ msgstr ""
 msgid "Stand in as organizer if the organizer's connection is lost? After about a minute without them you would take over, so the group rides on. Accepting shares connection addresses with everyone in this group now, using your connection settings."
 msgstr ""
 
+#: app/ui/graphics_settings.gd
+msgid "Standard"
+msgstr ""
+
 #: app/ui/zones_editor.gd
 msgid "Standard zones"
 msgstr ""
@@ -3957,6 +3981,10 @@ msgstr ""
 
 #: app/ui/course_settings.gd
 msgid "The regions downloaded are deleted: %s."
+msgstr ""
+
+#: app/ui/graphics_settings.gd
+msgid "The renderer changes when ORQWA is next started."
 msgstr ""
 
 #: app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd
@@ -4723,6 +4751,10 @@ msgstr ""
 msgid "and above"
 msgstr ""
 
+#: app/ui/graphics_benchmark.gd
+msgid "at %s %%"
+msgstr ""
+
 #: app/scenes/devices_tab.gd
 msgid "battery %d %%"
 msgstr ""
@@ -4781,6 +4813,10 @@ msgstr ""
 
 #: app/scenes/devices_tab.gd
 msgid "right %d %%"
+msgstr ""
+
+#: app/ui/graphics_benchmark.gd
+msgid "shadows off"
 msgstr ""
 
 #: app/translations/extra-msgids.txt
