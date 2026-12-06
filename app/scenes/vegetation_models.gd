@@ -6,6 +6,11 @@ extends RefCounted
 ## plant (app/shaders/foliage.gdshader), palm and fern fronds and rocks tinted per plant.
 
 const DIRECTORY: String = "res://assets/models/vegetation/"
+## The trees' impostors (art/vegetation/impostors.py, R331): an atlas of three views each and
+## the views' extents.
+const IMPOSTORS: String = DIRECTORY + "impostors/"
+## Where the flat card lies, as a share of the tree's height: the crown's mass.
+const IMPOSTOR_TOP: float = 0.7
 ## Per material name: shader, its `kind` (vegetation.gdshader), texture, texture size in metres,
 ## how much the plant's own colour tints it, and sway in the wind (metres at 10 m height).
 const LOOKS: Dictionary[String, Array] = {
@@ -23,11 +28,15 @@ const LOOKS: Dictionary[String, Array] = {
 ## same range, which shorter ranges did not (docs/benchmarks/tablet-frame-rate.md).
 const CELL_M: float = 160.0
 
+## Material name, with "/fading" for a tree's levels (TreeLevels), → its material.
 static var _materials: Dictionary[String, ShaderMaterial] = {}
 static var _meshes: Dictionary[String, Mesh] = {}
+## Model name → its full, medium and far meshes, for the trees TreeLevels sorts itself.
+static var _level_meshes: Dictionary[String, Array] = {}
 
 
-## One model's uploaded plants of a chunk, in cells of `CELL_M`.
+## One model's uploaded bushes, ferns or rocks of a chunk, in cells of `CELL_M`; a chunk's
+## trees are TreeLevels' (ADR 0047).
 static func add_to(
 	parent: Node3D,
 	name: String,
@@ -71,7 +80,7 @@ static func instance(
 	multimesh.buffer = buffer
 	var placed: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	placed.multimesh = multimesh
-	var tree: bool = _is_tree(name)
+	var tree: bool = is_tree(name)
 	if tree:
 		placed.set_meta("tree", true)
 		placed.lod_bias = tree_lod_bias
@@ -79,6 +88,137 @@ static func instance(
 	placed.visibility_range_end_margin = minf(tree_range * 0.15, 300.0) if tree else 100.0
 	placed.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	return placed
+
+
+## The full, medium, far and impostor meshes of tree `name`, each with the shared looks, for a
+## level each (TreeLevels, ADR 0047, R331); a model without authored levels gives its full mesh
+## in their place, one without an impostor its far form.
+static func level_meshes(name: String) -> Array[Mesh]:
+	if _level_meshes.has(name):
+		var known: Array[Mesh] = []
+		known.assign(_level_meshes[name])
+		return known
+	var levels: Array[Mesh] = []
+	var full: ArrayMesh = _loaded(DIRECTORY + name + ".glb")
+	if full == null:
+		return levels
+	levels.append(full)
+	for level: String in ["medium", "far"]:
+		var coarser: ArrayMesh = _loaded(DIRECTORY + "lods/%s_%s.glb" % [name, level])
+		levels.append(coarser if coarser != null else full)
+	var impostor: ArrayMesh = impostor_mesh(name)
+	levels.append(impostor if impostor != null else levels[2])
+	_level_meshes[name] = levels
+	return levels
+
+
+## The impostor of tree `name`: three cards, two upright and crossed and one flat at the
+## crown, each carrying the view the bake rendered of the model (front, side, top, left to
+## right in the atlas), as large as that view and where it lies; null without a bake.
+static func impostor_mesh(name: String) -> ArrayMesh:
+	var manifest_path: String = IMPOSTORS + "impostors.json"
+	if not ResourceLoader.exists(IMPOSTORS + name + ".webp"):
+		return null
+	if not FileAccess.file_exists(manifest_path):
+		return null
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	if not parsed is Dictionary:
+		return null
+	var manifest: Dictionary = parsed
+	if not manifest.has(name):
+		return null
+	var entry: Dictionary = manifest[name]
+	var views: Dictionary = entry["views"]
+	var height: float = entry["height"]
+	var tool: SurfaceTool = SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# The bake's frame is Blender's (z up, y across); the model's here is Godot's (y up, z
+	# towards the camera): (x, y, z) there is (x, z, -y) here.
+	var front_view: Dictionary = views["front"]
+	var front: Vector3 = _view_centre(front_view)
+	var fe: float = _view_extent(front_view)
+	_card(
+		tool,
+		Vector3(front.x - fe / 2.0, front.y - fe / 2.0, front.z),
+		Vector3(fe, 0.0, 0.0),
+		Vector3(0.0, fe, 0.0),
+		0
+	)
+	var side_view: Dictionary = views["side"]
+	var side: Vector3 = _view_centre(side_view)
+	var se: float = _view_extent(side_view)
+	_card(
+		tool,
+		Vector3(side.x, side.y - se / 2.0, side.z + se / 2.0),
+		Vector3(0.0, 0.0, -se),
+		Vector3(0.0, se, 0.0),
+		1
+	)
+	var top_view: Dictionary = views["top"]
+	var top: Vector3 = _view_centre(top_view)
+	var te: float = _view_extent(top_view)
+	_card(
+		tool,
+		Vector3(top.x - te / 2.0, height * IMPOSTOR_TOP, top.z + te / 2.0),
+		Vector3(te, 0.0, 0.0),
+		Vector3(0.0, 0.0, -te),
+		2
+	)
+	var mesh: ArrayMesh = tool.commit()
+	var material: ShaderMaterial = ShaderMaterial.new()
+	material.shader = preload("res://shaders/impostor.gdshader")
+	material.set_shader_parameter("albedo_texture", load(IMPOSTORS + name + ".webp"))
+	material.set_shader_parameter("mask_texture", load(IMPOSTORS + name + "_mask.webp"))
+	material.set_shader_parameter("winter_broadleaf", name.begins_with("broadleaf"))
+	mesh.surface_set_material(0, material)
+	return mesh
+
+
+## A view's centre in the model's frame here, from the bake's (x, y, z) → (x, z, -y).
+static func _view_centre(view: Dictionary) -> Vector3:
+	var centre: Array = view["centre"]
+	var x: float = centre[0]
+	var y: float = centre[1]
+	var z: float = centre[2]
+	return Vector3(x, z, -y)
+
+
+static func _view_extent(view: Dictionary) -> float:
+	var extent: float = view["extent"]
+	return extent
+
+
+## A card from `corner` spanning `right` and `up`, its picture the atlas's `view` (a third of
+## its width), the picture's top at the card's far end along `up`.
+static func _card(
+	tool: SurfaceTool, corner: Vector3, right: Vector3, up: Vector3, view: int
+) -> void:
+	var u0: float = view / 3.0
+	var u1: float = (view + 1) / 3.0
+	var normal: Vector3 = right.cross(up).normalized()
+	var corners: Array[Vector3] = [corner, corner + right, corner + right + up, corner + up]
+	var uvs: Array[Vector2] = [
+		Vector2(u0, 1.0), Vector2(u1, 1.0), Vector2(u1, 0.0), Vector2(u0, 0.0)
+	]
+	for index: int in [0, 1, 2, 0, 2, 3]:
+		tool.set_normal(normal)
+		tool.set_uv(uvs[index])
+		tool.add_vertex(corners[index])
+
+
+## The mesh in the model at `path` with its materials replaced by the shared looks, the fading
+## ones for a tree's level; null for a model this ORQWA no longer has (R101).
+static func _loaded(path: String, fading: bool = true) -> ArrayMesh:
+	if not ResourceLoader.exists(path):
+		return null
+	var scene: PackedScene = load(path)
+	var root: Node = scene.instantiate()
+	var found: ArrayMesh = _find_mesh(root).mesh
+	root.free()
+	for surface: int in found.get_surface_count():
+		var imported: Material = found.surface_get_material(surface)
+		found.surface_set_material(surface, material(imported.resource_name, fading))
+	return found
 
 
 ## The mesh of model `name` with its materials replaced by the shared looks.
@@ -94,7 +234,7 @@ static func mesh(name: String) -> Mesh:
 	var root: Node = scene.instantiate()
 	var found: ArrayMesh = _find_mesh(root).mesh
 	root.free()
-	if _is_tree(name):
+	if is_tree(name):
 		var levels: Array[ArrayMesh] = []
 		for level: String in ["medium", "far"]:
 			var lod_path: String = DIRECTORY + "lods/%s_%s.glb" % [name, level]
@@ -113,16 +253,20 @@ static func mesh(name: String) -> Mesh:
 	return found
 
 
-static func _is_tree(name: String) -> bool:
+static func is_tree(name: String) -> bool:
 	return name.get_slice("_", 0) in ["conifer", "broadleaf", "palm", "banana"]
 
 
-## The shared material for a material name.
-static func material(name: String) -> ShaderMaterial:
-	if _materials.has(name):
-		return _materials[name]
+## The shared material for a material name; `fading` for a tree's levels, whose solid parts
+## fade with their level (tree_part.gdshader) where bushes, ferns and rocks never do.
+static func material(name: String, fading: bool = false) -> ShaderMaterial:
+	var key: String = name + ("/fading" if fading else "")
+	if _materials.has(key):
+		return _materials[key]
 	var look: Array = LOOKS.get(name, LOOKS["leaves"])
 	var shader_name: String = look[0]
+	if fading and shader_name == "vegetation":
+		shader_name = "tree_part"
 	var texture_name: String = look[2]
 	var shader_material: ShaderMaterial = ShaderMaterial.new()
 	shader_material.shader = load("res://shaders/%s.gdshader" % shader_name)
@@ -138,7 +282,7 @@ static func material(name: String) -> ShaderMaterial:
 		shader_material.set_shader_parameter("tile", look[3])
 		shader_material.set_shader_parameter("tint_strength", look[4])
 	shader_material.set_shader_parameter("sway", look[5])
-	_materials[name] = shader_material
+	_materials[key] = shader_material
 	return shader_material
 
 
@@ -146,6 +290,7 @@ static func material(name: String) -> ShaderMaterial:
 static func set_wind(strength: float) -> void:
 	for name: String in LOOKS:
 		material(name).set_shader_parameter("wind_strength", strength)
+		material(name, true).set_shader_parameter("wind_strength", strength)
 
 
 static func _find_mesh(node: Node) -> MeshInstance3D:
