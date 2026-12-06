@@ -880,8 +880,10 @@ func _overlay() -> void:
 	_press(KEY_O)
 	await process_frame
 	_check(not ride.is_overlay() and metrics.is_visible_in_tree(), "O brings the whole screen back")
+	# 3D draws only while a world shows (ADR 0034's amendment); this workout has none.
+	var world: Node3D = main.get_node("World")
 	_check(
-		not window.borderless and not window.always_on_top and not window.disable_3d,
+		not window.borderless and not window.always_on_top and window.disable_3d != world.visible,
 		"the window as it was"
 	)
 	_check(

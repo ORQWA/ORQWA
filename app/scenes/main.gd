@@ -63,8 +63,10 @@ func _ready() -> void:
 	_quick_summary.details_requested.connect(_show_summary)
 	_ride.visibility_changed.connect(_sync_idle_pointer)
 	_world.visibility_changed.connect(_sync_idle_pointer)
+	_world.visibility_changed.connect(_sync_3d)
 	_video.visibility_changed.connect(_sync_idle_pointer)
 	_quick_summary.visibility_changed.connect(_sync_idle_pointer)
+	_sync_3d()
 	move_child(_failures, get_child_count() - 1)
 	_start.ride_started.connect(_on_ride_started)
 	_overlay = OverlayWindow.new(get_window())
@@ -144,6 +146,17 @@ func _sync_idle_pointer() -> void:
 	)
 
 
+## The window draws in 3D only while the world shows. Hidden, the world's camera and
+## environment still drew the sky and the post-processing behind the start page, the summary
+## and video rides, at the window's full resolution: about 27 ms a frame on a Galaxy Tab S7 and
+## 45 ms on an Intel UHD 620 (ADR 0034's amendment found the same behind the benchmark).
+## Picture-in-picture shows the HUD alone too (ADR 0024).
+func _sync_3d() -> void:
+	if not is_inside_tree():
+		return
+	get_window().disable_3d = _picture_in_picture or not _world.visible
+
+
 ## Turns the window into the overlay (R55, R57) or back; the ride goes on either way.
 func _set_overlay(on: bool) -> void:
 	if Engine.has_singleton(ANDROID):
@@ -182,7 +195,7 @@ func _set_picture_in_picture(on: bool) -> void:
 	_ride.set_overlay(on)
 	_sync_idle_pointer()
 	# Only the HUD shows, so the world is not drawn behind it, as in the overlay window.
-	get_window().disable_3d = on
+	_sync_3d()
 	# Around the HUD, the window is the panels' colour: Godot's grey would frame them.
 	if on:
 		_clear_color = RenderingServer.get_default_clear_color()
