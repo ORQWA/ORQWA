@@ -6,6 +6,11 @@ extends RefCounted
 ## plant (app/shaders/foliage.gdshader), palm and fern fronds and rocks tinted per plant.
 
 const DIRECTORY: String = "res://assets/models/vegetation/"
+## The trees' impostors (art/vegetation/impostors.py, R331): an atlas of three views each and
+## the views' extents.
+const IMPOSTORS: String = DIRECTORY + "impostors/"
+## Where the flat card lies, as a share of the tree's height: the crown's mass.
+const IMPOSTOR_TOP: float = 0.7
 ## Per material name: shader, its `kind` (vegetation.gdshader), texture, texture size in metres,
 ## how much the plant's own colour tints it, and sway in the wind (metres at 10 m height).
 const LOOKS: Dictionary[String, Array] = {
@@ -85,8 +90,9 @@ static func instance(
 	return placed
 
 
-## The full, medium and far meshes of tree `name`, each with the shared looks, for a level each
-## (TreeLevels, ADR 0047); a model without authored levels gives its full mesh three times.
+## The full, medium, far and impostor meshes of tree `name`, each with the shared looks, for a
+## level each (TreeLevels, ADR 0047, R331); a model without authored levels gives its full mesh
+## in their place, one without an impostor its far form.
 static func level_meshes(name: String) -> Array[Mesh]:
 	if _level_meshes.has(name):
 		var known: Array[Mesh] = []
@@ -100,8 +106,104 @@ static func level_meshes(name: String) -> Array[Mesh]:
 	for level: String in ["medium", "far"]:
 		var coarser: ArrayMesh = _loaded(DIRECTORY + "lods/%s_%s.glb" % [name, level])
 		levels.append(coarser if coarser != null else full)
+	var impostor: ArrayMesh = impostor_mesh(name)
+	levels.append(impostor if impostor != null else levels[2])
 	_level_meshes[name] = levels
 	return levels
+
+
+## The impostor of tree `name`: three cards, two upright and crossed and one flat at the
+## crown, each carrying the view the bake rendered of the model (front, side, top, left to
+## right in the atlas), as large as that view and where it lies; null without a bake.
+static func impostor_mesh(name: String) -> ArrayMesh:
+	var manifest_path: String = IMPOSTORS + "impostors.json"
+	if not ResourceLoader.exists(IMPOSTORS + name + ".webp"):
+		return null
+	if not FileAccess.file_exists(manifest_path):
+		return null
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	if not parsed is Dictionary:
+		return null
+	var manifest: Dictionary = parsed
+	if not manifest.has(name):
+		return null
+	var entry: Dictionary = manifest[name]
+	var views: Dictionary = entry["views"]
+	var height: float = entry["height"]
+	var tool: SurfaceTool = SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# The bake's frame is Blender's (z up, y across); the model's here is Godot's (y up, z
+	# towards the camera): (x, y, z) there is (x, z, -y) here.
+	var front_view: Dictionary = views["front"]
+	var front: Vector3 = _view_centre(front_view)
+	var fe: float = _view_extent(front_view)
+	_card(
+		tool,
+		Vector3(front.x - fe / 2.0, front.y - fe / 2.0, front.z),
+		Vector3(fe, 0.0, 0.0),
+		Vector3(0.0, fe, 0.0),
+		0
+	)
+	var side_view: Dictionary = views["side"]
+	var side: Vector3 = _view_centre(side_view)
+	var se: float = _view_extent(side_view)
+	_card(
+		tool,
+		Vector3(side.x, side.y - se / 2.0, side.z + se / 2.0),
+		Vector3(0.0, 0.0, -se),
+		Vector3(0.0, se, 0.0),
+		1
+	)
+	var top_view: Dictionary = views["top"]
+	var top: Vector3 = _view_centre(top_view)
+	var te: float = _view_extent(top_view)
+	_card(
+		tool,
+		Vector3(top.x - te / 2.0, height * IMPOSTOR_TOP, top.z + te / 2.0),
+		Vector3(te, 0.0, 0.0),
+		Vector3(0.0, 0.0, -te),
+		2
+	)
+	var mesh: ArrayMesh = tool.commit()
+	var material: ShaderMaterial = ShaderMaterial.new()
+	material.shader = preload("res://shaders/impostor.gdshader")
+	material.set_shader_parameter("albedo_texture", load(IMPOSTORS + name + ".webp"))
+	material.set_shader_parameter("mask_texture", load(IMPOSTORS + name + "_mask.webp"))
+	material.set_shader_parameter("winter_broadleaf", name.begins_with("broadleaf"))
+	mesh.surface_set_material(0, material)
+	return mesh
+
+
+## A view's centre in the model's frame here, from the bake's (x, y, z) → (x, z, -y).
+static func _view_centre(view: Dictionary) -> Vector3:
+	var centre: Array = view["centre"]
+	var x: float = centre[0]
+	var y: float = centre[1]
+	var z: float = centre[2]
+	return Vector3(x, z, -y)
+
+
+static func _view_extent(view: Dictionary) -> float:
+	var extent: float = view["extent"]
+	return extent
+
+
+## A card from `corner` spanning `right` and `up`, its picture the atlas's `view` (a third of
+## its width), the picture's top at the card's far end along `up`.
+static func _card(
+	tool: SurfaceTool, corner: Vector3, right: Vector3, up: Vector3, view: int
+) -> void:
+	var u0: float = view / 3.0
+	var u1: float = (view + 1) / 3.0
+	var normal: Vector3 = right.cross(up).normalized()
+	var corners: Array[Vector3] = [corner, corner + right, corner + right + up, corner + up]
+	var uvs: Array[Vector2] = [
+		Vector2(u0, 1.0), Vector2(u1, 1.0), Vector2(u1, 0.0), Vector2(u0, 0.0)
+	]
+	for index: int in [0, 1, 2, 0, 2, 3]:
+		tool.set_normal(normal)
+		tool.set_uv(uvs[index])
+		tool.add_vertex(corners[index])
 
 
 ## The mesh in the model at `path` with its materials replaced by the shared looks, the fading

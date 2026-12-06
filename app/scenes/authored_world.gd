@@ -762,6 +762,7 @@ func _choose_asset_lods(index: int) -> void:
 				PackedFloat32Array(),
 				PackedByteArray(),
 				1.0,
+				PackedFloat32Array(),
 				false
 			)
 		group["whole"] = whole

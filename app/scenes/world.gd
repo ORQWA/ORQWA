@@ -33,21 +33,19 @@ const FREE_TURN: float = 1.2
 ## A rider moving further than this between frames jumped: the camera follows at once.
 const JUMP_M: float = 50.0
 ## Graphics presets (R43): Medium targets 60 fps on M1; trees have separate ranges/density (R108).
-## Each tree keeps its full model to `tree_full` metres and its medium form to `tree_medium`,
-## then its far form to `tree_range`; a tree in a crowd switches at `tree_crowd` of those
-## distances, where its neighbours hide the change (TreeLevels, ADR 0047). Ultra's are where
-## Godot's own screen-size LOD switched on a Retina display (R329): nearer switches showed.
-## Low's earlier tree LODs save tablet GPUs 2–4 ms per frame.
-## MSAA stays at 2×; 4× previously caused bright distant pixels to spread through bloom.
+## Trees (TreeLevels, R331): full to `tree_full`, medium to `tree_medium`, far to `tree_far`,
+## impostors to `tree_range`, thinned from `tree_thin`, crowded at `tree_crowd` of that.
 const QUALITY: Dictionary[String, Dictionary] = {
 	"low":
 	{
 		"tree_full": 60.0,
-		"tree_medium": 160.0,
+		"tree_medium": 120.0,
+		"tree_far": 220.0,
+		"tree_thin": 300.0,
 		"tree_crowd": 0.5,
 		"tree_density": 0.125,
 		"tree_lod_bias": 0.5,
-		"tree_range": 600.0,
+		"tree_range": 500.0,
 		"model_range": 200.0,
 		"building_detail": false,
 		"grass_range": 0.0,
@@ -68,11 +66,13 @@ const QUALITY: Dictionary[String, Dictionary] = {
 	"medium":
 	{
 		"tree_full": 110.0,
-		"tree_medium": 300.0,
+		"tree_medium": 200.0,
+		"tree_far": 400.0,
+		"tree_thin": 500.0,
 		"tree_crowd": 0.5,
 		"tree_density": 0.25,
 		"tree_lod_bias": 1.0,
-		"tree_range": 1200.0,
+		"tree_range": 900.0,
 		"model_range": 400.0,
 		"building_detail": false,
 		"grass_range": 60.0,
@@ -93,11 +93,13 @@ const QUALITY: Dictionary[String, Dictionary] = {
 	"high":
 	{
 		"tree_full": 180.0,
-		"tree_medium": 550.0,
+		"tree_medium": 350.0,
+		"tree_far": 700.0,
+		"tree_thin": 900.0,
 		"tree_crowd": 0.6,
 		"tree_density": 0.5,
 		"tree_lod_bias": 1.0,
-		"tree_range": 2200.0,
+		"tree_range": 1600.0,
 		"model_range": 600.0,
 		"building_detail": false,
 		"grass_range": 120.0,
@@ -118,11 +120,13 @@ const QUALITY: Dictionary[String, Dictionary] = {
 	"ultra":
 	{
 		"tree_full": 260.0,
-		"tree_medium": 800.0,
+		"tree_medium": 500.0,
+		"tree_far": 1000.0,
+		"tree_thin": 1200.0,
 		"tree_crowd": 0.75,
 		"tree_density": 1.0,
 		"tree_lod_bias": 1.0,
-		"tree_range": 3240.0,
+		"tree_range": 2500.0,
 		"model_range": 900.0,
 		"building_detail": true,
 		"grass_range": 180.0,
@@ -905,8 +909,7 @@ func _set_distance(factor: float) -> void:
 	for node: Node in _terrain.find_children("*", "GeometryInstance3D", true, false):
 		var geometry: GeometryInstance3D = node as GeometryInstance3D
 		if geometry.has_meta("tree_level"):
-			# Its trees end one by one at the range `_tree_levels.apply` takes next.
-			continue
+			continue  # Its trees end one by one at the range `_tree_levels.apply` takes next.
 		if geometry.has_meta("tree"):
 			var tree_range: float = _quality["tree_range"]
 			geometry.visibility_range_end = tree_range

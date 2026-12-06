@@ -1,0 +1,242 @@
+{
+ "banana": {
+  "height": 3.296,
+  "radius": 2.294,
+  "views": {
+   "front": {
+    "centre": [
+     -0.091,
+     -0.104,
+     1.348
+    ],
+    "extent": 4.495
+   },
+   "side": {
+    "centre": [
+     -0.091,
+     -0.104,
+     1.348
+    ],
+    "extent": 4.271
+   },
+   "top": {
+    "centre": [
+     -0.091,
+     -0.104,
+     1.348
+    ],
+    "extent": 4.495
+   }
+  }
+ },
+ "broadleaf_cluster": {
+  "height": 9.679,
+  "radius": 4.305,
+  "views": {
+   "front": {
+    "centre": [
+     0.176,
+     0.144,
+     4.539
+    ],
+    "extent": 10.484
+   },
+   "side": {
+    "centre": [
+     0.176,
+     0.144,
+     4.539
+    ],
+    "extent": 10.484
+   },
+   "top": {
+    "centre": [
+     0.176,
+     0.144,
+     4.539
+    ],
+    "extent": 8.422
+   }
+  }
+ },
+ "broadleaf_round": {
+  "height": 9.136,
+  "radius": 4.276,
+  "views": {
+   "front": {
+    "centre": [
+     0.229,
+     0.123,
+     4.268
+    ],
+    "extent": 9.931
+   },
+   "side": {
+    "centre": [
+     0.229,
+     0.123,
+     4.268
+    ],
+    "extent": 9.931
+   },
+   "top": {
+    "centre": [
+     0.229,
+     0.123,
+     4.268
+    ],
+    "extent": 8.255
+   }
+  }
+ },
+ "conifer_broad": {
+  "height": 10.4,
+  "radius": 3.728,
+  "views": {
+   "front": {
+    "centre": [
+     -0.105,
+     -0.014,
+     4.9
+    ],
+    "extent": 11.22
+   },
+   "side": {
+    "centre": [
+     -0.105,
+     -0.014,
+     4.9
+    ],
+    "extent": 11.22
+   },
+   "top": {
+    "centre": [
+     -0.105,
+     -0.014,
+     4.9
+    ],
+    "extent": 7.392
+   }
+  }
+ },
+ "conifer_tall": {
+  "height": 14.0,
+  "radius": 3.302,
+  "views": {
+   "front": {
+    "centre": [
+     0.021,
+     0.141,
+     6.7
+    ],
+    "extent": 14.892
+   },
+   "side": {
+    "centre": [
+     0.021,
+     0.141,
+     6.7
+    ],
+    "extent": 14.892
+   },
+   "top": {
+    "centre": [
+     0.021,
+     0.141,
+     6.7
+    ],
+    "extent": 6.449
+   }
+  }
+ },
+ "palm_coconut": {
+  "height": 10.85,
+  "radius": 5.161,
+  "views": {
+   "front": {
+    "centre": [
+     1.566,
+     0.034,
+     5.125
+    ],
+    "extent": 11.679
+   },
+   "side": {
+    "centre": [
+     1.566,
+     0.034,
+     5.125
+    ],
+    "extent": 11.679
+   },
+   "top": {
+    "centre": [
+     1.566,
+     0.034,
+     5.125
+    ],
+    "extent": 7.333
+   }
+  }
+ },
+ "palm_fan": {
+  "height": 8.164,
+  "radius": 2.397,
+  "views": {
+   "front": {
+    "centre": [
+     0.012,
+     0.034,
+     3.782
+    ],
+    "extent": 8.939
+   },
+   "side": {
+    "centre": [
+     0.012,
+     0.034,
+     3.782
+    ],
+    "extent": 8.939
+   },
+   "top": {
+    "centre": [
+     0.012,
+     0.034,
+     3.782
+    ],
+    "extent": 4.859
+   }
+  }
+ },
+ "palm_short": {
+  "height": 6.85,
+  "radius": 3.575,
+  "views": {
+   "front": {
+    "centre": [
+     0.81,
+     0.167,
+     3.125
+    ],
+    "extent": 7.599
+   },
+   "side": {
+    "centre": [
+     0.81,
+     0.167,
+     3.125
+    ],
+    "extent": 7.599
+   },
+   "top": {
+    "centre": [
+     0.81,
+     0.167,
+     3.125
+    ],
+    "extent": 6.059
+   }
+  }
+ }
+}

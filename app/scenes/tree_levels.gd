@@ -40,20 +40,27 @@ const CELL_M: float = 160.0
 ## Chunk node → `{groups: [{name, buffer, crowded, nodes}], focus, crowded_for}`: the trees
 ## by model, their crowd flags, a node per level, and where the camera was when last sorted.
 var _chunks: Dictionary[Node3D, Dictionary] = {}
-var _until: PackedFloat32Array = PackedFloat32Array([120.0, 400.0, 1200.0])
-var _bands: PackedFloat32Array = PackedFloat32Array([6.0, 20.0, 60.0])
+var _until: PackedFloat32Array = PackedFloat32Array([120.0, 300.0, 600.0, 1200.0])
+var _bands: PackedFloat32Array = PackedFloat32Array([6.0, 15.0, 30.0, 60.0])
+## Beyond these, every second and then every fourth tree stays (R331).
+var _thinning: PackedFloat32Array = PackedFloat32Array([800.0, 1200.0])
 var _crowd_factor: float = 0.5
 var _tree_range: float = 1200.0
 var _lod_bias: float = 1.0
 
 
-## Takes the preset's distances (`RideWorld.QUALITY`): full detail to `tree_full` metres, the
-## medium form to `tree_medium`, the far form to `tree_range`, where each tree fades out on its
-## own (R108); crowded trees at `tree_crowd` of the switches. Trees in the scene are sorted
-## again over the next frames.
+## Takes the preset's distances (`RideWorld.QUALITY`, R331): full detail to `tree_full`
+## metres, the medium form to `tree_medium`, the far form to `tree_far`, the impostor to
+## `tree_range`, where each tree fades out on its own; from `tree_thin` on every second tree,
+## from half as far again every fourth; crowded trees at `tree_crowd` of the switches. Trees
+## in the scene are sorted again over the next frames.
 func apply(quality: Dictionary) -> void:
 	_tree_range = quality["tree_range"]
-	_until = PackedFloat32Array([quality["tree_full"], quality["tree_medium"], _tree_range])
+	_until = PackedFloat32Array(
+		[quality["tree_full"], quality["tree_medium"], quality["tree_far"], _tree_range]
+	)
+	var thin: float = quality["tree_thin"]
+	_thinning = PackedFloat32Array([thin, thin * 1.5])
 	_bands = PackedFloat32Array()
 	for until: float in _until:
 		_bands.append(band(until))
@@ -94,17 +101,21 @@ func add(chunk: Node3D, name: String, buffer: PackedFloat32Array) -> void:
 	var groups: Array = entry["groups"]
 	for trees: PackedFloat32Array in cells.values():
 		var nodes: Array[MultiMeshInstance3D] = []
-		for mesh: Mesh in VegetationModels.level_meshes(name):
+		var meshes: Array[Mesh] = VegetationModels.level_meshes(name)
+		for level: int in meshes.size():
 			var multimesh: MultiMesh = MultiMesh.new()
 			multimesh.transform_format = MultiMesh.TRANSFORM_3D
 			multimesh.use_colors = true
 			multimesh.use_custom_data = true
-			multimesh.mesh = mesh
+			multimesh.mesh = meshes[level]
 			var placed: MultiMeshInstance3D = MultiMeshInstance3D.new()
 			placed.multimesh = multimesh
 			placed.set_meta("tree", true)
 			placed.set_meta("tree_level", true)
 			placed.visible = false
+			# The impostors, the farthest form, cast no shadow (R331).
+			if level == meshes.size() - 1:
+				placed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_range(placed)
 			chunk.add_child(placed)
 			nodes.append(placed)
@@ -155,7 +166,16 @@ func _sort(entry: Dictionary, local: Vector2) -> void:
 		var buffer: PackedFloat32Array = group["buffer"]
 		var crowded: PackedByteArray = group["crowded"]
 		var levels: Array[PackedFloat32Array] = OrqwaCore.copies_by_distance(
-			buffer, PER_TREE, local.x, local.y, _until, membership, crowded, _crowd_factor, true
+			buffer,
+			PER_TREE,
+			local.x,
+			local.y,
+			_until,
+			membership,
+			crowded,
+			_crowd_factor,
+			_thinning,
+			true
 		)
 		var nodes: Array[MultiMeshInstance3D] = group["nodes"]
 		for level: int in mini(nodes.size(), levels.size()):

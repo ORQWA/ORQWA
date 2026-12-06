@@ -160,6 +160,15 @@ the frustum whole chunks of far trees, 4 ms more on an M5 Pro at Ultra, and wide
 2 ms, each tree in them rasterised twice ([per-tree levels](../benchmarks/tree-levels.md)).
 World files keep the switches their authors wrote, sharp.
 
+*Amended 2026-12-06 (R331):* a fourth form, an impostor of three cards baked from the model
+(`art/vegetation/impostors.py`), two upright and crossed and one flat at the crown, tinted per
+tree by a leaf mask, casting no shadow; from a thinning distance on every second, then every
+fourth tree stays, chosen by a hash of where it stands, each fading out at its own end. Full to
+60 / 110 / 180 / 260 m, medium to 120 / 200 / 350 / 500 m, far to 220 / 400 / 700 / 1,000 m,
+impostors to 500 / 900 / 1,600 / 2,500 m, thinned from 300 / 500 / 900 / 1,200 m (Low to Ultra).
+On the M5 Pro the far form's cards to 3,240 m were half an Ultra frame; the ground's canopy
+carries the forest beyond the impostors as it did beyond 300 m from the camera already.
+
 *Amended 2026-11-16 (#542):* bushes, ferns and rocks use the same 160 m batches as trees on
 every preset. They have no coarser levels, but on the Galaxy Tab S7 ferns in cells saved about
 2–3 ms of GPU time per frame in forest (nothing in open country) at the same range. The grid

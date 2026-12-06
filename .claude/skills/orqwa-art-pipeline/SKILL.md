@@ -197,6 +197,13 @@ Retain that upper branching in LODs; long steep cards turn it into a spike. Keep
 slender: a large dense spray above sparse branches reads as a second crown. Separate
 splayed upright sprays create competing treetops.
 
+The fourth form is an impostor (R331): `art/vegetation/impostors.py` renders the full model
+unlit from the front, the side and above into `app/assets/models/vegetation/impostors/
+<name>.webp`, a leaf mask (`<name>_mask.webp`, white where the app tints per tree) and
+`impostors.json` (the views' extents in metres); `TreeLevels` builds three cards from them.
+Bake again whenever a tree model or the bark, leaf or needle textures change. Impostors are
+rendering assets, not placement models: keep them out of `models.json`.
+
 ## Woodland ferns
 
 Woodland ferns (R104) are generated in `art/vegetation/build.py` as paired geometric

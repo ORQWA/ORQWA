@@ -21,6 +21,8 @@ frame, at the preset's distances:
 | High | 110 m | 320 m | 2,200 m | × 0.5 |
 | Ultra | 140 m | 450 m | 3,240 m | × 0.6 |
 
+(The first part's distances; the second part below moves them.)
+
 A tree with four others within 10 m stands in a crowd, whose neighbours hide the change. Two
 levels share a band 5 % of the switch distance either side (4 to 60 m), where the shaders fade
 one out as they fade the other in by a screen-space dither turned over between the levels
@@ -55,9 +57,9 @@ nodes hidden); its trees cost under a millisecond on this GPU either way.
 Two earlier forms were measured and dropped: one node per chunk (no cells) cost 4 ms more at
 Ultra in forest and on the summit view, as whole chunks of far trees went into the shadow
 cascades and the camera's frustum; and bands of 12 % cost 2 ms more in forest, as every tree in
-a band is rasterised by both levels. Trees remain 22 to 36 ms of an Ultra frame on this
-machine: the far form's cards, tens of thousands of them across kilometres. The next steps are
-an impostor level (two crossed cards) and the hand-over to the ground's canopy nearer.
+a band is rasterised by both levels. Trees remained 22 to 36 ms of an Ultra frame on this
+machine: the far form's cards, tens of thousands of them across kilometres, which the second
+part below takes on.
 
 ## Draw calls and primitives
 
@@ -90,3 +92,73 @@ crowded trees in the middle distance in their medium form. In `docs/images/tree-
 | ![Forest floor, before](../images/tree-levels/forest-floor-before.jpg) | ![Forest floor, after](../images/tree-levels/forest-floor-after.jpg) |
 | ![Junction from above, before](../images/tree-levels/junction-drone-before.jpg) | ![Junction from above, after](../images/tree-levels/junction-drone-after.jpg) |
 | ![Village, before](../images/tree-levels/village-chase-before.jpg) | ![Village, after](../images/tree-levels/village-chase-after.jpg) |
+
+## Impostors, thinning and a shorter range
+
+2026-12-06, the second part (R331): a fourth form, an impostor of three cards baked from each
+model (`art/vegetation/impostors.py`: the front, the side and the crown from above, 512 × 512
+each, the leaves tinted per tree by a mask), six triangles a tree and no shadow; every second
+tree from the preset's thinning distance and every fourth from half as far again, chosen by a
+hash of where each stands; and the switches and the range nearer, where the ground's canopy
+carries the forest:
+
+| Preset | Full to | Medium to | Far to | Impostors to (range) | Thinned from |
+|---|---:|---:|---:|---:|---:|
+| Low | 60 m | 120 m | 220 m | 500 m (was 600) | 300 m |
+| Medium | 110 m | 200 m | 400 m | 900 m (was 1,200) | 500 m |
+| High | 180 m | 350 m | 700 m | 1,600 m (was 2,200) | 900 m |
+| Ultra | 260 m | 500 m | 1,000 m | 2,500 m (was 3,240) | 1,200 m |
+
+Measured on the generated Lake Biel course (`bielersee.oqc`, the owner's; 2026-12-06, the same
+Mac, full screen on the 4K main display, 3840 × 2160 pixels), chase camera, the rider paused at
+200 m (the lakeside village), 1,500 m (below the cliff) and 3,000 m (the slope's wooded foot).
+Before: `main` at `ba62df27`, after: this change, one run each, a pause between runs, Godot's
+window forced to full screen by the tool so both runs draw the same pixels (an earlier pair at
+differing window sizes was discarded).
+
+### Frame times
+
+| Place | Preset | Frame before → after | Trees before → after |
+|---|---|---:|---:|
+| 200 m | Ultra | 19.8 → 17.4 ms | 4.5 → 1.9 ms |
+| 1,500 m | Ultra | 31.2 → 24.9 ms | 12.2 → 6.2 ms |
+| 3,000 m | Ultra | 37.7 → 28.5 ms | 17.4 → 8.8 ms |
+| 200 m | High | 13.7 → 12.5 ms | 1.7 → 0.2 ms |
+| 1,500 m | High | 20.8 → 17.9 ms | 4.9 → 1.6 ms |
+| 3,000 m | High | 19.0 → 15.9 ms | 5.3 → 1.6 ms |
+| 200 m | Medium | 10.3 → 9.2 ms | 1.1 → 0.0 ms |
+| 1,500 m | Medium | 14.2 → 13.8 ms | 1.1 → 0.7 ms |
+| 3,000 m | Medium | 12.9 → 12.0 ms | 1.6 → 0.6 ms |
+| 200 m | Low | 5.2 → 5.2 ms | 0.0 → 0.0 ms |
+| 1,500 m | Low | 5.8 → 5.5 ms | 0.1 → 0.0 ms |
+| 3,000 m | Low | 5.6 → 5.6 ms | 0.0 → 0.0 ms |
+
+"Trees" is the frame minus the frame with the trees' nodes hidden; a difference under half a
+millisecond is noise between runs. Ultra's trees halve; what remains of them is the far form's
+cards to 1,000 m and the impostors beyond, and the rest of the frame (15 to 20 ms without
+trees at 4K: terrain, grass, shadows) is for the later steps of ADR 0047. Medium and Low draw
+their trees in a millisecond or less on this GPU already, so they gain little here; their
+nearer switches are for integrated GPUs, where every card counts
+([Intel UHD 620](intel-uhd-620.md)).
+
+### Draw calls
+
+| Place | Ultra before → after | High before → after | Medium before → after |
+|---|---:|---:|---:|
+| 200 m | 3,048 → 2,513 | 2,414 → 1,521 | 1,091 → 678 |
+| 1,500 m | 3,698 → 2,218 | 2,403 → 1,291 | 983 → 694 |
+| 3,000 m | 3,964 → 2,342 | 2,272 → 1,365 | 939 → 713 |
+
+### Renders
+
+Native Ultra captures from the measuring runs on the 4K display (scaled to 1280 wide): the
+drone camera over the wooded shore at 6,000 m, over the slope above the village at 9,000 m and
+the chase camera at 3,000 m. Trees to about 500 m are the same models as before; beyond,
+impostors stand where cards stood, and the far slopes' thinned trees sit on the canopy. In
+`docs/images/tree-levels/`:
+
+| Before | After |
+|---|---|
+| ![Wooded shore from above, before](../images/tree-levels/impostors-forest-drone-before.jpg) | ![Wooded shore from above, after](../images/tree-levels/impostors-forest-drone-after.jpg) |
+| ![Slope above the village, before](../images/tree-levels/impostors-slope-drone-before.jpg) | ![Slope above the village, after](../images/tree-levels/impostors-slope-drone-after.jpg) |
+| ![Foot of the slope, before](../images/tree-levels/impostors-foot-chase-before.jpg) | ![Foot of the slope, after](../images/tree-levels/impostors-foot-chase-after.jpg) |
