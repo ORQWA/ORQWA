@@ -80,7 +80,11 @@ const FREE_TURN: float = 1.2
 const JUMP_M: float = 50.0
 ## Graphics presets (R43): Medium targets 60 fps on M1; trees have separate ranges/density (R108).
 ## Low's earlier tree LODs save tablet GPUs 2–4 ms per frame.
-## MSAA stays at 2×; 4× previously caused bright distant pixels to spread through bloom.
+## Every preset renders the 3D below the window's pixels and upscales (R329, R330, ADR 0047): Ultra
+## and High temporally with FSR 2, which anti-aliases on its own (MSAA 2× cost 2–3 ms of an
+## M5 Pro's frame; 4× spread bright distant pixels through bloom), Medium and Low with FSR 1
+## and FXAA. Shadows reach as far as they show: on an M5 Pro at Ultra the 900 m, four-split
+## sun cost 7 ms of 34.
 const QUALITY: Dictionary[String, Dictionary] = {
 	"low":
 	{
@@ -91,16 +95,17 @@ const QUALITY: Dictionary[String, Dictionary] = {
 		"building_detail": false,
 		"grass_range": 0.0,
 		"grass_shadows": false,
-		"shadow_atlas": 2048,
-		"shadow_distance": 180.0,
-		"shadow_splits": 2,
+		"shadow_atlas": 1024,
+		"shadow_distance": 80.0,
+		"shadow_splits": 1,
 		"soft_shadows": 0.0,
 		"ssao": false,
 		"ssr": false,
 		"glow": false,
 		"msaa": Viewport.MSAA_DISABLED,
 		"fxaa": true,
-		"render_scale": 0.77,
+		"render_scale": 0.5,
+		"upscale": "fsr",
 		"distance": 0.65,
 		"rain": 1200,
 	},
@@ -120,9 +125,10 @@ const QUALITY: Dictionary[String, Dictionary] = {
 		"ssao": true,
 		"ssr": false,
 		"glow": true,
-		"msaa": Viewport.MSAA_2X,
-		"fxaa": false,
-		"render_scale": 1.0,
+		"msaa": Viewport.MSAA_DISABLED,
+		"fxaa": true,
+		"render_scale": 0.77,
+		"upscale": "fsr",
 		"distance": 1.0,
 		"rain": 2500,
 	},
@@ -136,15 +142,16 @@ const QUALITY: Dictionary[String, Dictionary] = {
 		"grass_range": 120.0,
 		"grass_shadows": true,
 		"shadow_atlas": 4096,
-		"shadow_distance": 600.0,
-		"shadow_splits": 4,
-		"soft_shadows": 0.5,
+		"shadow_distance": 300.0,
+		"shadow_splits": 2,
+		"soft_shadows": 0.0,
 		"ssao": true,
 		"ssr": true,
 		"glow": true,
-		"msaa": Viewport.MSAA_2X,
+		"msaa": Viewport.MSAA_DISABLED,
 		"fxaa": false,
-		"render_scale": 1.0,
+		"render_scale": 0.77,
+		"upscale": "fsr2",
 		"distance": 1.4,
 		"rain": 4000,
 	},
@@ -158,15 +165,16 @@ const QUALITY: Dictionary[String, Dictionary] = {
 		"grass_range": 180.0,
 		"grass_shadows": true,
 		"shadow_atlas": 8192,
-		"shadow_distance": 900.0,
+		"shadow_distance": 600.0,
 		"shadow_splits": 4,
 		"soft_shadows": 0.7,
 		"ssao": true,
 		"ssr": true,
 		"glow": true,
-		"msaa": Viewport.MSAA_2X,
+		"msaa": Viewport.MSAA_DISABLED,
 		"fxaa": false,
-		"render_scale": 1.0,
+		"render_scale": 0.67,
+		"upscale": "fsr2",
 		"distance": 1.8,
 		"rain": 6000,
 	},
@@ -415,11 +423,13 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 	shadow_atlas_size = shadow_atlas
 	_sun.directional_shadow_max_distance = _quality["shadow_distance"]
 	var splits: int = _quality["shadow_splits"]
-	_sun.directional_shadow_mode = (
-		DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		if splits == 4
-		else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	)
+	match splits:
+		1:
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		4:
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		_:
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	# A sun of real size casts soft shadows (PCSS): softer further from the caster.
 	_sun.light_angular_distance = _quality["soft_shadows"]
 	_environment.ssao_enabled = _quality["ssao"]
@@ -433,9 +443,9 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 		Viewport.SCREEN_SPACE_AA_FXAA if _quality["fxaa"] else Viewport.SCREEN_SPACE_AA_DISABLED
 	)
 	var render_scale: float = _quality["render_scale"]
-	viewport.scaling_3d_mode = (
-		Viewport.SCALING_3D_MODE_FSR if render_scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
-	)
+	var upscale: String = _quality["upscale"]
+	var msaa: int = _quality["msaa"]
+	viewport.scaling_3d_mode = RenderOutput.scaling_mode(render_scale, upscale, msaa)
 	viewport.scaling_3d_scale = render_scale
 	# Lighter presets refresh the sky's light over several frames.
 	_environment.sky.process_mode = (
@@ -455,7 +465,7 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 		if not _quality["building_detail"]:
 			BuildingModels.clear_detail_cache()
 	var fps_limit: String = options.get("fps_limit", "auto")
-	Engine.max_fps = 60
+	Engine.max_fps = RenderOutput.display_refresh_rate(get_window())
 	if fps_limit != "auto":
 		Engine.max_fps = 0 if fps_limit == "unlimited" else int(fps_limit)
 	var vsync: String = options.get("vsync", "auto")
