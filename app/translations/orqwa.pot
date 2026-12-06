@@ -568,6 +568,10 @@ msgid "Aug"
 msgstr ""
 
 #: app/ui/graphics_settings.gd
+msgid "Auto (by graphics chip)"
+msgstr ""
+
+#: app/ui/graphics_settings.gd
 msgid "Auto (preset)"
 msgstr ""
 
@@ -2515,6 +2519,10 @@ msgstr ""
 msgid "Minus (−)"
 msgstr ""
 
+#: app/ui/graphics_settings.gd
+msgid "Mobile (integrated graphics)"
+msgstr ""
+
 #: app/ui/about_page.gd
 msgid "Models and data"
 msgstr ""
@@ -3279,6 +3287,10 @@ msgstr ""
 msgid "Render scale"
 msgstr ""
 
+#: app/ui/graphics_settings.gd
+msgid "Renderer"
+msgstr ""
+
 #: app/scenes/courses_tab.gd
 msgid "Replace"
 msgstr ""
@@ -3719,6 +3731,10 @@ msgstr ""
 msgid "Stand in as organizer if the organizer's connection is lost? After about a minute without them you would take over, so the group rides on. Accepting shares connection addresses with everyone in this group now, using your connection settings."
 msgstr ""
 
+#: app/ui/graphics_settings.gd
+msgid "Standard"
+msgstr ""
+
 #: app/ui/zones_editor.gd
 msgid "Standard zones"
 msgstr ""
@@ -3957,6 +3973,10 @@ msgstr ""
 
 #: app/ui/course_settings.gd
 msgid "The regions downloaded are deleted: %s."
+msgstr ""
+
+#: app/ui/graphics_settings.gd
+msgid "The renderer changes when ORQWA is next started."
 msgstr ""
 
 #: app/scenes/history_screen.gd app/scenes/ride_summary_dialog.gd

@@ -75,6 +75,8 @@ pub const GRAPHICS_OPTIONS: &[(&str, &[&str])] = &[
     ("render_scale", &["50", "67", "77", "85", "100"]),
     ("fps_limit", &["unlimited", "30", "60", "90", "120", "144"]),
     ("vsync", &["off", "on"]),
+    // Godot's rendering method (R332, ADR 0048): "auto" is Mobile on integrated GPUs.
+    ("renderer", &["forward_plus", "mobile"]),
 ];
 
 /// The value of a graphics option that follows the preset.
@@ -453,11 +455,13 @@ mod tests {
 
         assert!(set_graphics_option(&file, "shadows", "ultra").unwrap());
         assert!(set_graphics_option(&file, "fps_limit", "60").unwrap());
+        assert!(set_graphics_option(&file, "renderer", "mobile").unwrap());
         set_graphics_quality(&file, GraphicsQuality::Low).unwrap();
 
         let options = graphics_options(&file);
         assert_eq!(options.get("shadows").map(String::as_str), Some("ultra"));
         assert_eq!(options.get("fps_limit").map(String::as_str), Some("60"));
+        assert_eq!(options.get("renderer").map(String::as_str), Some("mobile"));
         assert_eq!(
             graphics_quality(&file),
             GraphicsQuality::Low,
