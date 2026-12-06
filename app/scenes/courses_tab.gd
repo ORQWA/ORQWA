@@ -121,15 +121,15 @@ var _pending: String = ""
 ## or "video" a video course being prepared, "oqc" a course file, "probe" a video being looked
 ## at.
 var _importing: String = ""
-var _copy: PickedCopy
-## The course or world file being imported, removed once the core has copied it (see
-## [method PickedFile.forget]).
-var _imported_file: String = ""
+var _copies: PickedCopies
+## The course or world file being imported, or a world's pieces, removed once the core has
+## copied them (see [method PickedFile.forget]).
+var _imported_files: PackedStringArray = PackedStringArray()
 
 
 func _exit_tree() -> void:
-	if _copy != null:
-		_copy.stop()
+	if _copies != null:
+		_copies.stop()
 
 
 func bind(orqwa: OrqwaApp) -> void:
@@ -288,7 +288,8 @@ func _init() -> void:
 	add_child(scroll)
 
 	_file_dialog.title = tr("Open a GPX route, video, ORQWA course or world")
-	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	# Several at once: a world's pieces (R333).
+	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILES
 	_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	var videos: PackedStringArray = PackedStringArray()
 	for extension: String in OrqwaApp.video_extensions():
@@ -296,7 +297,7 @@ func _init() -> void:
 	var filters: PackedStringArray = PackedStringArray(
 		[
 			(
-				"*.gpx, *.oqc, *.oqx, %s ; %s"
+				"*.gpx, *.oqc, *.oqx, *.oqxpart, %s ; %s"
 				% [", ".join(videos), tr("Routes, videos, courses and worlds")]
 			),
 			"*.gpx ; " + tr("GPX routes"),
@@ -308,12 +309,12 @@ func _init() -> void:
 				]
 			),
 			"*.oqc ; " + tr("ORQWA courses"),
-			"*.oqx ; " + tr("ORQWA worlds"),
+			"*.oqx, *.oqxpart ; " + tr("ORQWA worlds"),
 		]
 	)
 	_file_dialog.filters = PickedFile.open_filters(filters)
 	_file_dialog.use_native_dialog = true
-	_file_dialog.file_selected.connect(_on_file_selected)
+	_file_dialog.files_selected.connect(_on_files_selected)
 	add_child(_file_dialog)
 	_name_dialog.title = tr("Name the course")
 	_name_dialog.ok_button_text = tr("Import")
@@ -760,38 +761,33 @@ static func _select(option: OptionButton, choice: String) -> void:
 
 
 func _on_file_selected(picked: String) -> void:
-	var refusal: String = PickedFile.refusal(
-		picked, PackedStringArray(["gpx", "oqc", "oqx"]) + OrqwaApp.video_extensions()
-	)
+	_on_files_selected(PackedStringArray([picked]))
+
+
+## Opens what the rider picked: one file, or all pieces of a world (R333).
+func _on_files_selected(picked: PackedStringArray) -> void:
+	var opens: PackedStringArray = PackedStringArray(["gpx", "oqc", "oqx", PickedCopies.PIECES])
+	var refusal: String = PickedCopies.refusal(picked, opens + OrqwaApp.video_extensions())
 	if not refusal.is_empty():
 		_status.text = refusal
 		_status.show()
 		return
 	_status.hide()
-	if not picked.begins_with("content://"):
-		_open_picked(picked)
-		return
-	_start_loading("copy", PickedFile.name_of(picked))
-	_loading_label.text = tr("Copying %s …") % PickedFile.name_of(picked).get_file()
-	_copy = PickedCopy.new()
-	_copy.progressed.connect(_on_copy_progressed.bind(_copy))
-	_copy.finished.connect(_on_copied.bind(_copy, picked))
-	_copy.start(picked)
+	_start_loading("copy", PickedFile.name_of(picked[0]))
+	_loading_label.text = tr("Copying %s …") % PickedFile.name_of(picked[0]).get_file()
+	_copies = PickedCopies.new()
+	_copies.progressed.connect(func(share: float) -> void: _loading_bar.value = share)
+	_copies.finished.connect(_on_copied)
+	_copies.start(picked)
 
 
-# Each copy's signals carry it: one cancelled reports after the next has started.
-func _on_copy_progressed(done: int, total: int, copy: PickedCopy) -> void:
-	if copy == _copy:
-		_loading_bar.value = float(done) / float(maxi(total, 1))
-
-
-func _on_copied(path: String, copy: PickedCopy, picked: String) -> void:
-	if copy != _copy:
-		return
-	_copy = null
+func _on_copied(paths: PackedStringArray) -> void:
+	_copies = null
 	_stop_loading()
-	# Not copied: the core reports the address itself as unreadable.
-	_open_picked(path if not path.is_empty() else picked)
+	if paths.size() > 1:
+		_import_pieces(paths)
+	else:
+		_open_picked(paths[0])
 
 
 ## Opens a picked file the core can read: a world or course file is imported, anything else
@@ -805,8 +801,11 @@ func _open_picked(path: String) -> void:
 		_loading_label.text = tr("Checking %s …") % path.get_file()
 		_loading_bar.indeterminate = true
 		_cancel_button.hide()
-		_imported_file = path
+		_imported_files = PackedStringArray([path])
 		_orqwa.import_course(path)
+		return
+	if extension == PickedCopies.PIECES:
+		_import_pieces(PackedStringArray([path]))
 		return
 	if not extension in ["oqc", "gpx", "xml", "rlv"]:
 		# Set so that a video that cannot be read is reported like a failed import.
@@ -824,6 +823,16 @@ func _open_picked(path: String) -> void:
 	_name_dialog.popup_centered()
 	_name_edit.grab_focus()
 	_name_edit.select_all()
+
+
+## Joins a world's pieces into the library, checked as a world file is (R333).
+func _import_pieces(paths: PackedStringArray) -> void:
+	_start_loading("oqx", PickedCopies.world_file(paths))
+	_loading_label.text = tr("Joining and checking %s …") % PickedCopies.world_file(paths)
+	_loading_bar.indeterminate = true
+	_cancel_button.hide()
+	_imported_files = paths
+	_orqwa.import_world_pieces(paths)
 
 
 func _on_name_confirmed() -> void:
@@ -853,7 +862,7 @@ func _import(replace: bool) -> void:
 	match path.get_extension().to_lower():
 		"oqc":
 			_importing = "oqc"
-			_imported_file = path
+			_imported_files = PackedStringArray([path])
 			_orqwa.import_course(path)
 		"gpx":
 			_start_loading("gpx", path)
@@ -895,9 +904,9 @@ func _on_loading_progress(step: String, unit: String, done: int, total: int) -> 
 
 
 func _cancel_loading() -> void:
-	if _importing == "copy" and _copy != null:
-		_copy.cancel()
-		_copy = null
+	if _importing == "copy" and _copies != null:
+		_copies.cancel()
+		_copies = null
 		_stop_loading()
 		return
 	if _importing != "gpx" and _importing != "video":
@@ -957,5 +966,6 @@ func _on_failed(message: String) -> void:
 
 
 func _forget_imported_file() -> void:
-	PickedFile.forget(_imported_file)
-	_imported_file = ""
+	for file: String in _imported_files:
+		PickedFile.forget(file)
+	_imported_files.clear()

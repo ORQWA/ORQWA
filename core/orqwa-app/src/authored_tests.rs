@@ -697,3 +697,147 @@ fn a_rider_changes_or_removes_the_key_of_a_paid_world() {
     app.shutdown();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// The world file `file` split as orqwa-worlds splits one for a shop (R333): `count` pieces of
+/// even size, `<name>.<i>of<count>.oqxpart`, in `dir`.
+fn pieces(file: &Path, dir: &Path, count: usize) -> Vec<PathBuf> {
+    std::fs::create_dir_all(dir).unwrap();
+    let bytes = std::fs::read(file).unwrap();
+    let stem = file.file_stem().unwrap().to_str().unwrap();
+    bytes
+        .chunks(bytes.len().div_ceil(count))
+        .enumerate()
+        .map(|(i, piece)| {
+            let path = dir.join(format!("{stem}.{}of{count}.oqxpart", i + 1));
+            std::fs::write(&path, piece).unwrap();
+            path
+        })
+        .collect()
+}
+
+/// Why the last import was refused.
+fn refused_import(app: &mut App) -> crate::failure::Failure {
+    let events = run_until(app, |e| {
+        matches!(e, AppEvent::CourseAdded(_) | AppEvent::Error(_))
+    });
+    match events.last() {
+        Some(AppEvent::Error(failure)) => failure.clone(),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// What the library's `worlds/` folder holds, by name.
+fn library_files(app: &App) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(app.worlds_dir())
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_world_delivered_in_pieces_is_imported_as_the_file_they_were_cut_from() {
+    let dir = temp_dir("world-pieces");
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    let file = world(&dir, "Lake", "1.0", true);
+    let mut picked = pieces(&file, &dir.join("download"), 3);
+    picked.swap(0, 2);
+    app.import_world_pieces(picked);
+    let first = added(&mut app).unwrap();
+    assert!(authored::WorldRoute::parse(&first).is_some());
+    assert_eq!(app.courses().len(), 2);
+    // The sealed file, byte for byte, and nothing else beside it.
+    assert_eq!(library_files(&app), ["lake.oqx"]);
+    assert_eq!(
+        std::fs::read(app.worlds_dir().join("lake.oqx")).unwrap(),
+        std::fs::read(&file).unwrap()
+    );
+
+    // A new version in pieces replaces it as a whole file does.
+    let newer = world(&dir, "Lake", "1.1", true);
+    app.import_world_pieces(pieces(&newer, &dir.join("download-1.1"), 2));
+    added(&mut app).unwrap();
+    assert_eq!(library_files(&app), ["lake.oqx"]);
+    assert_eq!(
+        app.courses()[0].world.as_ref().unwrap().version.as_deref(),
+        Some("1.1")
+    );
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn pieces_missing_mixed_or_damaged_are_refused_and_leave_nothing_behind() {
+    let dir = temp_dir("world-pieces-refused");
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    let lake_file = world(&dir, "Lake", "1.0", true);
+    let hill_file = world(&dir, "Hill", "1.0", true);
+    let lake = pieces(&lake_file, &dir.join("lake"), 3);
+    let hill = pieces(&hill_file, &dir.join("hill"), 3);
+
+    // Some of the pieces only: the rider hears which are missing.
+    app.import_world_pieces(vec![lake[1].clone()]);
+    let failure = refused_import(&mut app);
+    assert_eq!(failure.kind, Kind::MissingPieces);
+    assert_eq!(failure.args, ["3", "Lake-1.0.oqx", "1, 3"]);
+
+    // Pieces of two worlds, or a world file among pieces.
+    app.import_world_pieces(vec![lake[0].clone(), lake[1].clone(), hill[2].clone()]);
+    assert_eq!(refused_import(&mut app).kind, Kind::MixedPieces);
+    app.import_world_pieces(vec![lake[0].clone(), hill_file]);
+    assert_eq!(refused_import(&mut app).kind, Kind::MixedPieces);
+
+    // A download cut short.
+    let short = dir.join("short");
+    let cut = pieces(&lake_file, &short, 3);
+    let length = std::fs::metadata(&cut[1]).unwrap().len();
+    std::fs::File::options()
+        .write(true)
+        .open(&cut[1])
+        .unwrap()
+        .set_len(length - 1)
+        .unwrap();
+    app.import_world_pieces(cut);
+    let failure = refused_import(&mut app);
+    assert_eq!(failure.kind, Kind::WrongPiece);
+    assert_eq!(failure.args, ["2", "Lake-1.0.oqx"]);
+
+    // Damaged within: the joined file is checked as any world file is.
+    let damaged = pieces(&lake_file, &dir.join("damaged"), 3);
+    let bytes: Vec<u8> = std::fs::read(&damaged[1])
+        .unwrap()
+        .iter()
+        .map(|b| !b)
+        .collect();
+    std::fs::write(&damaged[1], bytes).unwrap();
+    app.import_world_pieces(damaged);
+    let failure = refused_import(&mut app);
+    assert_eq!(failure.kind, Kind::ImportFile);
+    assert_eq!(failure.args, ["Lake-1.0.oqx"]);
+
+    assert_eq!(library_files(&app), Vec::<String>::new());
+    assert_eq!(app.courses().len(), 0);
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_paid_world_in_pieces_asks_for_its_key_as_the_whole_file_does() {
+    let dir = temp_dir("world-pieces-paid");
+    let keys: Vec<LicenceKey> = (0..2).map(|_| LicenceKey::generate().unwrap()).collect();
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    let file = paid_world(&dir, "Pass", "1.0", &keys);
+    app.import_world_pieces(pieces(&file, &dir.join("download"), 2));
+    let path = added(&mut app).unwrap();
+    let info = app.courses()[0].world.clone().unwrap();
+    assert!(info.needs_key && info.locked());
+    app.unlock_world(&path, &keys[0].to_string()).unwrap();
+    assert!(!app.courses()[0].world.clone().unwrap().locked());
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}

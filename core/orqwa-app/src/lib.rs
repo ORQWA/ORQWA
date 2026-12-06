@@ -2017,15 +2017,7 @@ impl App {
             let tx = self.jobs_tx.clone();
             self.runtime.spawn_blocking(move || {
                 let result = authored::import(&path, &worlds)
-                    .and_then(|file| {
-                        let description =
-                            orqwa_storage::world::read_description(&file, &authored::trust())
-                                .map_err(|e| e.to_string())?;
-                        let first = description.routes.first().map(|r| r.id.clone());
-                        Ok(first.map_or(file.clone(), |route| {
-                            authored::WorldRoute { file, route }.path()
-                        }))
-                    })
+                    .and_then(first_route)
                     .map_err(|e| Failure::new(Kind::ImportFile, e).arg(path.display()));
                 let _ = tx.send(JobResult::CourseAdded(result));
             });
@@ -2054,6 +2046,22 @@ impl App {
                     Ok(target)
                 })
                 .map_err(|e| Failure::new(Kind::ImportFile, e).arg(path.display()));
+            let _ = tx.send(JobResult::CourseAdded(result));
+        });
+    }
+
+    /// Joins the pieces of a world file delivered in pieces (R333) into [`App::worlds_dir`] and
+    /// checks the world as [`App::import_course`] checks a whole world file; reports
+    /// [`AppEvent::CourseAdded`] with its first route, or why the pieces cannot be joined.
+    pub fn import_world_pieces(&mut self, pieces: Vec<PathBuf>) {
+        self.naming = None;
+        let worlds = self.worlds_dir();
+        let tx = self.jobs_tx.clone();
+        self.runtime.spawn_blocking(move || {
+            let result = authored::import_pieces(&pieces, &worlds).and_then(|file| {
+                let name = file.display().to_string();
+                first_route(file).map_err(|e| Failure::new(Kind::ImportFile, e).arg(name))
+            });
             let _ = tx.send(JobResult::CourseAdded(result));
         });
     }
@@ -5596,6 +5604,17 @@ fn update_manifest(path: &Path, change: impl FnOnce(&mut Manifest)) -> Result<()
     let mut manifest = course::read_manifest(path).map_err(storage)?;
     change(&mut manifest);
     course::rewrite_manifest(path, &manifest).map_err(storage)
+}
+
+/// The path of the first route of the world file `file`, just imported, for the library to
+/// open; the file's own for a world without routes.
+fn first_route(file: PathBuf) -> Result<PathBuf, String> {
+    let description = orqwa_storage::world::read_description(&file, &authored::trust())
+        .map_err(|e| e.to_string())?;
+    let first = description.routes.first().map(|r| r.id.clone());
+    Ok(first.map_or(file.clone(), |route| {
+        authored::WorldRoute { file, route }.path()
+    }))
 }
 
 fn unique_course_path(library: &Path, name: &str) -> PathBuf {

@@ -2259,6 +2259,10 @@ msgstr ""
 msgid "Joining %s's ride"
 msgstr ""
 
+#: app/scenes/courses_tab.gd
+msgid "Joining and checking %s …"
+msgstr ""
+
 #: app/ui/group_next_step.gd
 msgid "Joining your friends…"
 msgstr ""
@@ -3001,6 +3005,22 @@ msgstr ""
 
 #: app/scenes/remote_dialog.gd
 msgid "Phones and tablets with the old address can no longer control the ride"
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "Pick all %s pieces of %s together. Missing: %s."
+msgstr ""
+
+#: app/ui/picked_copies.gd
+msgid "Pick one file, or all pieces of one world together."
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "Pick only the pieces of one world, all at once."
+msgstr ""
+
+#: core/orqwa-app/src/failure.rs
+msgid "Piece %s of %s does not fit the others: it is incomplete or from another download. Download it again."
 msgstr ""
 
 #: app/scenes/group_rides_tab.gd

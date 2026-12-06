@@ -613,6 +613,15 @@ msgstr "Die Routen einer Welt behalten die Namen, die ihnen ihr Autor gegeben ha
 msgid "%s opens only with your licence key. Enter it on the world's page."
 msgstr "%s lässt sich nur mit deinem Lizenzschlüssel öffnen. Gib ihn auf der Seite der Welt ein."
 
+msgid "Pick all %s pieces of %s together. Missing: %s."
+msgstr "Wähle alle %s Teile von %s zusammen aus. Es fehlen: %s."
+
+msgid "Pick only the pieces of one world, all at once."
+msgstr "Wähle nur die Teile einer Welt aus, alle auf einmal."
+
+msgid "Piece %s of %s does not fit the others: it is incomplete or from another download. Download it again."
+msgstr "Teil %s von %s passt nicht zu den anderen: Er ist unvollständig oder stammt aus einem anderen Download. Lade ihn erneut herunter."
+
 msgid "Enter the licence key you received with this world to ride it."
 msgstr "Gib den Lizenzschlüssel ein, den du mit dieser Welt erhalten hast, um sie zu fahren."
 
@@ -1161,6 +1170,12 @@ msgstr "%s wird kopiert …"
 
 msgid "Checking %s …"
 msgstr "%s wird geprüft …"
+
+msgid "Joining and checking %s …"
+msgstr "%s wird zusammengesetzt und geprüft …"
+
+msgid "Pick one file, or all pieces of one world together."
+msgstr "Wähle eine Datei oder alle Teile einer Welt zusammen aus."
 
 msgid "Loading the course"
 msgstr "Route wird geladen"

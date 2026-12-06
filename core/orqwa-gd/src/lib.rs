@@ -1074,6 +1074,22 @@ impl OrqwaApp {
         }
     }
 
+    /// Joins the pieces of a world file delivered in pieces (`<name>.<i>of<n>.oqxpart`, R333)
+    /// into the library and checks it as `import_course` checks a world file (emits
+    /// `course_added` or `failed`).
+    #[func]
+    #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot
+    fn import_world_pieces(&mut self, paths: PackedStringArray) {
+        if let Some(app) = self.app.as_mut() {
+            let pieces = paths
+                .as_slice()
+                .iter()
+                .map(|path| PathBuf::from(path.to_string()))
+                .collect();
+            app.import_world_pieces(pieces);
+        }
+    }
+
     /// The courses in the library: `[{path, name, length_m, elevation_gain_m, max_grade,
     /// created_unix_s, track, profile, video, located}]`; `track` (metres east/north of the
     /// start) and `profile` (distance, elevation) are thinned for cards and empty for older

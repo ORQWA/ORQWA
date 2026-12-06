@@ -523,6 +523,33 @@ Every world file is signed by a maintainers' world key; ORQWA refuses any other
   `world.json`), usable on all of the buyer's devices with its licence key
   (`ORQWA_licence_keys`).
 
+## Delivered in pieces
+
+A shop may limit the size of each file it delivers (Payhip takes up to 5 GB). A larger world
+file may be delivered as plain byte pieces, which ORQWA joins on import (R333):
+
+```
+five-passes.1of3.oqxpart
+five-passes.2of3.oqxpart
+five-passes.3of3.oqxpart
+```
+
+- A piece is named `<name>.<i>of<n>.oqxpart`: the world file's name without `.oqx`, the
+  piece's place from 1, and how many pieces there are, at least 2, in plain digits.
+- Joined in order, the pieces are the signed world file byte for byte. Nothing is added or
+  changed, so the signature holds as for the whole file.
+- Every piece but the last has the same size; the last is no larger and not empty. Splitting
+  into even pieces meets this, and so does `split -b`.
+- The rider picks all pieces at once, in any order. ORQWA checks their names and sizes before it
+  copies anything: missing pieces, pieces of different worlds or splits, a piece picked twice
+  and a piece cut short are refused, and it says which. It then joins them into its `worlds/`
+  folder and checks the joined file as any world file is checked; nothing of a refused import
+  stays behind. The rider's pieces are left as they are.
+- ORQWA releases before this one do not import pieces. Join them by hand into `<name>.oqx`
+  first: `cat five-passes.1of3.oqxpart five-passes.2of3.oqxpart five-passes.3of3.oqxpart >
+  five-passes.oqx`, or on Windows `copy /b five-passes.1of3.oqxpart + five-passes.2of3.oqxpart
+  + five-passes.3of3.oqxpart five-passes.oqx`.
+
 ## Checking a file
 
 `orqwa-cli world-check <file.oqx>` checks a file as importing it does and shows what it holds,
@@ -556,7 +583,8 @@ as the list holds it, never the key.
 ## What ORQWA does with a world file
 
 - Importing checks the signature and the whole file against this specification and copies it
-  into `worlds/` in the data directory. Open the world in the library to pick a route.
+  into `worlds/` in the data directory. Open the world in the library to pick a route. A world
+  in pieces is joined first ([Delivered in pieces](#delivered-in-pieces)).
 - Riding reads the file as it is. ORQWA builds nothing, downloads nothing and never changes or
   deletes the file; only the rider deletes it. Textures are drawn uncompressed with mipmaps
   ORQWA makes as it loads them: keep them as small as the view allows.
