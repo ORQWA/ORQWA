@@ -1,0 +1,92 @@
+# Per-tree levels of detail
+
+2026-12-06, Apple M5 Pro (20 GPU cores), Metal, Forward+, Godot 4.7.2, a 1280 × 720 window at
+the Retina scale (1728 × 972 interface units reported, about 3456 × 1944 pixels), the native
+measuring tool (`app/tools/measure_frames.gd` with `TIMED=1`, see
+[measuring frame rate](../development.md#measuring-frame-rate)); counts under software Vulkan
+in the dev container where noted. ADR 0046, step 3, first part.
+
+## What changed
+
+Godot's own mesh LOD chose one level per 160 m cell of trees from the cell's closest point, so
+one near tree kept its whole cell at full detail, and every switch popped. Now the core sorts
+each cell's trees into the full, medium and far forms by each tree's own distance
+(`TreeLevels`, `orqwa_app::authored::copies`), every 20 m the camera moves, a few chunks a
+frame, at the preset's distances:
+
+| Preset | Full to | Medium to | Far to (unchanged) | In a crowd |
+|---|---:|---:|---:|---:|
+| Low | 50 m | 140 m | 600 m | × 0.5 |
+| Medium | 80 m | 220 m | 1,200 m | × 0.5 |
+| High | 110 m | 320 m | 2,200 m | × 0.5 |
+| Ultra | 140 m | 450 m | 3,240 m | × 0.6 |
+
+A tree with four others within 10 m stands in a crowd, whose neighbours hide the change. Two
+levels share a band 5 % of the switch distance either side (4 to 60 m), where the shaders fade
+one out as they fade the other in by a screen-space dither turned over between the levels
+(`tree_fade.gdshaderinc`): each pixel is drawn by exactly one level, in the opaque or cut-out
+path with depth and shadows, and no tree pops. Each tree ends at the range the same way,
+instead of whole cells fading through the transparent path. The cells stay at 160 m, a node
+per cell and level, drawn only where the cell has trees at that level.
+
+## Conditions
+
+- The bundled Twann – Chasseral course, chase camera, the rider paused at 2,750 m (the wooded
+  climb above Twann), 9,000 m (the plateau) and 16,000 m (below the summit); Ultra and Low.
+  "Trees" is the frame minus the frame without the trees' nodes (`TAKE=kinds`).
+- Before: `main` at `181fb611`. After: this change. Ultra was run twice each, alternating, on an
+  idle Mac; the pairs agree to 0.3 ms. Each run opens its own Godot; a run started while the
+  previous one was still up was capped at the display's 120 Hz and discarded.
+
+## Frame times
+
+| Place | Preset | Frame before → after | Trees before → after |
+|---|---|---:|---:|
+| 2,750 m | Ultra | 35.4 → 35.5 ms | 22.6 → 22.5 ms |
+| 9,000 m | Ultra | 51.1 → 47.5 ms | 35.1 → 31.4 ms |
+| 16,000 m | Ultra | 48.6 → 47.7 ms | 38.2 → 35.5 ms |
+| 2,750 m | Low | 5.5 → 6.2 ms | 0.9 → 0.7 ms |
+| 9,000 m | Low | 3.9 → 4.6 ms | 0.1 → 0.1 ms |
+| 16,000 m | Low | 4.9 → 5.5 ms | 0.7 → 0.8 ms |
+
+Low's frames without trees differed by 0.7 ms between the two runs (system noise, the same
+nodes hidden); its trees cost under a millisecond on this GPU either way.
+
+Two earlier forms were measured and dropped: one node per chunk (no cells) cost 4 ms more at
+Ultra in forest and on the summit view, as whole chunks of far trees went into the shadow
+cascades and the camera's frustum; and bands of 12 % cost 2 ms more in forest, as every tree in
+a band is rasterised by both levels. Trees remain 22 to 36 ms of an Ultra frame on this
+machine: the far form's cards, tens of thousands of them across kilometres. The next steps are
+an impostor level (two crossed cards) and the hand-over to the ground's canopy nearer.
+
+## Draw calls and primitives
+
+Native, in view (Godot's primitive counter multiplies a plain mesh's primitives by its
+instances but not a mesh with built-in LODs, so before/after primitives are not comparable;
+draw calls are):
+
+| Place | Preset | Draw calls before → after |
+|---|---|---:|
+| 2,750 m | Ultra | 3,685 → 3,483 |
+| 9,000 m | Ultra | 5,452 → 5,388 |
+| 16,000 m | Ultra | 4,375 → 4,221 |
+| 2,750 m | Low | 528 → 580 |
+| 9,000 m | Low | 394 → 396 |
+| 16,000 m | Low | 437 → 455 |
+
+## Renders
+
+Before and after at the standard views on Medium under software rendering
+(`scripts/render-views.sh`), all 38 views compared pixel by pixel (channels differing by more
+than 20/255) with an earlier form of the change: at most 4.7 % of a frame (junction-drone),
+3.2 % on the hairpin, 0.1 % on the climb, nothing on the city and Oberalp views. The four
+pairs below are the final form: 5.7 % on the forest floor and the junction from above, 2.8 %
+on the hairpin, 2.2 % in the village; the differences are the wind between captures and
+crowded trees in the middle distance in their medium form. In `docs/images/tree-levels/`:
+
+| Before | After |
+|---|---|
+| ![Hairpin, before](../images/tree-levels/hairpin-chase-before.jpg) | ![Hairpin, after](../images/tree-levels/hairpin-chase-after.jpg) |
+| ![Forest floor, before](../images/tree-levels/forest-floor-before.jpg) | ![Forest floor, after](../images/tree-levels/forest-floor-after.jpg) |
+| ![Junction from above, before](../images/tree-levels/junction-drone-before.jpg) | ![Junction from above, after](../images/tree-levels/junction-drone-after.jpg) |
+| ![Village, before](../images/tree-levels/village-chase-before.jpg) | ![Village, after](../images/tree-levels/village-chase-after.jpg) |

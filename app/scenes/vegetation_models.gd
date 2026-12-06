@@ -23,11 +23,15 @@ const LOOKS: Dictionary[String, Array] = {
 ## same range, which shorter ranges did not (docs/benchmarks/tablet-frame-rate.md).
 const CELL_M: float = 160.0
 
+## Material name, with "/fading" for a tree's levels (TreeLevels), → its material.
 static var _materials: Dictionary[String, ShaderMaterial] = {}
 static var _meshes: Dictionary[String, Mesh] = {}
+## Model name → its full, medium and far meshes, for the trees TreeLevels sorts itself.
+static var _level_meshes: Dictionary[String, Array] = {}
 
 
-## One model's uploaded plants of a chunk, in cells of `CELL_M`.
+## One model's uploaded bushes, ferns or rocks of a chunk, in cells of `CELL_M`; a chunk's
+## trees are TreeLevels' (ADR 0046).
 static func add_to(
 	parent: Node3D,
 	name: String,
@@ -71,7 +75,7 @@ static func instance(
 	multimesh.buffer = buffer
 	var placed: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	placed.multimesh = multimesh
-	var tree: bool = _is_tree(name)
+	var tree: bool = is_tree(name)
 	if tree:
 		placed.set_meta("tree", true)
 		placed.lod_bias = tree_lod_bias
@@ -79,6 +83,40 @@ static func instance(
 	placed.visibility_range_end_margin = minf(tree_range * 0.15, 300.0) if tree else 100.0
 	placed.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	return placed
+
+
+## The full, medium and far meshes of tree `name`, each with the shared looks, for a level each
+## (TreeLevels, ADR 0046); a model without authored levels gives its full mesh three times.
+static func level_meshes(name: String) -> Array[Mesh]:
+	if _level_meshes.has(name):
+		var known: Array[Mesh] = []
+		known.assign(_level_meshes[name])
+		return known
+	var levels: Array[Mesh] = []
+	var full: ArrayMesh = _loaded(DIRECTORY + name + ".glb")
+	if full == null:
+		return levels
+	levels.append(full)
+	for level: String in ["medium", "far"]:
+		var coarser: ArrayMesh = _loaded(DIRECTORY + "lods/%s_%s.glb" % [name, level])
+		levels.append(coarser if coarser != null else full)
+	_level_meshes[name] = levels
+	return levels
+
+
+## The mesh in the model at `path` with its materials replaced by the shared looks, the fading
+## ones for a tree's level; null for a model this ORQWA no longer has (R101).
+static func _loaded(path: String, fading: bool = true) -> ArrayMesh:
+	if not ResourceLoader.exists(path):
+		return null
+	var scene: PackedScene = load(path)
+	var root: Node = scene.instantiate()
+	var found: ArrayMesh = _find_mesh(root).mesh
+	root.free()
+	for surface: int in found.get_surface_count():
+		var imported: Material = found.surface_get_material(surface)
+		found.surface_set_material(surface, material(imported.resource_name, fading))
+	return found
 
 
 ## The mesh of model `name` with its materials replaced by the shared looks.
@@ -94,7 +132,7 @@ static func mesh(name: String) -> Mesh:
 	var root: Node = scene.instantiate()
 	var found: ArrayMesh = _find_mesh(root).mesh
 	root.free()
-	if _is_tree(name):
+	if is_tree(name):
 		var levels: Array[ArrayMesh] = []
 		for level: String in ["medium", "far"]:
 			var lod_path: String = DIRECTORY + "lods/%s_%s.glb" % [name, level]
@@ -113,16 +151,20 @@ static func mesh(name: String) -> Mesh:
 	return found
 
 
-static func _is_tree(name: String) -> bool:
+static func is_tree(name: String) -> bool:
 	return name.get_slice("_", 0) in ["conifer", "broadleaf", "palm", "banana"]
 
 
-## The shared material for a material name.
-static func material(name: String) -> ShaderMaterial:
-	if _materials.has(name):
-		return _materials[name]
+## The shared material for a material name; `fading` for a tree's levels, whose solid parts
+## fade with their level (tree_part.gdshader) where bushes, ferns and rocks never do.
+static func material(name: String, fading: bool = false) -> ShaderMaterial:
+	var key: String = name + ("/fading" if fading else "")
+	if _materials.has(key):
+		return _materials[key]
 	var look: Array = LOOKS.get(name, LOOKS["leaves"])
 	var shader_name: String = look[0]
+	if fading and shader_name == "vegetation":
+		shader_name = "tree_part"
 	var texture_name: String = look[2]
 	var shader_material: ShaderMaterial = ShaderMaterial.new()
 	shader_material.shader = load("res://shaders/%s.gdshader" % shader_name)
@@ -138,7 +180,7 @@ static func material(name: String) -> ShaderMaterial:
 		shader_material.set_shader_parameter("tile", look[3])
 		shader_material.set_shader_parameter("tint_strength", look[4])
 	shader_material.set_shader_parameter("sway", look[5])
-	_materials[name] = shader_material
+	_materials[key] = shader_material
 	return shader_material
 
 
@@ -146,6 +188,7 @@ static func material(name: String) -> ShaderMaterial:
 static func set_wind(strength: float) -> void:
 	for name: String in LOOKS:
 		material(name).set_shader_parameter("wind_strength", strength)
+		material(name, true).set_shader_parameter("wind_strength", strength)
 
 
 static func _find_mesh(node: Node) -> MeshInstance3D:

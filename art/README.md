@@ -611,9 +611,12 @@ French city houses:
 ### Tree detail levels
 
 Each comparison shows the unchanged nearby model, then its authored medium and far forms.
-The app switches by projected size, so the simpler forms are normally much smaller on screen.
-These are geometry references; [native forest measurements](../docs/benchmarks/tree-lods.md)
-and route screenshots check their cost and coverage in context.
+The app switches each tree by its distance (`TreeLevels`: the full model to 50–140 m by preset,
+the medium form to 140–450 m, the far form beyond, half those distances for a tree in a crowd),
+cross-fading the forms over a band so none pops. These are geometry references;
+[native forest measurements](../docs/benchmarks/tree-lods.md),
+[per-tree levels](../docs/benchmarks/tree-levels.md) and route screenshots check their cost
+and coverage in context.
 
 | Conifers | Broadleaf trees |
 |---|---|

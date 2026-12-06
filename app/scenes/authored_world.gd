@@ -662,7 +662,18 @@ func _choose_asset_lods(index: int) -> void:
 			for level: int in until.size():
 				levels.append(buffer if level == whole else PackedFloat32Array())
 		else:
-			levels = OrqwaCore.copies_by_distance(buffer, per_copy, here.x, here.y, until)
+			# A world file's levels switch where it says, sharply: its reaches are the author's.
+			levels = OrqwaCore.copies_by_distance(
+				buffer,
+				per_copy,
+				here.x,
+				here.y,
+				until,
+				PackedFloat32Array(),
+				PackedByteArray(),
+				1.0,
+				false
+			)
 		group["whole"] = whole
 		for level: int in mini(nodes.size(), levels.size()):
 			_draw_copies(nodes[level], levels[level], per_copy)
