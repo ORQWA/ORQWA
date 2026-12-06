@@ -1379,10 +1379,15 @@ UHD 620, the Galaxy Tab S7 and the M5 Pro, at the same places and cameras.
 - [ ] The floor: the window's 3D off whenever the world is hidden (ADR 0034's amendment); the
   sky in a cubemap refreshed only as sun, weather or cloud drift move visibly; bloom off below
   High, a smaller radiance map on Low. Under 10 ms with no world on the UHD 620 and the Tab S7
-- [ ] Trees and ground cover: an impostor level and an intermediate ~400-triangle level in the
-  Blender pipeline and in the world pipeline's `lods.py`; full trees only while taller than
-  about 80 pixels; roadside variants get the far level; cards cut to their alpha; ground cover
-  casts no shadows. Renders before and after on High and Ultra within 300 m
+- [ ] Presets and upscaling (R331, R332): Ultra and High rendered at 67 % and 77 % with FSR 2
+  (temporal, replacing MSAA), Medium at 77 % and Low at 50 % with FSR 1 and FXAA; shadows
+  Low 1 split 1024 to 80 m, Medium 2 × 2048 to 180 m, High 2 × 4096 to 300 m, Ultra 4 × 8192
+  to 600 m; Auto frame cap at the display's refresh rate
+- [ ] Trees in four forms (R333): an impostor of a few cards baked in Blender, no shadow,
+  thinning by a stable hash, the ranges of R333; the same in the world pipeline's `lods.py`
+  with the canopy in every section level; renders before and after on High and Ultra
+- [ ] Chunk meshes built on worker threads and added in one call: no 90 ms frame per chunk
+- [ ] Shadow casters by distance per tree; PCSS only on Ultra
 - [ ] Occlusion: a coarse occluder per chunk and per world section from the ground, sunk to
   stay conservative; `use_occlusion_culling` on; its CPU cost measured on four cores
 - [ ] Shadows by screen size: distance and splits so the far cascade still covers a few pixels
@@ -1400,8 +1405,9 @@ UHD 620, the Galaxy Tab S7 and the M5 Pro, at the same places and cameras.
 - [ ] Stutter: frames of a second while riding; scene additions and cut-out mipmaps budgeted
   per frame, shaders warmed before the ride
 - **Exit:** Low holds 60 fps on the Galaxy Tab S7 and 30 fps on the UHD 620 at 1920 × 1080, a
-  frame with no world under 10 ms on both; High and Ultra renders unchanged within 300 m; the
-  Twann – Chasseral and Lake Brienz world files ride at those rates (R330–R331)
+  frame with no world under 10 ms on both; Ultra 60 fps and High 120 fps on the M5 Pro at the
+  default window; High and Ultra renders unchanged within 100 m; the Twann – Chasseral and
+  Lake Brienz world files ride at those rates (R330–R333)
 
 ### The name ORQWA (R102, [ADR 0026](adr/0026-the-name-orqwa.md))
 The project is named ORQWA (orca, torque and watt).
