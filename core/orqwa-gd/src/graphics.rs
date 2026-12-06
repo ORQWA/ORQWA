@@ -1,5 +1,7 @@
 //! Frame samples and the offline calibration scene across the rendering boundary (R151).
 
+use std::fmt::Write;
+
 use godot::classes::{IRefCounted, RefCounted};
 use godot::prelude::*;
 use orqwa_app::graphics::Benchmark;
@@ -36,14 +38,28 @@ impl OrqwaGraphicsBenchmark {
             .map_or_else(GString::new, |q| q.name().into())
     }
 
+    /// Graphics details to set apart from the preset while rendering the current step (R334):
+    /// empty for a plain preset.
+    #[func]
+    fn options(&self) -> VarDictionary {
+        self.run
+            .step()
+            .map_or_else(VarDictionary::new, |step| options_dictionary(step.options))
+    }
+
     /// Wall time between rendered frames, in seconds; true when the preset changes.
     #[func]
     fn frame(&mut self, seconds: f64) -> bool {
         let changed = self.run.frame(seconds);
         if changed && let Some(sample) = self.run.measurements().last() {
+            let mut relief = String::new();
+            for (name, value) in sample.options {
+                let _ = write!(relief, " {name}={value}");
+            }
             godot_print!(
-                "Graphics benchmark {}: {:.1} fps, p95 {:.2} ms",
+                "Graphics benchmark {}{}: {:.1} fps, p95 {:.2} ms",
                 sample.quality.name(),
+                relief,
                 sample.fps,
                 sample.p95.as_secs_f64() * 1000.0,
             );
@@ -57,10 +73,13 @@ impl OrqwaGraphicsBenchmark {
         self.run
             .recommendation()
             .map_or_else(VarDictionary::new, |sample| {
+                let settings = options_dictionary(&Benchmark::settings(sample));
                 vdict! {
                     "quality" => sample.quality.name(),
+                    "options" => &settings,
                     "fps" => sample.fps,
                     "meets_target" => Benchmark::meets_target(sample),
+                    "rideable" => Benchmark::rideable(sample),
                 }
             })
     }
@@ -174,4 +193,13 @@ pub(super) fn chunk_arrays_for_graphics(
         result.set("building_details", &details);
     }
     result
+}
+
+/// Details apart from the preset as the front end sets them: option name to value.
+fn options_dictionary(options: &[(&str, &str)]) -> VarDictionary {
+    let mut dictionary = VarDictionary::new();
+    for (name, value) in options {
+        dictionary.set(*name, *value);
+    }
+    dictionary
 }

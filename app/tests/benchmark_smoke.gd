@@ -46,6 +46,40 @@ func _run() -> void:
 	var quality: OptionButton = graphics.get("_quality")
 	var selected: String = quality.get_item_metadata(quality.selected)
 	_check(selected == "medium", "selection refreshes")
+	# Slow hardware (R334): no preset reaches 60 fps, so Low goes on relieved, and the
+	# sharpest step above 30 fps is applied with its details set.
+	var slow: OrqwaGraphicsBenchmark = OrqwaGraphicsBenchmark.new()
+	for _preset: int in 4:
+		_check(not slow.frame(3.0), "shader warm-up")
+		while not slow.frame(0.05):
+			pass
+	_check(slow.result().is_empty(), "the presets alone are not a result on slow hardware")
+	_check(slow.quality() == "low", "Low goes on")
+	var first_relief: Dictionary = slow.options()
+	var first_scale: String = first_relief.get("render_scale", "")
+	_check(first_scale == "40", "relieved at 40 % first")
+	for seconds: float in [0.04, 0.03, 0.02]:
+		_check(not slow.frame(3.0), "shader warm-up")
+		while not slow.frame(seconds):
+			pass
+	var relieved: Dictionary = slow.result()
+	var relief: Dictionary = relieved["options"]
+	var relieved_quality: String = relieved["quality"]
+	_check(relieved_quality == "low", "Low is what slow hardware gets")
+	var relieved_scale: String = relief.get("render_scale", "")
+	_check(relieved_scale == "33", "the sharpest rideable step: 33 %")
+	_check(not relief.has("shadows"), "shadows stay, as 33 % with them is rideable")
+	graphics.call("_benchmark_finished", relieved)
+	_check(orqwa.graphics_quality() == "low", "the relieved Low is saved")
+	var saved: Dictionary = orqwa.graphics_options()
+	var saved_scale: String = saved.get("render_scale", "")
+	var saved_shadows: String = saved.get("shadows", "auto")
+	var saved_limit: String = saved.get("fps_limit", "")
+	_check(saved_scale == "33", "the relief is saved as a detail")
+	_check(saved_shadows == "auto", "the other details are Auto")
+	_check(saved_limit == "30", "below 60 fps the frames are paced at 30")
+	_check(report.text.contains("33"), "the result says how Low was relieved: " + report.text)
+	_check(report.text.contains("30"), "the result says rides stay above 30 fps")
 	_check(orqwa.world_chunk_count() == 0, "the rider's course is untouched")
 	_check(orqwa.ride_state().is_empty(), "no ride is started or recorded")
 	if DisplayServer.get_name() == "headless":
