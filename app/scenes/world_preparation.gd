@@ -77,5 +77,6 @@ static func restart(world: RideWorld) -> void:
 	world._streaming.reset()
 	world._building_detail_streaming.reset()
 	for chunk: Node in world._terrain.get_children():
+		world._tree_levels.forget(chunk)
 		world._terrain.remove_child(chunk)
 		chunk.queue_free()

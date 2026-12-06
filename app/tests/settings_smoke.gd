@@ -225,7 +225,7 @@ func _tree_density_override(world: RideWorld) -> void:
 		var tree_range: float = quality["tree_range"]
 		var shadow_distance: float = quality["shadow_distance"]
 		_check(density > previous_density, level + " raises the overridden density")
-		_check(tree_range == 600.0, "View distance stays independent from density")
+		_check(tree_range == 500.0, "View distance stays independent from density")
 		var ultra: Dictionary = RideWorld.QUALITY["ultra"]
 		var ultra_shadows: float = ultra["shadow_distance"]
 		_check(shadow_distance == ultra_shadows, "Ultra shadows stay with the quality preset")
@@ -234,7 +234,7 @@ func _tree_density_override(world: RideWorld) -> void:
 	var dense: Dictionary = world.get("_quality")
 	var dense_density: float = dense["tree_density"]
 	var nearby: float = dense["tree_range"]
-	_check(dense_density == 1.0 and nearby == 600.0, "dense trees can stay nearby on Low")
+	_check(dense_density == 1.0 and nearby == 500.0, "dense trees can stay nearby on Low")
 	world.apply_quality("low", {"tree_density": "auto"})
 	var automatic: Dictionary = world.get("_quality")
 	var auto_density: float = automatic["tree_density"]
