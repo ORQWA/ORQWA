@@ -28,7 +28,7 @@ To decide:
 - **When to reopen impostors:** once real forest data reaches beyond the corridor, and a
   render shows a view where trees beyond 5 km would be seen (clear air or a nearer far ridge).
 
-2026-12-05: [ADR 0046](adr/0046-drawing-cheaper.md) brings impostors back for another purpose,
+2026-12-05: [ADR 0047](adr/0047-drawing-cheaper.md) brings impostors back for another purpose,
 as a level of detail for the trees drawn as meshes today, between about 80 pixels of height and
 the far card, to cut their cost on tablets and integrated GPUs. Forest beyond the corridor stays
 as decided above.

@@ -1,4 +1,4 @@
-# ADR 0046 — Drawing the same picture cheaper
+# ADR 0047 — Drawing the same picture cheaper
 
 - Status: proposed
 - Date: 2026-12-05
@@ -54,7 +54,7 @@ within reach by drawing the same picture more cheaply.
 ## Decision
 
 Performance is won by not drawing what cannot be seen and by drawing distant things in a form
-sized to their pixels, never by making the near view plainer on High and Ultra (R331). The
+sized to their pixels, never by making the near view plainer on High and Ultra (R329). The
 work goes in measured steps, each a pull request from `main` of its own, each compared before
 and after on three devices (the UHD 620, the Tab S7 and the M5 Pro) at the same places and
 cameras with `app/tools/frame_measurer.gd`, which any installed build runs with
@@ -93,7 +93,7 @@ cameras with `app/tools/frame_measurer.gd`, which any installed build runs with
    grass off, the cheap shader tiers near), Medium roughly today's Low, High roughly today's
    Medium and High, Ultra unchanged near the rider; the Mobile rendering method chosen at
    start-up on integrated GPUs, a render scale floor of 33 %, and the benchmark stepping the
-   scale down when even Low misses its budget (R330).
+   scale down when even Low misses its budget (R328).
 9. **Stutter.** Frames of a second while riding: scene additions and cut-out mipmap finishing
    budgeted per frame, shaders warmed before the ride.
 
@@ -102,11 +102,11 @@ cameras with `app/tools/frame_measurer.gd`, which any installed build runs with
 Measured natively on the M5 Pro in the owner's Lake Biel course, Ultra takes 17, 28 and 34 ms
 at 0.2, 1.5 and 3 km, trees 5, 13 and 17 ms of it: the far form's cards out to 3,240 m, where
 a tree is a few pixels tall. The owner decided: a fourth tree form, an impostor of a few baked
-cards, much nearer, thinning with distance, the canopy carrying the forest beyond (R333);
+cards, much nearer, thinning with distance, the canopy carrying the forest beyond (R329);
 Ultra and High rendered below the window's pixels and upscaled temporally, as games on this
-chip do (R331); the Auto frame cap at the display's refresh rate (R332). Targets: Ultra 60 fps
+chip do (R329); the Auto frame cap at the display's refresh rate (R328). Targets: Ultra 60 fps
 and High 120 fps on the M5 Pro at the default window, Low 30 fps on the UHD 620 at 1080p and
-60 on the Tab S7 (R330).
+60 on the Tab S7 (R328).
 
 ## Consequences
 

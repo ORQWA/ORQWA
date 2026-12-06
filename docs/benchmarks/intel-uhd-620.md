@@ -47,7 +47,7 @@ little to that floor; forest and village add 60 to 70 ms.
 
 ## What follows
 
-[ADR 0046](../adr/0046-drawing-cheaper.md) sets the plan: the floor first, then trees, occlusion,
+[ADR 0047](../adr/0047-drawing-cheaper.md) sets the plan: the floor first, then trees, occlusion,
 shadows, textures and shaders, and the presets last. The next measurement on this computer runs
 `scripts/perf/windows.ps1` with `TAKE=floor,kinds,effects` at `PIXELS=1920x1080`
 ([Measuring frame rate](../development.md#measuring-frame-rate)), so each part's cost is known
