@@ -8,6 +8,18 @@ extends Node3D
 
 ## Sections are planned again once the camera has moved this far.
 const REPLAN_M: float = 20.0
+## Copies of short-reach assets (ground cover, rocks) are chosen again this often: a 5 m reach
+## cannot trail 20 m behind the camera (#751).
+const COVER_REPLAN_M: float = 4.0
+## An asset whose nearest level reaches no further than this on the preset is short-reach:
+## a world's ground cover reaches 26 to 78 m, its rocks' first level 35 m.
+const COVER_REACH_M: float = 80.0
+## The least a preset shows of an asset's nearest level: on Low a fifth of a 26 m reach ended
+## before the rider (#751).
+const COVER_FLOOR_M: float = 12.0
+## Copies are measured from this far ahead of the camera along its view, so the drawn circle
+## covers what is seen: the chase camera stands 6.5 m behind the rider, looking ahead (#751).
+const AHEAD_M: float = 8.0
 ## Scenes made at once on worker threads.
 const PARSING: int = 3
 ## How far the camera sees in a world file's world: its horizon may reach far beyond ORQWA's.
@@ -63,6 +75,8 @@ var _panorama: String = ""
 var _panorama_environment: Environment
 var _panorama_energy: float = 1.0
 var _focus: Vector3 = Vector3.INF
+## Where copies are measured from: ahead of the camera (AHEAD_M), as last chosen.
+var _copy_focus: Vector3 = Vector3.INF
 var _view_m: float = RideWorld.VISIBILITY_RANGE
 ## The share of each level's reach shown, from the preset.
 var _reach: float = 1.0
@@ -249,9 +263,27 @@ func update(camera: Vector3, view_m: float, lens: Camera3D = null) -> void:
 	if lens != null:
 		lens.far = maxf(lens.far, FAR_M)
 	var moved: float = Vector2(_focus.x, _focus.z).distance_to(Vector2(camera.x, camera.z))
+	var ahead: Vector3 = camera
+	if lens != null:
+		var forward: Vector3 = -lens.global_transform.basis.z
+		forward.y = 0.0
+		ahead += forward.normalized() * AHEAD_M
 	if moved >= REPLAN_M or view_m != _view_m:
 		_view_m = view_m
+		_copy_focus = ahead
 		_plan(camera)
+	elif (
+		Vector2(_copy_focus.x, _copy_focus.z).distance_to(Vector2(ahead.x, ahead.z))
+		>= COVER_REPLAN_M
+	):
+		_copy_focus = ahead
+		var here: Vector2 = Vector2(ahead.x, ahead.z)
+		for index: int in _placed:
+			if not _placed[index]["cover"]:
+				continue
+			# Only where a copy can cross the cover's reach: the rest waits for the next plan.
+			if _distance(_sections[index], here) <= COVER_REACH_M + 2.0 * COVER_REPLAN_M:
+				_choose_asset_lods(index, true)
 	_take_parts()
 	_start_waiting()
 	_show_ready()
@@ -270,7 +302,8 @@ func progress_around(focus: Vector2) -> Vector2i:
 	var counted: Vector2i = Vector2i.ZERO
 	if _orqwa == null:
 		return counted
-	_plan(Vector3(focus.x, 0.0, -focus.y))
+	_copy_focus = Vector3(focus.x, 0.0, -focus.y)
+	_plan(_copy_focus)
 	var here: Vector2 = Vector2(focus.x, -focus.y)
 	for index: int in _wanted:
 		if _wanted[index] != 0:
@@ -653,31 +686,56 @@ func _place_assets(file: String, groups: Array) -> void:
 					}
 				)
 			)
-		_placed[index] = {"groups": placed}
+		var cover: bool = false
+		for group: Dictionary in placed:
+			var placed_asset: int = group["asset"]
+			cover = cover or _is_cover(placed_asset)
+		_placed[index] = {"groups": placed, "cover": cover}
 		_choose_asset_lods(index)
 		return
 
 
+## Whether an asset is short-reach (ground cover, rocks): its nearest level reaches no further
+## than COVER_REACH_M on this preset, so its copies are chosen again every COVER_REPLAN_M (#751).
+func _is_cover(asset: int) -> bool:
+	var asset_lods: Array = _assets[asset]["lods"]
+	if asset_lods.is_empty():
+		return false
+	var nearest: Dictionary = asset_lods[0]
+	var limit: float = nearest.get("until_m", INF)
+	return _shown_reach(limit) <= COVER_REACH_M
+
+
+## How far a level reaches on this preset: the author's reach scaled by the preset's share,
+## but at least COVER_FLOOR_M of it (#751).
+func _shown_reach(limit: float) -> float:
+	return maxf(limit * _reach, minf(limit, COVER_FLOOR_M))
+
+
 ## Gives each copy placed in a section the level of its asset's detail its own distance from
-## the camera asks for (ADR 0042), asking for the meshes not made yet. Where the whole section
-## lies within one level, its copies go there together without being sorted.
-func _choose_asset_lods(index: int) -> void:
+## the focus ahead of the camera asks for (ADR 0042, #751), asking for the meshes not made
+## yet. Where the whole section lies within one level, its copies go there together without
+## being sorted. `cover_only` sorts the ground cover alone, between plans.
+func _choose_asset_lods(index: int, cover_only: bool = false) -> void:
 	var section: Dictionary = _sections[index]
 	var center: Vector3 = section["center"]
 	var radius: float = section["radius"]
-	var here: Vector2 = Vector2(_focus.x - center.x, _focus.z - center.z)
+	var here: Vector2 = Vector2(_copy_focus.x - center.x, _copy_focus.z - center.z)
 	var nearest: float = maxf(here.length() - radius, 0.0)
 	var furthest: float = here.length() + radius
 	var groups: Array[Dictionary] = _placed[index]["groups"]
 	for group: Dictionary in groups:
 		var asset: int = group["asset"]
+		if cover_only and not _is_cover(asset):
+			continue
 		var asset_lods: Array = _assets[asset]["lods"]
 		var nodes: Array[MultiMeshInstance3D] = group["nodes"]
 		var fade_m: float = _assets[asset].get("fade_m", 0.0)
 		var until: PackedFloat32Array = PackedFloat32Array()
 		for level: Dictionary in asset_lods:
 			var limit: float = level.get("until_m", INF)
-			until.append(limit * _reach)
+			until.append(_shown_reach(limit))
+		var replan: float = COVER_REPLAN_M if until[0] <= COVER_REACH_M else REPLAN_M
 		if fade_m > 0.0:
 			var file: String = nodes[0].get_meta("file")
 			var guaranteed: bool = not _asset_meshes.has(file) or _faded_meshes.get(file) != null
@@ -687,8 +745,8 @@ func _choose_asset_lods(index: int) -> void:
 				nodes[0].set_meta("fade_range", band)
 				if nodes[0].multimesh.mesh != null:
 					nodes[0].set_instance_shader_parameter("fade_range", band)
-				# Keep the whole fade in range between section plans and request the mesh early.
-				until[0] += REPLAN_M * 1.5
+				# Keep the whole fade in range between plans and request the mesh early.
+				until[0] += replan * 1.5
 		var near_level: int = _level_at(until, nearest)
 		var whole: int = near_level if near_level == _level_at(until, furthest) else -1
 		var was: int = group["whole"]

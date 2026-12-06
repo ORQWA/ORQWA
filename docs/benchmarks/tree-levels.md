@@ -162,3 +162,16 @@ impostors stand where cards stood, and the far slopes' thinned trees sit on the 
 | ![Wooded shore from above, before](../images/tree-levels/impostors-forest-drone-before.jpg) | ![Wooded shore from above, after](../images/tree-levels/impostors-forest-drone-after.jpg) |
 | ![Slope above the village, before](../images/tree-levels/impostors-slope-drone-before.jpg) | ![Slope above the village, after](../images/tree-levels/impostors-slope-drone-after.jpg) |
 | ![Foot of the slope, before](../images/tree-levels/impostors-foot-chase-before.jpg) | ![Foot of the slope, after](../images/tree-levels/impostors-foot-chase-after.jpg) |
+
+### A world file, and its ground cover ahead of the rider (#751)
+
+The same Mac and display, the Twann – Chasseral world file (its own trees and levels, which
+this change leaves as their author wrote them), the rider paused at 2,750 m and 9,000 m:
+before, `main`; after, this branch. Low 14.6 / 15.4 → 10.2 / 11.5 ms; Medium 33.2 / 29.2 →
+34.8 / 20.6 ms (one run each; the 2,750 m Medium pair is within a run's spread). With it, the
+fix for #751: a world's placed copies are measured from 8 m ahead of the camera, and its
+short-reach assets (ground cover, rocks) are chosen again every 4 m instead of 20. Sorting
+every asset of every placed section cost 5.4 ms a time (600 groups); the short-reach groups of
+the sections within reach alone cost 1.2 ms (p95 2.4 ms) every 4 m on this CPU, 156 times along
+the climb to 2,750 m. The renders at rest show no difference: the trailing circle shows while
+riding.
