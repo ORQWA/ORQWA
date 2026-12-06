@@ -1353,6 +1353,8 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [x] A route sold as a world of its own rides with the whole world's buyers (R326)
 - [x] The key on the world's page, asked for on import, World locked there until one opens it,
   then changed from beside the World pill; a withdrawn key counts as none (R327)
+- [x] Worlds larger than a shop delivers in one file come in pieces, joined and checked on
+  import (R333)
 - [ ] Licence keys for the first paid world made and uploaded to the shop in batches (owner)
 - [ ] The shop page: paid worlds as downloads under their licence
 - [ ] Premium video courses in world files (R298): FFmpeg reading stored, seekable entries

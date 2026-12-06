@@ -220,3 +220,15 @@ from the camera's position. Earlier viewers use the authored cutoff.
 bought worlds is decided: paid worlds open with a licence key checked offline, and a world's
 route can be chosen for a group ride. The group names the world and route and never sends the
 file; every rider rides their own copy with their own key. Worlds are still not exported.
+
+**Amendment (2026-12-06, R333).** A world file may be delivered in pieces that ORQWA joins on
+import. The shop that sells the worlds (Payhip) delivers files of up to 5 GB, and the largest
+worlds are 8–11 GB; compact vertex formats save about a quarter, not enough. The pieces are the
+sealed file cut into plain bytes, `<name>.<i>of<n>.oqxpart`, so signing and the format stay as
+they are, and ORQWA checks names and sizes before copying, then the joined file as any world
+file. Every piece ends in `.oqxpart` because native file dialogs filter by the last extension
+(on macOS by its type alone): pieces named `<name>.oqx.<i>of<n>` would be hidden there.
+Considered instead: a link to the file on our own storage in the shop's description (the same
+link for every buyer), mesh compression (`EXT_meshopt_compression`, Draco: a new dependency
+and days of work), and instancing repeated geometry (perhaps 20 %, at a risk to the look).
+Earlier releases do not import pieces; a buyer joins them by hand.

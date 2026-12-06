@@ -13,6 +13,7 @@ mod archive;
 pub mod glb;
 pub mod instances;
 mod licence;
+pub mod pieces;
 mod share;
 #[cfg(test)]
 mod tests;
@@ -36,6 +37,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 pub use licence::{add_licence_keys, add_to_licence_list};
+pub use pieces::PIECE_EXTENSION;
 pub use share::{Shared, share_textures};
 
 pub use instances::InstanceGroup;

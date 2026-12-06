@@ -173,6 +173,13 @@ pub enum Kind {
     WorldName,
     /// %s opens only with your licence key. Enter it on the world's page.
     WorldLocked,
+    /// Pick all %s pieces of %s together. Missing: %s.
+    MissingPieces,
+    /// Pick only the pieces of one world, all at once.
+    MixedPieces,
+    /// Piece %s of %s does not fit the others: it is incomplete or from another download.
+    /// Download it again.
+    WrongPiece,
     /// This is not a licence key. A key has 25 letters and digits, in groups of five.
     LicenceKeyInvalid,
     /// This licence key is not one of this world's.
@@ -304,6 +311,11 @@ impl Kind {
             Self::WorldName => "A world's routes keep the names their author gave them.",
             Self::WorldLocked => {
                 "%s opens only with your licence key. Enter it on the world's page."
+            }
+            Self::MissingPieces => "Pick all %s pieces of %s together. Missing: %s.",
+            Self::MixedPieces => "Pick only the pieces of one world, all at once.",
+            Self::WrongPiece => {
+                "Piece %s of %s does not fit the others: it is incomplete or from another download. Download it again."
             }
             Self::LicenceKeyInvalid => {
                 "This is not a licence key. A key has 25 letters and digits, in groups of five."

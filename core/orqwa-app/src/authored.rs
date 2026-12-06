@@ -11,10 +11,11 @@ use std::time::SystemTime;
 
 use orqwa_routes::{Route, Surface, WorldPoint};
 use orqwa_storage::course::Manifest;
-use orqwa_storage::world::{self, DrivesOn, InstanceGroup, WorldFile};
+use orqwa_storage::world::{self, DrivesOn, InstanceGroup, WorldFile, pieces};
 use tracing::warn;
 
 use crate::CourseEntry;
+use crate::failure::{Failure, Kind};
 
 pub mod copies;
 pub mod cutout;
@@ -435,22 +436,7 @@ pub fn import(from: &Path, dir: &Path) -> Result<PathBuf, String> {
     let trust = &trust();
     let description = world::read_description(from, trust).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let existing = std::fs::read_dir(dir)
-        .map_err(|e| e.to_string())?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|p| p.extension().is_some_and(|e| e == world::EXTENSION))
-        .find(|p| world::read_description(p, trust).is_ok_and(|d| d.id == description.id));
-    let to = existing.unwrap_or_else(|| {
-        let slug = orqwa_storage::slug(&description.name, "world");
-        let mut path = dir.join(format!("{slug}.{}", world::EXTENSION));
-        let mut n = 1;
-        while path.exists() {
-            n += 1;
-            path = dir.join(format!("{slug}-{n}.{}", world::EXTENSION));
-        }
-        path
-    });
+    let to = library_path(&description, dir, trust).map_err(|e| e.to_string())?;
     let partial = to.with_extension("oqx.part");
     std::fs::copy(from, &partial).map_err(|e| e.to_string())?;
     let copied = world::validate(&partial, trust)
@@ -471,6 +457,86 @@ pub fn import(from: &Path, dir: &Path) -> Result<PathBuf, String> {
         e.to_string()
     })?;
     Ok(to)
+}
+
+/// Where the world `description` goes in the library `dir`: over the world already there with
+/// its id, a new version replacing it under the same name, else under a name of its own.
+fn library_path(
+    description: &world::Description,
+    dir: &Path,
+    trust: &world::Trust,
+) -> std::io::Result<PathBuf> {
+    let existing = std::fs::read_dir(dir)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|p| p.extension().is_some_and(|e| e == world::EXTENSION))
+        .find(|p| world::read_description(p, trust).is_ok_and(|d| d.id == description.id));
+    Ok(existing.unwrap_or_else(|| {
+        let slug = orqwa_storage::slug(&description.name, "world");
+        let mut path = dir.join(format!("{slug}.{}", world::EXTENSION));
+        let mut n = 1;
+        while path.exists() {
+            n += 1;
+            path = dir.join(format!("{slug}-{n}.{}", world::EXTENSION));
+        }
+        path
+    }))
+}
+
+/// Joins the pieces of a world file delivered in pieces (R333) into `dir`, in order, and checks
+/// the joined file as [`import`] checks a whole one before it enters the library. Pieces that
+/// are missing, of other downloads or cut short are refused before anything is copied, and
+/// nothing of a refused import stays behind. Returns where the world is.
+///
+/// # Errors
+/// What the rider can do about it: pick the missing pieces, only one world's, or download a
+/// piece again; else why the joined file cannot be imported.
+pub fn import_pieces(pieces: &[PathBuf], dir: &Path) -> Result<PathBuf, Failure> {
+    let (last, ordered) = pieces::in_order(pieces).map_err(|e| refused_pieces(&e))?;
+    let file = last.file_name();
+    let failed = |error: &dyn std::fmt::Display| Failure::new(Kind::ImportFile, error).arg(&file);
+    std::fs::create_dir_all(dir).map_err(|e| failed(&e))?;
+    // Named by the pieces until the joined file says which world it is; never listed, as the
+    // library lists only `.oqx` files.
+    let partial = dir.join(format!("{}.joining.{}.part", last.world, world::EXTENSION));
+    let _ = std::fs::remove_file(&partial);
+    let placed = pieces::join(&last, &ordered, &partial)
+        .map_err(|e| refused_pieces(&e))
+        .and_then(|()| {
+            let trust = &trust();
+            let description = world::validate(&partial, trust).map_err(|e| failed(&e))?;
+            let to = library_path(&description, dir, trust).map_err(|e| failed(&e))?;
+            std::fs::rename(&partial, &to).map_err(|e| failed(&e))?;
+            Ok(to)
+        });
+    if placed.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    placed
+}
+
+/// The failure to show for pieces that cannot be joined, naming the world file they make.
+fn refused_pieces(error: &pieces::PiecesError) -> Failure {
+    use pieces::PiecesError as E;
+    match error {
+        E::Missing {
+            file,
+            count,
+            missing,
+        } => {
+            let missing: Vec<String> = missing.iter().map(u32::to_string).collect();
+            Failure::new(Kind::MissingPieces, error)
+                .arg(count)
+                .arg(file)
+                .arg(missing.join(", "))
+        }
+        E::NotAPiece(_) | E::Mixed(..) | E::Twice { .. } => Failure::new(Kind::MixedPieces, error),
+        E::Size { file, index, .. } | E::Changed { file, index } => {
+            Failure::new(Kind::WrongPiece, error).arg(index).arg(file)
+        }
+        E::TooLarge(file) => Failure::new(Kind::ImportFile, error).arg(file),
+        E::Io(_) => Failure::new(Kind::ImportFile, error),
+    }
 }
 
 /// The rider's position across a world's road: its width at each point of the route, along
