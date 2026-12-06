@@ -33,9 +33,8 @@ const FREE_TURN: float = 1.2
 ## A rider moving further than this between frames jumped: the camera follows at once.
 const JUMP_M: float = 50.0
 ## Graphics presets (R43): Medium targets 60 fps on M1; trees have separate ranges/density (R108).
-## Trees (TreeLevels, R331): full to `tree_full`, medium to `tree_medium`, far to `tree_far`,
-## impostors to `tree_range`, thinned from `tree_thin`, crowded at `tree_crowd` of that.
-## Every preset renders the 3D below the window's pixels and upscales (R331, ADR 0046): Ultra
+## Low's earlier tree LODs save tablet GPUs 2–4 ms per frame.
+## Every preset renders the 3D below the window's pixels and upscales (R329, R330, ADR 0047): Ultra
 ## and High temporally with FSR 2, which anti-aliases on its own (MSAA 2× cost 2–3 ms of an
 ## M5 Pro's frame; 4× spread bright distant pixels through bloom), Medium and Low with FSR 1
 ## and FXAA. Shadows reach as far as they show: on an M5 Pro at Ultra the 900 m, four-split
