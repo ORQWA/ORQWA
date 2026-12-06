@@ -145,11 +145,17 @@ func _sort(entry: Dictionary, local: Vector2) -> void:
 	var groups: Array = entry["groups"]
 	if entry["crowded_for"] != groups.size():
 		_crowd(entry)
+	# A tree is in both levels of a switch from before the camera can bring it into the
+	# shaders' band until the next sort: drawn by one level alone there, it dithered away and
+	# came back when the sort caught up.
+	var membership: PackedFloat32Array = PackedFloat32Array()
+	for band_m: float in _bands:
+		membership.append(band_m + REPLAN_M * 1.5)
 	for group: Dictionary in groups:
 		var buffer: PackedFloat32Array = group["buffer"]
 		var crowded: PackedByteArray = group["crowded"]
 		var levels: Array[PackedFloat32Array] = OrqwaCore.copies_by_distance(
-			buffer, PER_TREE, local.x, local.y, _until, _bands, crowded, _crowd_factor, true
+			buffer, PER_TREE, local.x, local.y, _until, membership, crowded, _crowd_factor, true
 		)
 		var nodes: Array[MultiMeshInstance3D] = group["nodes"]
 		for level: int in mini(nodes.size(), levels.size()):
