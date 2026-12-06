@@ -1366,7 +1366,7 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [ ] Stage 3: an editor; `.oqc` courses as a starting point
 - **Exit:** a rider imports a world file and rides each of its routes offline, as authored
 
-### Phase 15 — Performance on every device (R330–R331, [ADR 0046](adr/0046-drawing-cheaper.md))
+### Phase 15 — Performance on every device (R328–R329, [ADR 0047](adr/0047-drawing-cheaper.md))
 
 The same picture drawn more cheaply, so Low runs on tablets and integrated GPUs and Ultra keeps
 its look: an Intel UHD 620 rode at 6–9 fps on Low, an M5 Pro at 36 fps on Ultra in a world file
@@ -1379,12 +1379,12 @@ UHD 620, the Galaxy Tab S7 and the M5 Pro, at the same places and cameras.
 - [ ] The floor: the window's 3D off whenever the world is hidden (ADR 0034's amendment); the
   sky in a cubemap refreshed only as sun, weather or cloud drift move visibly; bloom off below
   High, a smaller radiance map on Low. Under 10 ms with no world on the UHD 620 and the Tab S7
-- [ ] Presets and upscaling (R331, R332): Ultra and High rendered at 67 % and 77 % with FSR 2
+- [ ] Presets and upscaling (R329, R330): Ultra and High rendered at 67 % and 77 % with FSR 2
   (temporal, replacing MSAA), Medium at 77 % and Low at 50 % with FSR 1 and FXAA; shadows
   Low 1 split 1024 to 80 m, Medium 2 × 2048 to 180 m, High 2 × 4096 to 300 m, Ultra 4 × 8192
   to 600 m; Auto frame cap at the display's refresh rate
-- [ ] Trees in four forms (R333): an impostor of a few cards baked in Blender, no shadow,
-  thinning by a stable hash, the ranges of R333; the same in the world pipeline's `lods.py`
+- [ ] Trees in four forms (R331): an impostor of a few cards baked in Blender, no shadow,
+  thinning by a stable hash, the ranges of R331; the same in the world pipeline's `lods.py`
   with the canopy in every section level; renders before and after on High and Ultra
 - [ ] Chunk meshes built on worker threads and added in one call: no 90 ms frame per chunk
 - [ ] Shadow casters by distance per tree; PCSS only on Ultra
@@ -1407,7 +1407,7 @@ UHD 620, the Galaxy Tab S7 and the M5 Pro, at the same places and cameras.
 - **Exit:** Low holds 60 fps on the Galaxy Tab S7 and 30 fps on the UHD 620 at 1920 × 1080, a
   frame with no world under 10 ms on both; Ultra 60 fps and High 120 fps on the M5 Pro at the
   default window; High and Ultra renders unchanged within 100 m; the Twann – Chasseral and
-  Lake Brienz world files ride at those rates (R330–R333)
+  Lake Brienz world files ride at those rates (R328–R331)
 
 ### The name ORQWA (R102, [ADR 0026](adr/0026-the-name-orqwa.md))
 The project is named ORQWA (orca, torque and watt).
