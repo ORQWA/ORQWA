@@ -31,7 +31,7 @@ static var _level_meshes: Dictionary[String, Array] = {}
 
 
 ## One model's uploaded bushes, ferns or rocks of a chunk, in cells of `CELL_M`; a chunk's
-## trees are TreeLevels' (ADR 0046).
+## trees are TreeLevels' (ADR 0047).
 static func add_to(
 	parent: Node3D,
 	name: String,
@@ -86,7 +86,7 @@ static func instance(
 
 
 ## The full, medium and far meshes of tree `name`, each with the shared looks, for a level each
-## (TreeLevels, ADR 0046); a model without authored levels gives its full mesh three times.
+## (TreeLevels, ADR 0047); a model without authored levels gives its full mesh three times.
 static func level_meshes(name: String) -> Array[Mesh]:
 	if _level_meshes.has(name):
 		var known: Array[Mesh] = []

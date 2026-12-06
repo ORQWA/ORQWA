@@ -35,8 +35,8 @@ const JUMP_M: float = 50.0
 ## Graphics presets (R43): Medium targets 60 fps on M1; trees have separate ranges/density (R108).
 ## Each tree keeps its full model to `tree_full` metres and its medium form to `tree_medium`,
 ## then its far form to `tree_range`; a tree in a crowd switches at `tree_crowd` of those
-## distances, where its neighbours hide the change (TreeLevels, ADR 0046). Ultra's are where
-## Godot's own screen-size LOD switched on a Retina display (R331): nearer switches showed.
+## distances, where its neighbours hide the change (TreeLevels, ADR 0047). Ultra's are where
+## Godot's own screen-size LOD switched on a Retina display (R329): nearer switches showed.
 ## Low's earlier tree LODs save tablet GPUs 2–4 ms per frame.
 ## MSAA stays at 2×; 4× previously caused bright distant pixels to spread through bloom.
 const QUALITY: Dictionary[String, Dictionary] = {
@@ -233,7 +233,7 @@ var _rail_material: ShaderMaterial = ShaderMaterial.new()
 ## The railways near the route, on their own lines like the road (#85).
 var _railways: MeshInstance3D
 var _ground_lods: GroundLods = GroundLods.new()
-## The chunks' trees, each at the level of detail its distance asks for (ADR 0046).
+## The chunks' trees, each at the level of detail its distance asks for (ADR 0047).
 var _tree_levels: TreeLevels = TreeLevels.new()
 ## A world file's world, when the course is one (R282); ORQWA's own world stays empty then.
 var _authored: AuthoredWorld

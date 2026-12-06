@@ -146,7 +146,7 @@ batches kept every tree near the route at full detail; the far levels' fewer, la
 saved 7–14 ms of GPU time per frame for about 1 ms of render CPU
 ([tablet frame rate](../benchmarks/tablet-frame-rate.md#trees-in-160-m-cells-on-low)).
 
-*Amended 2026-12-05 (ADR 0046):* each tree takes the level its own distance from the camera
+*Amended 2026-12-05 (ADR 0047):* each tree takes the level its own distance from the camera
 asks for, no longer one level per 160 m cell from the cell's closest point. The core sorts a
 chunk's trees into full, medium and far forms at the preset's distances (`tree_full`,
 `tree_medium`, then `tree_range`), as the camera moves (`TreeLevels`); a tree with four others

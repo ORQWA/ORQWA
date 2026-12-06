@@ -102,7 +102,7 @@ impl OrqwaCore {
 
     /// The copies an `instances` group or a chunk places (`per_copy` floats each) sorted into
     /// levels of detail by each one's horizontal distance from (`x`, `z`) in the copies' frame,
-    /// one buffer per level of `until` (metres, the last may be `INF`) (ADR 0042, ADR 0046).
+    /// one buffer per level of `until` (metres, the last may be `INF`) (ADR 0042, ADR 0047).
     /// Levels share the band of `bands[k]` metres either side of their switch (empty: sharp
     /// switches); copies flagged in `crowded` (one byte each, empty: none) switch at
     /// `crowd_factor` of every distance; with `fades`, four floats follow each copy: where it
@@ -151,7 +151,7 @@ impl OrqwaCore {
     }
 
     /// Which of the copies in `buffer` (`per_copy` floats each) stand in a crowd: with at least
-    /// `min_neighbours` others within `radius` metres (ADR 0046), one byte each; empty if
+    /// `min_neighbours` others within `radius` metres (ADR 0047), one byte each; empty if
     /// `buffer` is not whole copies.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // #[func] parameters are passed by value from Godot

@@ -1,5 +1,5 @@
 //! Levels of detail for copies placed many times: an `instances` file's (ADR 0042) and ORQWA's
-//! own trees (ADR 0020, ADR 0046). Each copy takes the level its own distance from the camera
+//! own trees (ADR 0020, ADR 0047). Each copy takes the level its own distance from the camera
 //! asks for: a section or chunk is hundreds of metres across, and one level for all its trees
 //! left the far side of a near section in near detail and the near side of a far one in far
 //! detail. Two levels overlap in a band around each switch, so the front end can cross-fade
