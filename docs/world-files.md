@@ -545,10 +545,8 @@ five-passes.3of3.oqxpart
   and a piece cut short are refused, and it says which. It then joins them into its `worlds/`
   folder and checks the joined file as any world file is checked; nothing of a refused import
   stays behind. The rider's pieces are left as they are.
-- ORQWA releases before this one do not import pieces. Join them by hand into `<name>.oqx`
-  first: `cat five-passes.1of3.oqxpart five-passes.2of3.oqxpart five-passes.3of3.oqxpart >
-  five-passes.oqx`, or on Windows `copy /b five-passes.1of3.oqxpart + five-passes.2of3.oqxpart
-  + five-passes.3of3.oqxpart five-passes.oqx`.
+- ORQWA releases before R333 do not import pieces. Joined in order (`cat` the pieces into
+  `<name>.oqx`), the pieces are the world file as sealed, for tools and for testing.
 
 ## Checking a file
 
