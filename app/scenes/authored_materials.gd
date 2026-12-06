@@ -430,13 +430,20 @@ static func _texture(state: GLTFState, reference: Variant) -> Texture2D:
 	return images[source] if source >= 0 and source < images.size() else null
 
 
+## The shader of ground carrying terrain layers, `diffuse` (`ORQWA_diffuse`) or not.
+static func terrain_shader(diffuse: bool = false) -> Shader:
+	if diffuse:
+		return preload("res://shaders/authored_terrain_diffuse.gdshader")
+	return preload("res://shaders/authored_terrain.gdshader")
+
+
 static func _terrain(state: GLTFState, layers: Dictionary, base: Material) -> ShaderMaterial:
 	var terrain: ShaderMaterial = ShaderMaterial.new()
-	terrain.shader = preload("res://shaders/authored_terrain.gdshader")
+	terrain.shader = terrain_shader()
 	var standard: BaseMaterial3D = base as BaseMaterial3D
 	if standard != null:
 		if standard.specular_mode == BaseMaterial3D.SPECULAR_DISABLED:
-			terrain.shader = preload("res://shaders/authored_terrain_diffuse.gdshader")
+			terrain.shader = terrain_shader(true)
 		terrain.set_shader_parameter("base_color", standard.albedo_color)
 		terrain.set_shader_parameter("base_texture", standard.albedo_texture)
 		terrain.set_shader_parameter("has_base_texture", standard.albedo_texture != null)
