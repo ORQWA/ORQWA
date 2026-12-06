@@ -1838,14 +1838,23 @@ impl OrqwaApp {
         self.command(|app| app.set_graphics_quality(quality))
     }
 
-    /// Saves the completed benchmark's preset and returns all details to Auto together.
+    /// Saves the completed benchmark's preset with the details it relieved Low by (R333),
+    /// every other detail Auto, together.
     #[func]
     #[allow(clippy::needless_pass_by_value)] // Godot calls pass strings by value
-    fn apply_graphics_benchmark(&mut self, name: GString) -> bool {
+    fn apply_graphics_benchmark(&mut self, name: GString, options: VarDictionary) -> bool {
         let Some(quality) = orqwa_app::GraphicsQuality::from_name(&name.to_string()) else {
             return false;
         };
-        self.command(|app| app.apply_graphics_benchmark(quality))
+        let options: Vec<(String, String)> = options
+            .iter_shared()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        let options: Vec<(&str, &str)> = options
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        self.command(|app| app.apply_graphics_benchmark(quality, &options))
     }
 
     /// The graphics options a rider may set apart from the preset (R90): option name → the
