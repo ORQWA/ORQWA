@@ -3,7 +3,7 @@
 2026-12-05, dev container on x86-64 Linux, software Vulkan (lavapipe), Godot 4.7.2, a 1280 × 720
 window. Occlusion culling runs on the CPU, so the draw calls and primitives counted here are
 what a GPU would be given; the frame times under software rendering say nothing and are not
-shown. ADR 0046, step 4.
+shown. ADR 0047, step 4.
 
 ## Conditions
 
@@ -46,7 +46,7 @@ ground or a street mesh rarely goes; the trees' and buildings' 160 m cells do.
 
 At Low the world file gives the GPU 3 to 6.7 million primitives a frame against the course's
 0.4 to 0.6 million at the same places: its trees keep 2,152 to 2,408 triangles to 70 m, then a
-56-triangle card to the view's end, and its ground cover is 309,000 cards. That is ADR 0046's
+56-triangle card to the view's end, and its ground cover is 309,000 cards. That is ADR 0047's
 step 3 (impostors and an intermediate level), measured here before it is done.
 
 ## What is not measured here
