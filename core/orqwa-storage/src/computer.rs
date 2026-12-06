@@ -64,7 +64,7 @@ pub struct PhoneRemote {
 /// values it takes. An option left unset follows the preset ("auto"); the app turns the values
 /// into engine settings.
 pub const GRAPHICS_OPTIONS: &[(&str, &[&str])] = &[
-    ("shadows", &["low", "medium", "high", "ultra"]),
+    ("shadows", &["off", "low", "medium", "high", "ultra"]),
     ("ambient_occlusion", &["off", "on"]),
     ("reflections", &["off", "on"]),
     ("bloom", &["off", "on"]),
@@ -72,7 +72,7 @@ pub const GRAPHICS_OPTIONS: &[(&str, &[&str])] = &[
     ("tree_density", &["low", "medium", "high", "ultra"]),
     ("grass", &["off", "near", "medium", "far"]),
     ("antialiasing", &["off", "fxaa", "msaa_2x", "msaa_4x"]),
-    ("render_scale", &["50", "67", "77", "85", "100"]),
+    ("render_scale", &["33", "40", "50", "67", "77", "85", "100"]),
     ("fps_limit", &["unlimited", "30", "60", "90", "120", "144"]),
     ("vsync", &["off", "on"]),
 ];
@@ -451,6 +451,14 @@ mod tests {
             "all follow the preset at first"
         );
 
+        assert!(
+            set_graphics_option(&file, "shadows", "off").unwrap(),
+            "shadows can be turned off for tablets and integrated GPUs"
+        );
+        assert!(
+            set_graphics_option(&file, "render_scale", "33").unwrap(),
+            "a third of the pixels for 4K displays"
+        );
         assert!(set_graphics_option(&file, "shadows", "ultra").unwrap());
         assert!(set_graphics_option(&file, "fps_limit", "60").unwrap());
         set_graphics_quality(&file, GraphicsQuality::Low).unwrap();
