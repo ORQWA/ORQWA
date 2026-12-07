@@ -37,6 +37,10 @@ uniform float haze_sky = 0.25;
 // further still, so it takes on as much haze as the far land and does not show as a band of
 // another colour (R335, #717). 0 leaves the sky there as hazy as above the horizon.
 uniform float haze_far_land : hint_range(0.0, 1.0) = 0.0;
+// How high above the horizon the far land's haze fades out, in radians of elevation (about a
+// degree). The haze below the horizon is darker than the sky just above it, which is seen through
+// the most air; fading out over this much sky, it meets the sky in a gradient, not an edge (R336).
+const float HAZE_RISE = 0.02;
 
 const float PLANET = 6360e3;
 const float ATMOSPHERE = 6420e3;
@@ -108,23 +112,35 @@ vec2 towards_sun(vec3 origin, vec3 sun) {
 	return depth;
 }
 
-// The light the atmosphere scatters towards the eye along `dir`.
+// The light the atmosphere scatters towards the eye along `dir`. A ray near the horizon crosses
+// some 870 km of air, most of it thin: the steps lengthen with the square of the distance, so the
+// dense air near the eye is sampled finely, and each step's light is dimmed by the air up to its
+// middle. Even steps 72 km long, dimmed to their far end, took most of the blue out of the sky
+// just above the horizon and drew a dark, warm line along it (#760); even steps also passed over
+// much of the hazy low air near the eye, darkening the sky round a high sun. With the sun 25° up
+// or more, the sky is now within 7 % of a fine integration everywhere, at the same cost.
 vec3 atmosphere(vec3 dir, vec3 sun) {
 	vec3 origin = vec3(0.0, PLANET + 500.0, 0.0);
 	float length_to_top = to_sphere(origin, dir, ATMOSPHERE);
-	float step_length = length_to_top / 12.0;
 	vec2 depth = vec2(0.0);
 	vec3 rayleigh = vec3(0.0);
 	vec3 mie = vec3(0.0);
 	for (int i = 0; i < 12; i++) {
-		vec3 point = origin + dir * (float(i) + 0.5) * step_length;
+		float start = float(i) / 12.0;
+		float end = float(i + 1) / 12.0;
+		float middle = (float(i) + 0.5) / 12.0;
+		float step_length = (end * end - start * start) * length_to_top;
+		vec3 point = origin + dir * middle * middle * length_to_top;
 		float height = length(point) - PLANET;
 		vec2 here = vec2(exp(-height / RAYLEIGH_HEIGHT), exp(-height / MIE_HEIGHT)) * step_length;
-		depth += here;
+		vec2 to_middle = depth + here * 0.5;
 		vec2 to_sun = towards_sun(point, sun);
-		vec3 through = exp(-(RAYLEIGH * (depth.x + to_sun.x) + MIE * 1.1 * (depth.y + to_sun.y)));
+		vec3 through = exp(
+			-(RAYLEIGH * (to_middle.x + to_sun.x) + MIE * 1.1 * (to_middle.y + to_sun.y))
+		);
 		rayleigh += through * here.x;
 		mie += through * here.y;
+		depth += here;
 	}
 	float mu = dot(dir, sun);
 	float rayleigh_phase = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
@@ -214,17 +230,17 @@ void sky() {
 			}
 			vec3 sky_light = colour;
 			float haze_amount = haze_sky;
-			if (dir.y < 0.0) {
-				// Below the horizon the haze takes the sky's light from the radiance cubemap, as the
-				// engine's fog does for the far land. The fog reads it blurred, upper sky and ground
-				// together, at roughness levels a sky shader cannot read; this cubemap's level 6
-				// (4 texels a face at the default radiance size) blurs as much: the far land's edge
-				// was within 1 ΔE of the sky beyond it in renders, at every time of day, on Forward+
-				// and Mobile. The step at the horizon is softened over a few pixels only: the far
-				// land meets the sky as sharply.
-				float below = smoothstep(0.0, 0.003, -dir.y);
-				sky_light = mix(colour, textureLod(RADIANCE, dir, 6.0).rgb, below);
-				haze_amount = mix(haze_sky, max(haze_sky, haze_far_land), below);
+			// The far land's haze: all of it below the horizon, fading out over the lowest degree
+			// of sky above it, so the sky meets the haze without an edge (R336, #760).
+			float far = 1.0 - smoothstep(0.0, HAZE_RISE, dir.y);
+			if (far > 0.0) {
+				// The far land's haze takes the sky's light from the radiance cubemap, as the
+				// engine's fog does. The fog reads it blurred, upper sky and ground together, at
+				// roughness levels a sky shader cannot read; this cubemap's level 6 (4 texels a face
+				// at the default radiance size) blurs as much: the far land's edge was within 1 ΔE of
+				// the sky beyond it in renders, at every time of day, on Forward+ and Mobile.
+				sky_light = mix(colour, textureLod(RADIANCE, dir, 6.0).rgb, far);
+				haze_amount = mix(haze_sky, max(haze_sky, haze_far_land), far);
 			}
 			vec3 haze = mix(haze_color, sky_light, haze_aerial) + scatter;
 			colour = mix(colour, haze, haze_amount);

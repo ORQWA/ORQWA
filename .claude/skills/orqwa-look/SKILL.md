@@ -153,7 +153,10 @@ edge. Keep entrances and the inner walking strip clear; review their ground cont
 - **Shaders:** Godot spatial shaders sampling the baked maps; `NORMAL_MAP` for normal maps;
   instance colour multiplies a neutral albedo; distance fades fine detail to avoid shimmer.
 - **Light and sky:** one `DirectionalLight3D` (`light.sun`), soft shadows, SSAO from Medium up,
-  a physical sky, fog by time of day and weather.
+  a physical sky, fog by time of day and weather. From high up the sky gets lighter down to the
+  horizon and fades into the haze below it without a line or an edge (R336); the atmosphere's
+  steps lengthen with distance, as even ones darkened the horizon. `sky_render_smoke.gd`
+  checks it.
 - **Kept worlds** (R101): a change to what `core/orqwa-world` builds raises
   `orqwa_world::GENERATOR`, so courses whose worlds are kept offer to regenerate them; shader-
   or model-only changes need nothing. Changing what the shaders read from world data (vertex
