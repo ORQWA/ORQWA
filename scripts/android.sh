@@ -21,6 +21,7 @@ docker run --rm \
     -e ORQWA_BRANCH="$branch" \
     -e ORQWA_ANDROID_EXPORT \
     -e ORQWA_ANDROID_UNSIGNED \
+    -e ORQWA_ANDROID_TEST_LOOP \
     -v "$root:/workspaces/orqwa" \
     -v orqwa-cargo-registry:/usr/local/cargo/registry \
     -v orqwa-target:/workspaces/orqwa/core/target \
