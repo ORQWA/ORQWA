@@ -682,10 +682,11 @@ for updates:
       "gts7lwifi,33 gts9wifi,34 tangorpro,33"
   ```
 
-  It runs wherever `gcloud` is signed in to a Google Cloud project with Firebase, the Cloud
-  Testing and Cloud Tool Results APIs and a bucket for the results; the account needs Test
-  Lab's admin role and the bucket's. Physical devices are billed per minute beyond a daily free
-  allowance, and Low part by part is the longest scenario.
+  It runs wherever `gcloud` is signed in to a Google Cloud project with Firebase on the
+  pay-as-you-go Blaze plan (a results bucket of one's own needs it), the Cloud Testing and Cloud
+  Tool Results APIs and a bucket for the results; the account needs Test Lab's admin role
+  (`roles/cloudtestservice.testAdmin`) and access to the bucket. Physical devices are billed
+  per minute beyond a daily free allowance, and Low part by part is the longest scenario.
 
 **On a Mac, another commit.** Release builds take neither `-s` nor `--main-pack`. So `scripts/perf/pack.sh`
 exports the project's resource pack in the container with the tool as its main loop, and
