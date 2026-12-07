@@ -163,8 +163,10 @@ static func _ribbons(lines: Array[Dictionary], scale: Transform2D) -> ArrayMesh:
 	var colours: PackedColorArray = PackedColorArray()
 	var indices: PackedInt32Array = PackedInt32Array()
 	for line: Dictionary in lines:
-		var points: PackedVector2Array = scale * (line["points"] as PackedVector2Array)
-		var half: float = float(line["width"]) / 2.0
+		var metres: PackedVector2Array = line["points"]
+		var points: PackedVector2Array = scale * metres
+		var width: float = line["width"]
+		var half: float = width / 2.0
 		var colour: Color = line["color"]
 		for segment: int in points.size() - 1:
 			var along: Vector2 = points[segment + 1] - points[segment]
