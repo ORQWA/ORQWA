@@ -6,7 +6,9 @@
 # dist/ORQWA-android-arm64.apk. ORQWA_ANDROID_UNSIGNED=1 stops before signing, as CI does: it
 # signs in a job of its own (scripts/sign-android.sh), so the release key is never present while
 # a build runs third-party code. ORQWA_ANDROID_EXPORT=release exports Godot's release build
-# rather than its debug build, for releases.
+# rather than its debug build, for releases. ORQWA_ANDROID_TEST_LOOP=1 builds instead the APK
+# Firebase Test Lab measures frames with (scripts/perf/testlab.sh, android/test_loop.py), as
+# dist/ORQWA-android-arm64-testloop.apk: never one for riders.
 # The project itself stays as it is: Android's texture formats alone would re-import every
 # texture into the committed .import files.
 # Usage: scripts/android.sh scripts/build-android.sh [debug|release]
@@ -68,6 +70,11 @@ templates="/root/.local/share/godot/export_templates/$(godot --version | cut -d.
 unzip -q "$templates/android_source.zip" -d "$stage/app/android/build"
 cp "$templates/version.txt" "$stage/app/android/.build_version"
 touch "$stage/app/android/build/.gdignore"
+apk_name=ORQWA-android-arm64
+if [ "${ORQWA_ANDROID_TEST_LOOP:-}" = 1 ]; then
+    python3 "$root/android/test_loop.py" "$stage/app/android/build"
+    apk_name=ORQWA-android-arm64-testloop
+fi
 btleplug="$(cargo metadata --format-version 1 --manifest-path "$root/core/Cargo.toml" |
     python3 -c 'import json, os, sys
 for p in json.load(sys.stdin)["packages"]:
@@ -82,8 +89,8 @@ cp "$stage/plugin/build/outputs/aar/orqwa-android-release.aar" \
 
 godot --headless --path "$stage/app" --import >/dev/null 2>&1 || true
 mkdir -p "$root/dist"
-unsigned="$root/dist/ORQWA-android-arm64-unsigned.apk"
-apk="$root/dist/ORQWA-android-arm64.apk"
+unsigned="$root/dist/$apk_name-unsigned.apk"
+apk="$root/dist/$apk_name.apk"
 rm -f "$unsigned" "$apk"
 # The export preset leaves the APK unsigned (package/signed=false).
 godot --headless --path "$stage/app" "--export-$export_kind" "Android" "$unsigned"

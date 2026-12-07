@@ -50,6 +50,9 @@ public class OrqwaAndroid extends GodotPlugin {
     /** The request for "Photos and videos", told apart from Bluetooth's in the answer. */
     private static final int VIDEOS = 2;
 
+    /** How Firebase Test Lab's game-loop tests start ORQWA (scripts/perf/testlab.sh). */
+    private static final String TEST_LOOP = "com.google.intent.action.TEST_LOOP";
+
     /** An update waiting for the rider to allow ORQWA to install apps. */
     private String pendingUpdate;
 
@@ -108,6 +111,10 @@ public class OrqwaAndroid extends GodotPlugin {
         } else {
             activity.getApplicationContext().registerReceiver(updateStatus, status);
         }
+        // Measuring needs no trainer, and Android's prompt would pause the frames being measured.
+        if (testLoopScenario(activity) > 0) {
+            return null;
+        }
         String[] bluetooth = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 ? new String[] {Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT}
                 : new String[] {Manifest.permission.ACCESS_FINE_LOCATION};
@@ -138,6 +145,45 @@ public class OrqwaAndroid extends GodotPlugin {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * The game-loop scenario Firebase Test Lab started ORQWA with, which the frame measurer turns
+     * into its settings (app/tools/measuring.gd); 0 when ORQWA was opened any other way. Any app
+     * may send the intent, so only Test Lab's own devices count: they say so in a system setting.
+     */
+    @UsedByGodot
+    public int testLoopScenario() {
+        Activity activity = getActivity();
+        return activity == null ? 0 : testLoopScenario(activity);
+    }
+
+    private static int testLoopScenario(Activity activity) {
+        Intent intent = activity.getIntent();
+        // An ordinary start never reads the setting: should a device's Android refuse it, the
+        // rider's ORQWA still opens.
+        if (intent == null || !TEST_LOOP.equals(intent.getAction())) {
+            return 0;
+        }
+        try {
+            String testLab =
+                    Settings.System.getString(activity.getContentResolver(), "firebase.test.lab");
+            return "true".equals(testLab) ? intent.getIntExtra("scenario", 0) : 0;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Where the frame measurer writes in a Test Lab run: a folder of ORQWA's app-specific
+     * external storage, which the test pulls back (`--directories-to-pull`); empty where that
+     * storage is not ready.
+     */
+    @UsedByGodot
+    public String testLoopFolder() {
+        Activity activity = getActivity();
+        File folder = activity == null ? null : activity.getExternalFilesDir("perf");
+        return folder == null ? "" : folder.getAbsolutePath();
     }
 
     /**
