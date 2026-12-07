@@ -140,7 +140,9 @@ func _light() -> void:
 	var sky: ShaderMaterial = _world.get("_sky")
 	var environment: Environment = _world.get("_environment")
 	var haze: Color = sky.get_shader_parameter("haze_color")
-	_check(haze.is_equal_approx(environment.fog_light_color), "the sky takes the world's fog colour")
+	_check(
+		haze.is_equal_approx(environment.fog_light_color), "the sky takes the world's fog colour"
+	)
 	var far_land: float = sky.get_shader_parameter("haze_far_land")
 	_check(
 		is_equal_approx(far_land, 1.0 - exp(-environment.fog_density * RideWorld.HORIZON_RANGE)),

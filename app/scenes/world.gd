@@ -901,9 +901,7 @@ static func _held(key: Key) -> float:
 func copy_haze_to_sky() -> void:
 	_sky.set_shader_parameter("haze_color", _environment.fog_light_color)
 	_sky.set_shader_parameter("haze_sun_scatter", _environment.fog_sun_scatter)
-	_sky.set_shader_parameter(
-		"haze_far_land", 1.0 - exp(-_environment.fog_density * HORIZON_RANGE)
-	)
+	_sky.set_shader_parameter("haze_far_land", 1.0 - exp(-_environment.fog_density * HORIZON_RANGE))
 
 
 ## Fog lying in the low ground of the route (#103): thick on mornings, a trace at midday, and

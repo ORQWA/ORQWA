@@ -1,5 +1,6 @@
 extends SceneTree
-## Season selection, compatibility with earlier ride options, and independent conditions (R154).
+## Season selection, compatibility with earlier ride options, and independent conditions (R154);
+## the sky's haze in every time of day and weather (R335).
 
 var _failed: bool = false
 
@@ -34,6 +35,7 @@ func _run() -> void:
 	_spring()
 	_autumn()
 	_clothing()
+	_haze()
 	if not _failed:
 		print("SEASONS SMOKE TEST PASSED")
 	quit(1 if _failed else 0)
@@ -47,6 +49,34 @@ func _check(ok: bool, message: String) -> void:
 
 func _new_world() -> RideWorld:
 	return (load("res://scenes/world.tscn") as PackedScene).instantiate() as RideWorld
+
+
+## The sky's haze is the fog's: seen from high up, the sky below the horizon is as hazy as the far
+## land at the end of the view, at any time of day and in any weather, and without fog it stays as
+## hazy as above the horizon.
+func _haze() -> void:
+	var world: RideWorld = _new_world()
+	root.add_child(world)
+	var sky: ShaderMaterial = world.get("_sky")
+	var environment: Environment = world.get("_environment")
+	for time: String in ["Morning", "Midday", "Evening"]:
+		for weather: String in ["Clear", "Cloudy", "Hazy", "Rain"]:
+			world.apply_conditions(time, weather)
+			var colour: Color = sky.get_shader_parameter("haze_color")
+			var far_land: float = sky.get_shader_parameter("haze_far_land")
+			_check(
+				colour.is_equal_approx(environment.fog_light_color),
+				"the sky's haze has the fog's colour: %s %s" % [time, weather]
+			)
+			_check(
+				far_land > 0.95,
+				"the far land fades into the haze: %s %s %s" % [time, weather, far_land]
+			)
+	environment.fog_density = 0.0
+	world.copy_haze_to_sky()
+	var none: float = sky.get_shader_parameter("haze_far_land")
+	_check(is_zero_approx(none), "no fog, no haze below the horizon: %s" % none)
+	world.free()
 
 
 func _small_plants() -> void:
