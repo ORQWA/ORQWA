@@ -6,8 +6,7 @@
 # screenshots. Runs wherever gcloud is signed in to the project, not in the container:
 #   PROJECT=<project> BUCKET=<bucket> scripts/perf/testlab.sh <apk> [scenarios] [devices]
 # scenarios, comma-separated: 1 Low part by part, 2 Medium, 3 High, 4 Ultra; 1 unless given. Each
-# runs as a test of its own on a fresh install (several in one test were seen to start at once
-# with a single-instance activity like Godot's). devices,
+# runs as a test of its own, on a fresh install with its own results. devices,
 # space-separated model,version pairs from `gcloud firebase test android models list`;
 # gts7lwifi,33 (Galaxy Tab S7) unless given. GCLOUD names the gcloud to run. The results go to
 # OUT_DIR/testlab (screenshots/perf unless set), and every device's samples are added to
@@ -15,7 +14,7 @@
 set -eu
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-apk="${1:?the APK to measure, such as a CI run's ORQWA-android-arm64.apk}"
+apk="${1:?the Test Lab APK, dist/ORQWA-android-arm64-testloop.apk (ORQWA_ANDROID_TEST_LOOP=1)}"
 scenarios="${2:-1}"
 devices="${3:-gts7lwifi,33}"
 project="${PROJECT:?the Google Cloud project with Test Lab}"

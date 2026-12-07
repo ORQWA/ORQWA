@@ -668,9 +668,12 @@ for updates:
 - **macOS**: `scripts/perf/mac.sh - branch` with the same settings measures the installed app
   directly. A pack (below) is needed only to measure another commit's GDScript.
 
-- **Android devices in Firebase Test Lab**, an APK as it is, such as a CI run's: Android passes no
-  environment to an app, so a Test Lab game-loop test starts ORQWA with a scenario number
-  instead, and `measuring.gd` gives each its settings. Every scenario rides the sample course
+- **Android devices in Firebase Test Lab**: Android passes no environment to an app, so a Test
+  Lab game-loop test starts ORQWA with a scenario number instead, and `measuring.gd` gives each
+  its settings. Test Lab needs an APK built for it, which riders never get: Godot's launcher
+  alias removed and its activity started as a standard one (`android/test_loop.py`).
+  `ORQWA_ANDROID_EXPORT=release ORQWA_ANDROID_TEST_LOOP=1 scripts/android.sh scripts/build-android.sh release`
+  builds it as `dist/ORQWA-android-arm64-testloop.apk`, with the release build riders get. Every scenario rides the sample course
   of a fresh profile (an unset `COURSE`) at 2, 9 and 16 km: 1 Low with `TAKE=floor,interface,kinds,effects`,
   2 Medium, 3 High and 4 Ultra. ORQWA acts on the scenario only on Test Lab's own devices.
   `scripts/perf/testlab.sh` runs each scenario on the devices asked for, downloads what the
@@ -678,7 +681,7 @@ for updates:
   the samples to `screenshots/perf/frames.csv`, labelled by device and scenario:
 
   ```sh
-  PROJECT=<project> BUCKET=<bucket> scripts/perf/testlab.sh ORQWA-android-arm64.apk 1,4 \
+  PROJECT=<project> BUCKET=<bucket> scripts/perf/testlab.sh dist/ORQWA-android-arm64-testloop.apk 1,4 \
       "gts7lwifi,33 gts9wifi,34 tangorpro,33"
   ```
 
