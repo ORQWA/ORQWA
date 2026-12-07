@@ -5,8 +5,10 @@ extends Control
 ##
 ## The map itself (land, rivers, roads and the route) is drawn once at the view's scale and then
 ## only moved and turned as the rider goes: drawing a city's thousands of lines anew every frame
-## held whole courses to ten frames a second. The rider, ghost and north mark are drawn over it
-## every frame.
+## held whole courses to ten frames a second. The lines are one mesh: drawn each as a polyline,
+## every one stayed a draw call of its own in every frame (a world's own map of 27,000 roads and
+## streams, 9,800 calls a frame, a third of the frame on every preset alike). The rider, ghost
+## and north mark are drawn over it every frame.
 
 ## A simulated ride's rider should jump to `position_m` (metres east/north of the start, #53).
 signal jump_requested(position_m: Vector2)
@@ -47,6 +49,8 @@ var _heading: float = 0.0
 ## The land around the whole route, its rivers and roads over it, then the corridor in detail.
 var _land: ArrayMesh
 var _lines: Array[Dictionary] = []
+## The lines as ribbons at `_map_scale`, one mesh (`_ribbons`).
+var _line_mesh: ArrayMesh
 var _corridor: ArrayMesh
 var _background: Color = Color(0.15, 0.17, 0.16)
 var _follow: bool = true
@@ -144,8 +148,53 @@ func _draw() -> void:
 ## size changed.
 func _redraw_map() -> void:
 	_map_scale = Transform2D().scaled(_view().get_scale())
+	_line_mesh = _ribbons(_lines, _map_scale)
 	_map.queue_redraw()
 	_place_map()
+
+
+## The lines (`points` in metres, `width` in pixels, `color`) as one mesh of ribbons, scaled by
+## `scale` into pixels: a quad a segment, each reaching half a width past its ends so the
+## joins close; null without lines.
+static func _ribbons(lines: Array[Dictionary], scale: Transform2D) -> ArrayMesh:
+	if lines.is_empty() or is_zero_approx(scale.x.x):
+		return null
+	var vertices: PackedVector2Array = PackedVector2Array()
+	var colours: PackedColorArray = PackedColorArray()
+	var indices: PackedInt32Array = PackedInt32Array()
+	for line: Dictionary in lines:
+		var metres: PackedVector2Array = line["points"]
+		var points: PackedVector2Array = scale * metres
+		var width: float = line["width"]
+		var half: float = width / 2.0
+		var colour: Color = line["color"]
+		for segment: int in points.size() - 1:
+			var along: Vector2 = points[segment + 1] - points[segment]
+			var length: float = along.length()
+			if length < 0.01:
+				continue
+			along /= length
+			var side: Vector2 = Vector2(-along.y, along.x) * half
+			var from: Vector2 = points[segment] - along * half
+			var to: Vector2 = points[segment + 1] + along * half
+			var first: int = vertices.size()
+			vertices.append_array(
+				PackedVector2Array([from + side, to + side, to - side, from - side])
+			)
+			colours.append_array(PackedColorArray([colour, colour, colour, colour]))
+			indices.append_array(
+				PackedInt32Array([first, first + 1, first + 2, first, first + 2, first + 3])
+			)
+	if vertices.is_empty():
+		return null
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_COLOR] = colours
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 ## Moves and turns the map drawn at `_map_scale` to where the view has it now: the view is that
@@ -162,11 +211,8 @@ func _draw_map() -> void:
 		return
 	if _land != null:
 		_map.draw_mesh(_land, null, _map_scale)
-	for line: Dictionary in _lines:
-		var points: PackedVector2Array = line["points"]
-		var width: float = line["width"]
-		var color: Color = line["color"]
-		_map.draw_polyline(_map_scale * points, color, width, true)
+	if _line_mesh != null:
+		_map.draw_mesh(_line_mesh, null)
 	if _corridor != null:
 		_map.draw_mesh(_corridor, null, _map_scale)
 	if _track.size() >= 2:
