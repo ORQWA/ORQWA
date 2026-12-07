@@ -32,6 +32,11 @@ uniform vec3 haze_color : source_color = vec3(0.8, 0.85, 0.9);
 uniform float haze_aerial = 0.6;
 uniform float haze_sun_scatter = 0.0;
 uniform float haze_sky = 0.25;
+// How much of the haze lies over the far land at the end of the view, copied by the world. From
+// high up the sky shows below the horizon, beyond where the far land ends; it stands in for land
+// further still, so it takes on as much haze as the far land and does not show as a band of
+// another colour (#717). 0 leaves the sky there as hazy as above the horizon.
+uniform float haze_far_land : hint_range(0.0, 1.0) = 0.0;
 
 const float PLANET = 6360e3;
 const float ATMOSPHERE = 6420e3;
@@ -207,7 +212,15 @@ void sky() {
 			if (haze_sun_scatter > 0.001) {
 				haze += LIGHT0_COLOR * LIGHT0_ENERGY * pow(max(mu, 0.0), 8.0) * PI * haze_sun_scatter;
 			}
-			colour = mix(colour, haze, haze_sky);
+			// The haze mixes the backdrop's ground colour in below the horizon as the engine's fog
+			// mixes in the radiance cubemap's, so the two come out alike. The step at the horizon
+			// is softened over a few pixels only: the far land meets the sky as sharply.
+			float haze_amount = haze_sky;
+			if (dir.y < 0.0) {
+				float below = smoothstep(0.0, 0.003, -dir.y);
+				haze_amount = mix(haze_sky, max(haze_sky, haze_far_land), below);
+			}
+			colour = mix(colour, haze, haze_amount);
 		}
 		COLOR = colour;
 	}

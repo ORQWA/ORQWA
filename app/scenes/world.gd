@@ -386,9 +386,7 @@ func apply_conditions(time_of_day: String, weather: String) -> void:
 	_environment.fog_light_color = sky_horizon
 	# A low sun lights the haze from its side.
 	_environment.fog_sun_scatter = LOW_SUN_SCATTER if elevation < 20.0 else 0.0
-	# The sky hazes itself, the engine's fog left out of its passes (sky.gdshader).
-	_sky.set_shader_parameter("haze_color", _environment.fog_light_color)
-	_sky.set_shader_parameter("haze_sun_scatter", _environment.fog_sun_scatter)
+	copy_haze_to_sky()
 	_apply_valley_fog()
 	var raining: float = 1.0 if weather == "Rain" else 0.0
 	UrbanSurfaces.set_conditions(raining, sky_horizon)
@@ -895,6 +893,17 @@ func _fly(delta: float) -> void:
 ## 1 while `key` is held, else 0.
 static func _held(key: Key) -> float:
 	return 1.0 if Input.is_physical_key_pressed(key) else 0.0
+
+
+## Gives the sky the haze of the environment's fog: the sky hazes itself, the engine's fog left
+## out of its passes (sky.gdshader). Below the horizon it takes on as much haze as the far land at
+## the end of the view (#717).
+func copy_haze_to_sky() -> void:
+	_sky.set_shader_parameter("haze_color", _environment.fog_light_color)
+	_sky.set_shader_parameter("haze_sun_scatter", _environment.fog_sun_scatter)
+	_sky.set_shader_parameter(
+		"haze_far_land", 1.0 - exp(-_environment.fog_density * HORIZON_RANGE)
+	)
 
 
 ## Fog lying in the low ground of the route (#103): thick on mornings, a trace at midday, and
