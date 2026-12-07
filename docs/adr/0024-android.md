@@ -335,3 +335,17 @@ to ORQWA.
 - **Unchanged.** The release key and its alias, and the signature: scheme v2 only, as Godot's
   Gradle build signed 0.7.0, so riders' updates install as before. A tag's APK is still
   Godot's release export and every other build its debug export.
+
+## Amendment 2026-12-07: an APK for Firebase Test Lab
+
+Frame measurements on tablets run in Firebase Test Lab's game-loop tests
+(`scripts/perf/testlab.sh`, docs/development.md#measuring-frame-rate). Riders' APKs cannot
+take those tests, for two reasons in Godot 4.7's build template. While its `GodotAppLauncher`
+activity-alias exists, Test Lab finds no TEST_LOOP filter (TEST_LOOP_INTENT_FILTER_NOT_FOUND).
+And `GodotApp`'s `singleInstancePerTask` answers Test Lab's start at once, which ends the test
+before anything is measured. Removing the alias from riders' APKs would break their home-screen
+shortcuts at the next update. So `ORQWA_ANDROID_TEST_LOOP=1 scripts/build-android.sh` builds a
+separate APK, `dist/ORQWA-android-arm64-testloop.apk`, for Test Lab's devices only. In it,
+`android/test_loop.py` exports `GodotApp`, makes it a standard activity and removes the alias,
+and the addon gives `GodotApp` the launcher and TEST_LOOP filters. Riders' APKs keep Godot's
+template unchanged and have no TEST_LOOP filter.
