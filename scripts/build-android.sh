@@ -68,6 +68,7 @@ templates="/root/.local/share/godot/export_templates/$(godot --version | cut -d.
 unzip -q "$templates/android_source.zip" -d "$stage/app/android/build"
 cp "$templates/version.txt" "$stage/app/android/.build_version"
 touch "$stage/app/android/build/.gdignore"
+python3 "$root/android/export_activity.py" "$stage/app/android/build"
 btleplug="$(cargo metadata --format-version 1 --manifest-path "$root/core/Cargo.toml" |
     python3 -c 'import json, os, sys
 for p in json.load(sys.stdin)["packages"]:
