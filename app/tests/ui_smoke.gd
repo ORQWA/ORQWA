@@ -31,6 +31,7 @@ func _run() -> void:
 	await _overlay()
 	_overlay_size()
 	await _clouds()
+	await _haze()
 	if not _failed:
 		print("UI SMOKE TEST PASSED")
 	quit(1 if _failed else 0)
@@ -952,6 +953,36 @@ func _clouds() -> void:
 	)
 	_check(is_equal_approx(covers[2], 1.0), "a closed cover in rain: %s" % [covers])
 	_check(greys[0] == 0.0 and greys[2] > greys[1], "greyer as it clouds over: %s" % [greys])
+	main.queue_free()
+
+
+## The sky's haze is the fog's (R335): seen from high up, the sky below the horizon is as hazy as
+## the far land at the end of the view, at any time of day and in any weather, and without fog it
+## stays as hazy as above the horizon.
+func _haze() -> void:
+	var main: Control = (load(MAIN_SCENE) as PackedScene).instantiate()
+	root.add_child(main)
+	await process_frame
+	var world: RideWorld = main.get_node("World")
+	var sky: ShaderMaterial = world.get("_sky")
+	var environment: Environment = world.get("_environment")
+	for time: String in ["Morning", "Midday", "Evening"]:
+		for weather: String in ["Clear", "Cloudy", "Hazy", "Rain"]:
+			world.apply_conditions(time, weather)
+			var colour: Color = sky.get_shader_parameter("haze_color")
+			var far_land: float = sky.get_shader_parameter("haze_far_land")
+			_check(
+				colour.is_equal_approx(environment.fog_light_color),
+				"the sky's haze has the fog's colour: %s %s" % [time, weather]
+			)
+			_check(
+				far_land > 0.95,
+				"the far land fades into the haze: %s %s %s" % [time, weather, far_land]
+			)
+	environment.fog_density = 0.0
+	world.copy_haze_to_sky()
+	var none: float = sky.get_shader_parameter("haze_far_land")
+	_check(is_zero_approx(none), "no fog, no haze below the horizon: %s" % none)
 	main.queue_free()
 
 

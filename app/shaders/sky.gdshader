@@ -35,7 +35,7 @@ uniform float haze_sky = 0.25;
 // How much of the haze lies over the far land at the end of the view, copied by the world. From
 // high up the sky shows below the horizon, beyond where the far land ends; it stands in for land
 // further still, so it takes on as much haze as the far land and does not show as a band of
-// another colour (#717). 0 leaves the sky there as hazy as above the horizon.
+// another colour (R335, #717). 0 leaves the sky there as hazy as above the horizon.
 uniform float haze_far_land : hint_range(0.0, 1.0) = 0.0;
 
 const float PLANET = 6360e3;

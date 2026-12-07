@@ -136,6 +136,16 @@ func _light() -> void:
 	_check(is_equal_approx(sun.light_energy, 1.5), "the rider's time and weather leave it")
 	var rain: GPUParticles3D = _world.get_node("Camera/Rain")
 	_check(not rain.emitting, "no rain in a world file's world")
+	# Its fog hazes the sky too, below the horizon as much as its far land (R335).
+	var sky: ShaderMaterial = _world.get("_sky")
+	var environment: Environment = _world.get("_environment")
+	var haze: Color = sky.get_shader_parameter("haze_color")
+	_check(haze.is_equal_approx(environment.fog_light_color), "the sky takes the world's fog colour")
+	var far_land: float = sky.get_shader_parameter("haze_far_land")
+	_check(
+		is_equal_approx(far_land, 1.0 - exp(-environment.fog_density * RideWorld.HORIZON_RANGE)),
+		"the sky below the horizon is as hazy as the world's far land: %s" % far_land
+	)
 
 
 func _options() -> void:
