@@ -668,6 +668,25 @@ for updates:
 - **macOS**: `scripts/perf/mac.sh - branch` with the same settings measures the installed app
   directly. A pack (below) is needed only to measure another commit's GDScript.
 
+- **Android devices in Firebase Test Lab**, an APK as it is, such as a CI run's: Android passes no
+  environment to an app, so a Test Lab game-loop test starts ORQWA with a scenario number
+  instead, and `measuring.gd` gives each its settings. Every scenario rides the sample course
+  of a fresh profile (an unset `COURSE`) at 2, 9 and 16 km: 1 Low with `TAKE=floor,interface,kinds,effects`,
+  2 Medium, 3 High and 4 Ultra. ORQWA acts on the scenario only on Test Lab's own devices.
+  `scripts/perf/testlab.sh` runs each scenario on the devices asked for, downloads what the
+  tests left (frames.csv, screenshots, logcat, video) to `screenshots/perf/testlab/` and adds
+  the samples to `screenshots/perf/frames.csv`, labelled by device and scenario:
+
+  ```sh
+  PROJECT=<project> BUCKET=<bucket> scripts/perf/testlab.sh ORQWA-android-arm64.apk 1,4 \
+      "gts7lwifi,33 gts9wifi,34 tangorpro,33"
+  ```
+
+  It runs wherever `gcloud` is signed in to a Google Cloud project with Firebase, the Cloud
+  Testing and Cloud Tool Results APIs and a bucket for the results; the account needs Test
+  Lab's admin role and the bucket's. Physical devices are billed per minute beyond a daily free
+  allowance, and Low part by part is the longest scenario.
+
 **On a Mac, another commit.** Release builds take neither `-s` nor `--main-pack`. So `scripts/perf/pack.sh`
 exports the project's resource pack in the container with the tool as its main loop, and
 `scripts/perf/mac.sh` runs a copy of the installed app in `/tmp` with that pack, an ad-hoc

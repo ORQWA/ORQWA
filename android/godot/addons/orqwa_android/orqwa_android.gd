@@ -34,6 +34,20 @@ class OrqwaAndroidExport:
 	func _get_android_libraries(_platform: EditorExportPlatform, _debug: bool) -> PackedStringArray:
 		return PackedStringArray(["orqwa_android/bin/orqwa-android-release.aar"])
 
+	# Firebase Test Lab's game-loop tests start ORQWA with this intent to measure frames
+	# (scripts/perf/testlab.sh). Test Lab looks for it on the activity itself and ignores an
+	# activity-alias; the plugin acts on it only on Test Lab's devices (testLoopScenario).
+	func _get_android_manifest_activity_element_contents(
+		_platform: EditorExportPlatform, _debug: bool
+	) -> String:
+		return """
+			<intent-filter>
+				<action android:name="com.google.intent.action.TEST_LOOP" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<data android:mimeType="application/javascript" />
+			</intent-filter>
+"""
+
 	# HTTPS's certificate checks through Android: rustls-platform-verifier's Java part, in the
 	# version Cargo.lock names (written beside this script by the build), from its own archive.
 	func _get_android_dependencies(
