@@ -111,6 +111,10 @@ public class OrqwaAndroid extends GodotPlugin {
         } else {
             activity.getApplicationContext().registerReceiver(updateStatus, status);
         }
+        // Measuring needs no trainer, and Android's prompt would pause the frames being measured.
+        if (testLoopScenario(activity) > 0) {
+            return null;
+        }
         String[] bluetooth = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 ? new String[] {Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT}
                 : new String[] {Manifest.permission.ACCESS_FINE_LOCATION};
@@ -151,16 +155,23 @@ public class OrqwaAndroid extends GodotPlugin {
     @UsedByGodot
     public int testLoopScenario() {
         Activity activity = getActivity();
-        if (activity == null) {
-            return 0;
-        }
+        return activity == null ? 0 : testLoopScenario(activity);
+    }
+
+    private static int testLoopScenario(Activity activity) {
         Intent intent = activity.getIntent();
-        boolean testLab = "true".equals(
-                Settings.System.getString(activity.getContentResolver(), "firebase.test.lab"));
-        if (!testLab || intent == null || !TEST_LOOP.equals(intent.getAction())) {
+        // An ordinary start never reads the setting: should a device's Android refuse it, the
+        // rider's ORQWA still opens.
+        if (intent == null || !TEST_LOOP.equals(intent.getAction())) {
             return 0;
         }
-        return intent.getIntExtra("scenario", 0);
+        try {
+            String testLab =
+                    Settings.System.getString(activity.getContentResolver(), "firebase.test.lab");
+            return "true".equals(testLab) ? intent.getIntExtra("scenario", 0) : 0;
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 
     /**

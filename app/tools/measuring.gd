@@ -34,8 +34,13 @@ func _test_loop() -> bool:
 		return false
 	var android: Object = Engine.get_singleton(ANDROID)
 	var scenario: int = android.call("testLoopScenario")
+	if not SCENARIOS.has(scenario):
+		return false
 	var folder: String = android.call("testLoopFolder")
-	if not SCENARIOS.has(scenario) or folder.is_empty():
+	if folder.is_empty():
+		# Fail at once: the test would otherwise wait out its timeout, billed, for nothing.
+		push_error("Test Lab scenario %d: no folder to write frames.csv to" % scenario)
+		get_tree().quit(1)
 		return false
 	OS.set_environment("TIMED", "1")
 	OS.set_environment("PLACES", TEST_LAB_PLACES)
