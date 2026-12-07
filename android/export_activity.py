@@ -16,9 +16,9 @@ from pathlib import Path
 manifest = Path(sys.argv[1]) / "src" / "main" / "AndroidManifest.xml"
 text = manifest.read_text(encoding="utf-8")
 godot_app = re.compile(
-    r'(<activity\b[^>]*?android:name="\.GodotApp"[^>]*?android:exported=")false(")', re.S
+    r'(<activity\b[^>]*?android:name="\.GodotApp"[^>]*?android:exported=")false(")'
 )
 changed, count = godot_app.subn(r"\1true\2", text)
 if count != 1:
-    sys.exit(f"{manifest}: GodotApp is no longer declared unexported as expected")
+    sys.exit(f"{manifest}: expected one unexported GodotApp activity, found {count}")
 manifest.write_text(changed, encoding="utf-8")
