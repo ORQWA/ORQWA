@@ -32,6 +32,7 @@ func _run() -> void:
 	_cutouts()
 	_diffuse_materials()
 	_section_backdrops()
+	_far_backdrops_merged()
 	var course: Dictionary = await _imported()
 	if not course.is_empty():
 		await _opened(course)
@@ -287,6 +288,78 @@ func _section_backdrops() -> void:
 	_check(not ground.visible, "a horizon loaded later respects already shown sections")
 	world.free()
 	scene.free()
+
+
+## A backdrop of a section the route never comes near is merged into a block with its
+## picture in an atlas; one the route passes stays its own, to be hidden while its section shows.
+func _far_backdrops_merged() -> void:
+	var route: PackedVector2Array = PackedVector2Array([Vector2(0.0, 0.0), Vector2(100.0, 0.0)])
+	var centres: PackedVector2Array = PackedVector2Array(
+		[Vector2(200.0, 0.0), Vector2(20000.0, 0.0), Vector2(20500.0, 0.0)]
+	)
+	var far: Dictionary[int, bool] = AuthoredBackdrops.far_sections(centres, route)
+	_check(
+		not far.has(0) and far.has(1) and far.has(2), "sections beyond any preset's view are far"
+	)
+	_check(
+		AuthoredBackdrops.far_sections(centres, PackedVector2Array()).is_empty(),
+		"no route, no far sections"
+	)
+	var root: Node3D = Node3D.new()
+	for section: int in 3:
+		var backdrop: Node3D = Node3D.new()
+		backdrop.name = "backdrop_%d" % section
+		backdrop.set_meta("ORQWA_section", section)
+		backdrop.position = Vector3(centres[section].x, 0.0, centres[section].y)
+		var ground: MeshInstance3D = MeshInstance3D.new()
+		var mesh: ArrayMesh = ArrayMesh.new()
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array(
+			[Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(1, 0, 1), Vector3(-1, 0, 1)]
+		)
+		arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array(
+			[Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP]
+		)
+		arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array(
+			[Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+		)
+		arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var material: StandardMaterial3D = StandardMaterial3D.new()
+		var picture: Image = Image.create_empty(64, 64, false, Image.FORMAT_RGB8)
+		picture.fill(Color(0.2 * section, 0.5, 0.1))
+		material.albedo_texture = ImageTexture.create_from_image(picture)
+		mesh.surface_set_material(0, material)
+		ground.mesh = mesh
+		backdrop.add_child(ground)
+		root.add_child(backdrop)
+	var merged: Array = []
+	AuthoredBackdrops.merge(root, far, merged)
+	_check(
+		merged.size() == 2 and root.has_node("backdrop_0"),
+		"far backdrops merged, the near one kept"
+	)
+	var blocks: Array[Node] = root.find_children("backdrops_*", "MeshInstance3D", true, false)
+	_check(blocks.size() == 1, "far backdrops of a block are one mesh")
+	if blocks.size() == 1:
+		var block: MeshInstance3D = blocks[0] as MeshInstance3D
+		var arrays: Array = block.mesh.surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		_check(
+			vertices.size() == 8 and vertices[0].x == 19999.0,
+			"merged vertices stand where their backdrops stood"
+		)
+		_check(
+			uvs[0].x < 0.125 and uvs[4].x >= 0.125 and uvs[4].x < 0.25,
+			"each picture in its own tile of the atlas"
+		)
+		var material: BaseMaterial3D = block.mesh.surface_get_material(0) as BaseMaterial3D
+		_check(
+			material.albedo_texture.get_width() == 1024, "the block's atlas holds 8 x 8 pictures"
+		)
+	root.free()
 
 
 func _wait_until(done: Callable, what: String) -> void:

@@ -58,6 +58,11 @@ var _horizon: String = ""
 var _horizon_node: Node3D
 ## Optional coarse ground in the horizon, replaced by its section while that section is shown.
 var _backgrounds: Dictionary[int, Array] = {}
+## Where the loaded route runs (AuthoredBackdrops.route_samples); the horizon's backdrops of
+## the sections it never comes near are merged on a worker thread before the horizon is shown.
+var _route: PackedVector2Array = PackedVector2Array()
+var _merging: int = -1
+var _merging_node: Node3D
 ## The sky panorama asked for, and the environment and brightness it is for.
 var _panorama: String = ""
 var _panorama_environment: Environment
@@ -163,6 +168,7 @@ func stop() -> void:
 	_horizon = ""
 	_horizon_node = null
 	_backgrounds.clear()
+	_route = PackedVector2Array()
 	_panorama = ""
 	_panorama_environment = null
 	_focus = Vector3.INF
@@ -175,6 +181,12 @@ func _finish_parsing() -> void:
 	for task: int in _parsing.values():
 		WorkerThreadPool.wait_for_task_completion(task)
 	_parsing.clear()
+	if _merging >= 0:
+		WorkerThreadPool.wait_for_task_completion(_merging)
+		_merging = -1
+	if _merging_node != null:
+		_merging_node.free()
+		_merging_node = null
 	_made_lock.lock()
 	for node: Node3D in _made.values():
 		if node != null:
@@ -193,6 +205,7 @@ func follow(world: RideWorld, orqwa: OrqwaApp) -> void:
 	var info: Dictionary = orqwa.authored_world()
 	if not info.is_empty():
 		start(orqwa, info)
+		_route = AuthoredBackdrops.route_samples(orqwa)
 		var conditions: Dictionary = info["environment"]
 		light(world, conditions)
 	elif active():
@@ -491,6 +504,10 @@ func _show_ready() -> void:
 	for file: String in _settling.keys():
 		_use_scene(file, _settling[file])
 	_settling.clear()
+	if _merging >= 0 and WorkerThreadPool.is_task_completed(_merging):
+		WorkerThreadPool.wait_for_task_completion(_merging)
+		_merging = -1
+		_adopt_horizon()
 	var finished: Array[String] = []
 	for file: String in _parsing:
 		if WorkerThreadPool.is_task_completed(_parsing[file]):
@@ -516,10 +533,22 @@ func _use_scene(file: String, node: Node3D) -> void:
 		return
 	if file == _horizon:
 		node.name = "Horizon"
-		_horizon_node = node
-		_register_backdrops(node)
-		_no_shadows(node)
-		add_child(node)
+		# The backdrops of the sections the route never comes near, merged first (a few seconds
+		# of a worker thread for thousands): the far landscape arrives late anyway.
+		var far: Dictionary[int, bool] = AuthoredBackdrops.far_sections(_centres(), _route)
+		if _merging >= 0:
+			WorkerThreadPool.wait_for_task_completion(_merging)
+			_merging = -1
+		if _merging_node != null:
+			_merging_node.free()
+		_merging_node = node
+		if far.is_empty():
+			_adopt_horizon()
+		elif _threaded:
+			_merging = WorkerThreadPool.add_task(AuthoredBackdrops.merge.bind(node, far, []))
+		else:
+			AuthoredBackdrops.merge(node, far, [])
+			_adopt_horizon()
 		return
 	for asset: Dictionary in _assets:
 		var asset_lods: Array = asset["lods"]
@@ -556,6 +585,28 @@ func _use_scene(file: String, node: Node3D) -> void:
 		return
 	# Planned away while it was made.
 	node.free()
+
+
+## The sections' centres in the scene's metres (x, z).
+func _centres() -> PackedVector2Array:
+	var centres: PackedVector2Array = PackedVector2Array()
+	for section: Dictionary in _sections:
+		var centre: Vector3 = section["center"]
+		centres.append(Vector2(centre.x, centre.z))
+	return centres
+
+
+## Puts the horizon into the world once its far backdrops are merged: the backdrops left
+## are the ones a section replaces while it is shown.
+func _adopt_horizon() -> void:
+	var node: Node3D = _merging_node
+	_merging_node = null
+	if node == null:
+		return
+	_horizon_node = node
+	_register_backdrops(node)
+	_no_shadows(node)
+	add_child(node)
 
 
 func _use_panorama(bytes: PackedByteArray) -> void:
