@@ -241,6 +241,9 @@ func _on_window_resized() -> void:
 	if _overlay.active:
 		_overlay.window_resized()
 		_overlay.set_clickable(_ride.overlay_outline())
+		return
+	# The interface drawn at the display's logical size follows the window's size (R337).
+	UiScale.apply(get_window())
 
 
 ## Escape, or the remote's Back (#228), leaves a course for the gallery and the summary for

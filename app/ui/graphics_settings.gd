@@ -227,6 +227,7 @@ func _build_details() -> void:
 		"fps_limit": "Frame rate limit",
 		"vsync": "V-Sync",
 		"renderer": "Renderer",
+		"interface": "Interface",
 	}
 	var values: Dictionary[String, String] = {
 		"auto": "Auto (preset)",
@@ -244,6 +245,8 @@ func _build_details() -> void:
 		"unlimited": "Unlimited",
 		"forward_plus": "Standard",
 		"mobile": "Mobile (integrated graphics)",
+		"sharp": "Sharp",
+		"fast": "Fast (fewer pixels)",
 	}
 	# i18n-end
 	var choices: Dictionary = OrqwaApp.graphics_option_values()
@@ -273,6 +276,8 @@ func _build_details() -> void:
 func _value_name(option: String, value: String, values: Dictionary[String, String]) -> String:
 	if option == "renderer" and value == "auto":
 		return tr("Auto (by graphics chip)")
+	if option == "interface" and value == "auto":
+		return tr("Auto (fast on Low)")
 	if values.has(value):
 		return tr(values[value])
 	if option == "render_scale":

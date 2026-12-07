@@ -11,6 +11,11 @@ const SCREEN_SHARE: float = 0.9
 ## Room left around a dialog in a window too small for it, in interface units.
 const DIALOG_MARGIN: int = 12
 
+## Whether the interface draws at the display's logical size (R337), as the graphics preset
+## and the Interface detail last asked (RideWorld.apply_quality); `apply` keeps it when the
+## window resizes or moves to another screen.
+static var fast_interface: bool = false
+
 
 ## Window pixels per interface unit on `screen`: the system's own scale there, made smaller
 ## only where the smallest layout would not fit on the screen at it.
@@ -23,15 +28,55 @@ static func of_screen(screen: int) -> float:
 	return minf(system, minf(room.x, room.y))
 
 
+## Whether the interface draws at the display's logical size, the window scaling it up
+## (R337): on Low on a display at more than one pixel per unit unless the rider chose, a
+## quarter of the 2D pixels on a 200 % display, where an integrated GPU spent 13 ms a frame
+## on the interface alone (docs/benchmarks/intel-uhd-620.md). `option` is the Interface
+## detail: `auto`, `sharp` or `fast`.
+static func fast_for(quality: String, option: String, scale: float) -> bool:
+	if scale <= 1.0:
+		return false
+	if option == "fast":
+		return true
+	if option == "sharp":
+		return false
+	return quality == "low"
+
+
 ## Draws `window`'s interface at the scale of the screen it is on, e.g. again after it moved
-## to another screen.
+## to another screen or resized; with `fast_interface` at the display's logical size, scaled
+## up by the window (R337).
 static func apply(window: Window) -> void:
+	var fast: bool = fast_interface
 	var scale: float = of_screen(window.current_screen)
 	var smallest: Vector2i = Vector2i((MIN_WINDOW_SIZE * scale).ceil())
 	if window.min_size != smallest:
 		window.min_size = smallest
+	if fast and scale > 1.0:
+		if not is_equal_approx(window.content_scale_factor, 1.0):
+			window.content_scale_factor = 1.0
+		window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+		var logical: Vector2i = Vector2i((Vector2(window.size) / scale).round()).max(Vector2i.ONE)
+		if window.content_scale_size != logical:
+			window.content_scale_size = logical
+		if window.content_scale_mode != Window.CONTENT_SCALE_MODE_VIEWPORT:
+			window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+		return
+	if window.content_scale_mode != Window.CONTENT_SCALE_MODE_DISABLED:
+		window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+		window.content_scale_size = Vector2i.ZERO
 	if not is_equal_approx(window.content_scale_factor, scale):
 		window.content_scale_factor = scale
+
+
+## Window pixels per pixel the interface is drawn at: above one while the interface draws at
+## the display's logical size (R337), so the 3D keeps its own pixels by scaling up that much.
+static func pixels_per_unit(window: Window) -> float:
+	if window.content_scale_mode == Window.CONTENT_SCALE_MODE_VIEWPORT:
+		var drawn: Vector2i = window.content_scale_size
+		if drawn.x > 0:
+			return float(window.size.x) / drawn.x
+	return 1.0
 
 
 ## Gives a window just opened the size the project or the command line gave it in pixels, but

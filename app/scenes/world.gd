@@ -424,8 +424,18 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 	var render_scale: float = _quality["render_scale"]
 	var upscale: String = _quality["upscale"]
 	var msaa: int = _quality["msaa"]
-	viewport.scaling_3d_mode = RenderOutput.scaling_mode(render_scale, upscale, msaa)
-	viewport.scaling_3d_scale = render_scale
+	# The interface at the display's logical size on Low (R337): the viewport is then that
+	# much smaller than the window, and the 3D scales up by the same, so it keeps the pixels
+	# the preset gives it, and no more than the viewport's own.
+	var window: Window = get_window()
+	var interface: String = options.get("interface", "auto")
+	UiScale.fast_interface = UiScale.fast_for(
+		name, interface, UiScale.of_screen(window.current_screen)
+	)
+	UiScale.apply(window)
+	var scale_3d: float = minf(1.0, render_scale * UiScale.pixels_per_unit(window))
+	viewport.scaling_3d_mode = RenderOutput.scaling_mode(scale_3d, upscale, msaa)
+	viewport.scaling_3d_scale = scale_3d
 	# Lighter presets refresh the sky's light over several frames.
 	_environment.sky.process_mode = (
 		Sky.PROCESS_MODE_INCREMENTAL if name in ["low", "medium"] else Sky.PROCESS_MODE_AUTOMATIC

@@ -1399,6 +1399,8 @@ UHD 620, the Galaxy Tab S7 and the M5 Pro, at the same places and cameras.
 - [ ] Shaders by distance: terrain, road and world-file ground in three tiers (full to ~100 m,
   one scale without normal maps to 1 km, colour and canopy beyond); the world pipelines atlas
   village materials and the per-section horizon backdrops in blocks
+- [ ] The interface at the display's logical size on Low (R337): a quarter of the 2D pixels on a
+  200 % display, where the UHD 620 spent 13 to 16 ms a frame before any 3D
 - [ ] Presets last, from the numbers: Low for tablets and integrated GPUs (no sun shadows,
   render scale ~0.5, half the view, trees to 400 m, grass off, cheap shader tiers), Medium
   roughly today's Low, High roughly today's Medium and High, Ultra unchanged near the rider;

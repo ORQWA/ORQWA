@@ -121,3 +121,13 @@ and High 120 fps on the M5 Pro at the default window, Low 30 fps on the UHD 620 
 - The Mobile rendering method loses SSAO, SSR, PCSS and FSR 1 and the depth prepass; it is
   chosen only where measured faster, never on discrete GPUs.
 - The frame counter (R323) and the benchmark (R151) stay the rider's own view of this work.
+
+*Amended 2026-12-07 (R337, #751's measurements):* the first Low run on the Intel UHD 620
+([intel-uhd-620.md](../benchmarks/intel-uhd-620.md)) drew a frame of 67 to 71 ms, of which 17
+to 20 ms were there before any 3D: the interface, the minimap and the compositing at the
+window's 3456 × 1858 pixels on a 200 % display. Terrain was 8 to 19 ms, sun shadows about 8,
+the sky 5 to 7. So the interface is the next step: on Low, on a display above 100 %, the
+window draws its content at the display's logical size (Godot's viewport content scale) and
+scales it up, a quarter of the 2D pixels, while the 3D scales itself up by the same to keep
+the preset's pixels. A rider can keep it sharp with the Interface detail. The terrain tier and
+the sky cache follow, each measured on the same laptop.
