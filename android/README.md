@@ -13,6 +13,7 @@ scripts/android.sh scripts/build-android.sh      # → dist/ORQWA-android-arm64.
 | `plugin/` | ORQWA's Godot Android plugin: loads ORQWA's library early so btleplug finds its Java classes (compiled in from the btleplug crate), initializes voice's Android context, asks for Bluetooth; on Firebase Test Lab's devices, tells the frame measurer which game-loop scenario to run (`scripts/perf/testlab.sh`) |
 | `godot/` | What only the APK build adds to its copy of the project: the export preset and the editor addon that puts the plugin into the export, with the intent filter Test Lab's game-loop tests start ORQWA with |
 | `stage.py` | Adds those, the extension's Android library and Android's texture formats to the copy |
+| `export_activity.py` | Exports Godot's own activity in the installed build template: Test Lab starts a game-loop test only at an exported activity, not at Godot's launcher alias |
 
 The project in `app/` is never changed: `scripts/build-android.sh` copies it to a build folder in
 the container first.

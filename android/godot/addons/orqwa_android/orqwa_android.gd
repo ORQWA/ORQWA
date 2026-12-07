@@ -35,8 +35,9 @@ class OrqwaAndroidExport:
 		return PackedStringArray(["orqwa_android/bin/orqwa-android-release.aar"])
 
 	# Firebase Test Lab's game-loop tests start ORQWA with this intent to measure frames
-	# (scripts/perf/testlab.sh). Test Lab looks for it on the activity itself and ignores an
-	# activity-alias; the plugin acts on it only on Test Lab's devices (testLoopScenario).
+	# (scripts/perf/testlab.sh). Test Lab looks for it on an exported activity and ignores an
+	# activity-alias (android/export_activity.py exports Godot's); the plugin acts on it only on
+	# Test Lab's devices (testLoopScenario).
 	func _get_android_manifest_activity_element_contents(
 		_platform: EditorExportPlatform, _debug: bool
 	) -> String:
