@@ -29,29 +29,30 @@ static func wanted(option: String, adapter: RenderingDevice.DeviceType, system: 
 
 
 ## Starts ORQWA again on the method `option` asks for when it is not the one running, and
-## returns true so the caller quits this copy. False, nothing started: when the methods
-## agree, in the editor, under a headless display, on systems whose method is fixed, when
-## the engine runs the compatibility renderer, and when this copy was started for that
-## method already (the engine would not take it).
-static func relaunch_if_needed(option: String) -> bool:
+## returns the started copy's process id: the caller hides itself and waits for it, so a
+## launcher or a measuring script sees one ORQWA from start to end. 0, nothing started: when
+## the methods agree, in the editor, under a headless display, on systems whose method is
+## fixed, when the engine runs the compatibility renderer, and when this copy was started for
+## that method already (the engine would not take it).
+static func relaunch_if_needed(option: String) -> int:
 	if OS.has_feature("editor") or DisplayServer.get_name() == "headless":
-		return false
+		return 0
 	var system: String = OS.get_name()
 	if system in FIXED_SYSTEMS:
-		return false
+		return 0
 	var current: String = RenderingServer.get_current_rendering_method()
 	if current not in [FORWARD_PLUS, MOBILE]:
-		return false
+		return 0
 	var method: String = wanted(option, RenderingServer.get_video_adapter_type(), system)
 	if method == current or OS.get_environment(STARTED_FOR) == method:
-		return false
+		return 0
 	OS.set_environment(STARTED_FOR, method)
 	var pid: int = OS.create_process(OS.get_executable_path(), arguments_for(method))
 	if pid <= 0:
 		push_warning("ORQWA could not start again on the %s rendering method" % method)
-		return false
+		return 0
 	print("ORQWA starts again on the %s rendering method" % method)
-	return true
+	return pid
 
 
 ## This copy's command line with `--rendering-method <method>` in place of any it carried,

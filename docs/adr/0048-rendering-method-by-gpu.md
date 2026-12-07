@@ -28,8 +28,9 @@ platform (Android already runs Mobile), not by GPU.
   to compare.
 - **ORQWA starts itself again** when the method it runs on is not the one wanted
   (`RenderingMethod`, `app/scenes/rendering_method.gd`): before anything else is set up it
-  starts its own executable with the same command line plus `--rendering-method <method>` and
-  quits. The started copy carries the method in its environment, so one the engine would not
+  starts its own executable with the same command line plus `--rendering-method <method>`,
+  hides its window and waits for it, quitting with its exit code: a launcher or a measuring
+  script (`scripts/perf/windows.ps1`) sees one ORQWA from start to end. The started copy carries the method in its environment, so one the engine would not
   take starts nothing further. The editor, headless runs (tests, the measuring tools under
   software rendering) and the fixed systems (Android, iOS, the web) never start anything. A
   change of the detail applies at the next start, which the settings say, rather than
@@ -41,8 +42,9 @@ platform (Android already runs Mobile), not by GPU.
 
 ## Consequences
 
-- An integrated-GPU laptop starts ORQWA twice the first time and every time: one short-lived
-  Forward+ process, then the Mobile one. The cost is a second or two at start-up. A project
+- An integrated-GPU laptop starts ORQWA twice every time: a Forward+ process that idles
+  hidden at four frames a second, and the Mobile one that rides. The cost is a second or two
+  at start-up and the idle process's memory. A project
   setting would avoid it only by choosing one method for every computer of a platform, which
   would take Forward+ from the graphics cards or Mobile from the integrated chips.
 - Measuring (`scripts/perf/windows.ps1`, ADR 0034) runs on whichever method the computer gets;
