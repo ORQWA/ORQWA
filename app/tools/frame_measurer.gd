@@ -13,7 +13,8 @@ extends Node
 ## (scripts/perf/software.sh) or as a pack's main loop (scripts/perf/pack.sh). Settings come from
 ## the environment:
 ## COURSE   a course file (.oqc, built offline from its saved inputs), a GPX route, or a world
-##          file's route as `<world>.oqx#<route id>`
+##          file's route as `<world>.oqx#<route id>`; unset, the sample course a new profile
+##          holds (Twann – Chasseral), for devices no file can be copied to
 ## PLACES   distances along the route in metres, space-separated
 ## QUALITY  the graphics preset, `ultra` unless set
 ## CAMERA   0 chase (default), 1 first person, 2 drone
@@ -43,6 +44,8 @@ const CHANGE_S: float = 1.0
 const SAMPLE_S: float = 3.0
 ## The kinds of ground the `distance` samples hide far off.
 const GROUND: Array[String] = ["terrain", "streets_tracks", "urban", "water"]
+## The file of the course ORQWA puts in a new profile's library (core/orqwa-gd/courses).
+const SAMPLE_COURSE: String = "twann-chasseral.oqc"
 
 var _main: Control
 var _world: RideWorld
@@ -132,6 +135,11 @@ func _open_csv() -> bool:
 ## Opens the course and builds its world; false, having said why, if it cannot.
 func _build(course: String) -> bool:
 	var orqwa: OrqwaApp = _main.get_node("Orqwa")
+	if course.is_empty():
+		course = _sample_course(orqwa)
+		if course.is_empty():
+			push_error("No COURSE, and the library holds no " + SAMPLE_COURSE)
+			return false
 	orqwa.set_graphics_quality(_quality)
 	var built: Array[bool] = [false]
 	orqwa.world_ready.connect(
@@ -157,6 +165,15 @@ func _build(course: String) -> bool:
 		return false
 	print("PERF world ready after %d ms" % (Time.get_ticks_msec() - began))
 	return true
+
+
+## The sample course's path in the profile's library; empty if the rider removed it.
+func _sample_course(orqwa: OrqwaApp) -> String:
+	for course: Dictionary in orqwa.courses():
+		var path: String = course.get("path", "")
+		if path.get_file() == SAMPLE_COURSE:
+			return path
+	return ""
 
 
 ## Turns the chunks around the start into meshes, as the world does frame by frame, timing each
