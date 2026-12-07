@@ -208,18 +208,25 @@ void sky() {
 				float disc = smoothstep(cos(sun_size), cos(sun_size * 0.8), mu);
 				colour += sunlight(sun) * disc * 40.0 * (1.0 - clouds) * (1.0 - cloud_darkness);
 			}
-			vec3 haze = mix(haze_color, colour, haze_aerial);
+			vec3 scatter = vec3(0.0);
 			if (haze_sun_scatter > 0.001) {
-				haze += LIGHT0_COLOR * LIGHT0_ENERGY * pow(max(mu, 0.0), 8.0) * PI * haze_sun_scatter;
+				scatter = LIGHT0_COLOR * LIGHT0_ENERGY * pow(max(mu, 0.0), 8.0) * PI * haze_sun_scatter;
 			}
-			// The haze mixes the backdrop's ground colour in below the horizon as the engine's fog
-			// mixes in the radiance cubemap's, so the two come out alike. The step at the horizon
-			// is softened over a few pixels only: the far land meets the sky as sharply.
+			vec3 sky_light = colour;
 			float haze_amount = haze_sky;
 			if (dir.y < 0.0) {
+				// Below the horizon the haze takes the sky's light from the radiance cubemap, as the
+				// engine's fog does for the far land. The fog reads it blurred, upper sky and ground
+				// together, at roughness levels a sky shader cannot read; this cubemap's level 6
+				// (4 texels a face at the default radiance size) blurs as much: the far land's edge
+				// was within 1 ΔE of the sky beyond it in renders, at every time of day, on Forward+
+				// and Mobile. The step at the horizon is softened over a few pixels only: the far
+				// land meets the sky as sharply.
 				float below = smoothstep(0.0, 0.003, -dir.y);
+				sky_light = mix(colour, textureLod(RADIANCE, dir, 6.0).rgb, below);
 				haze_amount = mix(haze_sky, max(haze_sky, haze_far_land), below);
 			}
+			vec3 haze = mix(haze_color, sky_light, haze_aerial) + scatter;
 			colour = mix(colour, haze, haze_amount);
 		}
 		COLOR = colour;

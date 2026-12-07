@@ -897,7 +897,8 @@ static func _held(key: Key) -> float:
 
 ## Gives the sky the haze of the environment's fog: the sky hazes itself, the engine's fog left
 ## out of its passes (sky.gdshader). Below the horizon it takes on as much haze as the far land at
-## the end of the view (#717).
+## the end of the view (R335, #717). That land lies at the camera's range rather than 12 km off:
+## the land ends 12 km from the route, and the camera is often further from its edge.
 func copy_haze_to_sky() -> void:
 	_sky.set_shader_parameter("haze_color", _environment.fog_light_color)
 	_sky.set_shader_parameter("haze_sun_scatter", _environment.fog_sun_scatter)
