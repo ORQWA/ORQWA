@@ -1,8 +1,9 @@
 extends SceneTree
 ## A paid world's licence key on its page (R324, R327): imported, the world's page says it is
 ## locked and asks for its key; a wrong key is refused beside the field, one of its keys opens it
-## for all its routes and a Licensed pill beside the World pill changes it. Uses the released
-## fixture licensed-loop.oqx, sealed with the development key.
+## for all its routes and a Licensed pill beside the World pill changes it. A route opened from
+## the world's page right after its key is entered can be ridden. Uses the released fixture
+## licensed-loop.oqx, sealed with the development key.
 ## Run: godot --headless --path app -s res://tests/licence_key_smoke.gd
 
 const FIXTURE: String = "../core/fixtures/worlds/licensed-loop.oqx"
@@ -30,6 +31,7 @@ func _run() -> void:
 	await _wait_until(func() -> bool: return not _added.is_empty(), "the world is imported")
 	if not _added.is_empty():
 		await _page()
+		await _route_after_key()
 	_main.queue_free()
 	await process_frame
 	if not _failed:
@@ -70,6 +72,34 @@ func _page() -> void:
 	detail._on_key_changed()
 	_check(detail._locked_panel.visible, "without a key the world is locked again")
 	detail.queue_free()
+	await process_frame
+
+
+## As a rider goes: the world's page asks for its key after importing it, and a route opened
+## from that page once the key is entered is no longer locked.
+func _route_after_key() -> void:
+	_orqwa.forget_world_key(_added)
+	var start: StartPage = _main.get_node("StartPage")
+	start._courses.refresh()
+	start._open_world(_card(), PackedByteArray())
+	var world: WorldDetail = start._world_detail
+	world.ask_for_key()
+	world._dialog_box._field.text = KEY
+	world._dialog_box._unlock()
+	await process_frame
+	var route: Button = null
+	for node: Node in world.find_children("*", "Button", true, false):
+		if node.has_meta("course") and not node.is_queued_for_deletion():
+			route = node
+			break
+	_check(route != null, "the world's page lists its routes")
+	if route == null:
+		return
+	route.pressed.emit()
+	var detail: CourseDetail = start._detail
+	_check(detail.visible, "a route opens from the world's page")
+	_check(not detail._locked, "a route opened right after entering the key is not locked")
+	start._show_gallery()
 	await process_frame
 
 
