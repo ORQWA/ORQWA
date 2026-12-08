@@ -2,12 +2,21 @@ extends SceneTree
 ## R314: every patch of a world file's faded ground cover fades by its own distance, however many
 ## are in the scene. Each takes a block of Godot's instance-uniform buffer; with the default
 ## buffer a ride on Ultra placed more than the 4,096 it holds (Lake Brienz, km 9: about 5,400),
-## and the rest drew without their own fade. Godot logs an error for each it has no room for,
-## which fails this check (scripts/checks/godot.py fails on any error line).
+## and the rest drew without their own fade.
+##
+## A grid of more patches than the default buffer holds, all in view, every other one set to
+## show and the rest to be faded out: a patch without its own values draws as another's or
+## with none, and some of them come out wrong.
 
-## More cover patches than Godot's default buffer holds.
-const PATCHES: int = 6000
-const SIZE: Vector2i = Vector2i(320, 240)
+const COLUMNS: int = 100
+const ROWS: int = 60
+const SPACING: float = 0.3
+const SIZE: Vector2i = Vector2i(1000, 600)
+## Patches stand this far from the camera, well inside the range that shows them and beyond
+## the end of the one that fades them out.
+const DISTANCE: float = 12.0
+const SHOW: Vector2 = Vector2(500.0, 1000.0)
+const HIDE: Vector2 = Vector2(0.0, 2.0)
 
 var _failed: bool = false
 
@@ -30,9 +39,10 @@ func _run() -> void:
 	view.add_child(world_environment)
 	var sun: DirectionalLight3D = DirectionalLight3D.new()
 	sun.rotation = Vector3(-1.0, 0.3, 0.0)
+	sun.shadow_enabled = false
 	view.add_child(sun)
 	var camera: Camera3D = Camera3D.new()
-	camera.position = Vector3(0.0, 0.0, 10.0)
+	camera.position = Vector3(0.0, 0.0, DISTANCE)
 	view.add_child(camera)
 	camera.make_current()
 	var faded: Mesh = AuthoredCover.faded_mesh(_card(), false)
@@ -40,24 +50,28 @@ func _run() -> void:
 	if faded == null:
 		quit(1)
 		return
-	# Out of view, as the cover of the sections round a rider is.
-	for index: int in PATCHES:
-		var at: Vector3 = Vector3(float(index % 100), -50.0, -floorf(index / 100.0))
-		_patch(view, faded, at, Vector2(0.0, 2000.0))
-	await process_frame
-	# Placed last, so the default buffer would have had no room for them: one well in its fade
-	# range, one beyond the end of it, both 10 m from the camera.
-	_patch(view, faded, Vector3(-3.0, 0.0, 0.0), Vector2(500.0, 1000.0))
-	_patch(view, faded, Vector3(3.0, 0.0, 0.0), Vector2(0.0, 2.0))
-	for frame: int in range(6):
+	var patches: Array[Vector3] = []
+	var shows: Array[bool] = []
+	for row: int in ROWS:
+		for column: int in COLUMNS:
+			var at: Vector3 = Vector3(
+				(column - COLUMNS / 2.0) * SPACING, (row - ROWS / 2.0) * SPACING, 0.0
+			)
+			var shown: bool = (row + column) % 2 == 0
+			_patch(view, faded, at, SHOW if shown else HIDE)
+			patches.append(at)
+			shows.append(shown)
+	for frame: int in range(8):
 		await process_frame
 	var image: Image = view.get_texture().get_image()
-	# 3 m aside at 10 m: 0.29 of the half-width (75° high, 4:3), either side of the middle.
-	var shown: float = image.get_pixel(int(SIZE.x * 0.353), SIZE.y / 2).get_luminance()
-	var faded_out: float = image.get_pixel(int(SIZE.x * 0.647), SIZE.y / 2).get_luminance()
-	print("cover in range %.3f, beyond its range %.3f" % [shown, faded_out])
-	_expect(shown > 0.2, "a patch in its fade range is not drawn (%.3f)" % shown)
-	_expect(faded_out < 0.05, "a patch beyond its fade range is drawn (%.3f)" % faded_out)
+	var wrong: int = 0
+	for index: int in patches.size():
+		var at: Vector2 = camera.unproject_position(patches[index])
+		var lit: float = image.get_pixelv(Vector2i(at)).get_luminance()
+		if shows[index] != (lit > 0.1):
+			wrong += 1
+	print("%d of %d cover patches faded wrongly" % [wrong, patches.size()])
+	_expect(wrong == 0, "%d cover patches without their own fade" % wrong)
 	if _failed:
 		quit(1)
 		return
@@ -74,8 +88,7 @@ func _card() -> Mesh:
 	material.albedo_texture = ImageTexture.create_from_image(image)
 	material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	var quad: QuadMesh = QuadMesh.new()
-	quad.size = Vector2(2.0, 2.0)
-	quad.material = material
+	quad.size = Vector2(SPACING * 0.7, SPACING * 0.7)
 	var mesh: ArrayMesh = ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, quad.get_mesh_arrays())
 	mesh.surface_set_material(0, material)

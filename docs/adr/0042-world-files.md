@@ -216,6 +216,14 @@ fade repeated ground cover over a distance. It uses the existing meshes and inst
 buffers. ORQWA keeps copies in range between streaming updates, then fades them per frame
 from the camera's position. Earlier viewers use the authored cutoff.
 
+**Amendment (2026-12-08, R314).** Each faded asset's copies in a section are one node in the
+scene, and each such node takes a block of Godot's instance-uniform buffer
+(`rendering/limits/global_shader_variables/buffer_size`, 16 slots a node). ORQWA's buffer holds
+16,384 nodes; Godot's default held 4,096, fewer than Lake Brienz shows on Ultra (about 5,400 at
+km 9 of Interlaken – Brienz), and the rest drew without their own fade. A world whose faded
+assets times the sections in view come near 16,384 needs a larger buffer, or fewer faded assets
+per section.
+
 **Amendment (2026-12-03, R324, R325, [ADR 0043](0043-signed-licensed-worlds.md)).** Sharing of
 bought worlds is decided: paid worlds open with a licence key checked offline, and a world's
 route can be chosen for a group ride. The group names the world and route and never sends the
