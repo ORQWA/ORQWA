@@ -3,6 +3,7 @@ shader_type spatial;
 // Fresnel effect of physically based light, so it mirrors more at a low angle — rippled by small
 // waves drifting with the wind, larger swell further out. Shallow water shows a lighter green.
 
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/ground.gdshaderinc"
 
 uniform vec3 deep_color : source_color = vec3(0.071, 0.141, 0.153);
@@ -13,7 +14,7 @@ uniform float wave_strength = 0.35;
 varying vec3 world_position;
 
 void vertex() {
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }
 
 // Height of the water's surface at `p` (metres east and south), moving with time: layers of

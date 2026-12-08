@@ -52,3 +52,7 @@ wind_time={
 "type": "float",
 "value": 0.0
 }
+world_shift={
+"type": "vec2",
+"value": Vector2(0, 0)
+}

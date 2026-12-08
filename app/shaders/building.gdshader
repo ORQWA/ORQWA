@@ -1,11 +1,12 @@
 shader_type spatial;
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/winter.gdshaderinc"
 
 varying vec3 winter_position;
 varying vec3 winter_normal;
 
 void vertex() {
-	winter_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	winter_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	winter_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 // Building shells (R89, ADR 0020): buildings drawn by the world itself — far away, and up close

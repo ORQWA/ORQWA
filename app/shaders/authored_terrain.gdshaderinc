@@ -1,3 +1,4 @@
+#include "res://shaders/route_position.gdshaderinc"
 uniform vec4 base_color : source_color = vec4(1.0);
 uniform sampler2D base_texture : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform bool has_base_texture = false;
@@ -39,7 +40,7 @@ vec4 layer_sample(sampler2D map, vec3 at, vec3 w) {
 }
 
 void vertex() {
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 

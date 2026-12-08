@@ -56,7 +56,7 @@ func _run() -> void:
 		await process_frame
 		_main.call("_back_home")
 		# The old course can finish kilometres from the next course's entry.
-		_world._camera.global_position = Vector3(15000.0, 800.0, 15000.0)
+		_world._camera.position = Vector3(15000.0, 800.0, 15000.0)
 		var second: Dictionary = selected.duplicate(true)
 		var first_path: String = selected["path"]
 		second["path"] = fixture.simplify_path() + "#" + first_path.get_slice("#", 1)
@@ -160,7 +160,7 @@ func _mixed_courses(authored: Dictionary) -> void:
 	_check(not _world._authored.active(), "GPX ride releases the authored world")
 	_orqwa.abort_ride()
 	_main.call("_back_home")
-	_world._camera.global_position = Vector3(-15000.0, 800.0, -15000.0)
+	_world._camera.position = Vector3(-15000.0, 800.0, -15000.0)
 	_start.call("_open_course", authored)
 	await _wait(func() -> bool: return not _detail._loading_route, "authored course reopened")
 	_detail.call("_ride", false)

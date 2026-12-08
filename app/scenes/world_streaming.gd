@@ -168,7 +168,7 @@ func _upload_radius(world: RideWorld) -> float:
 ## position leads, as the following camera is only metres away and lags a jump by a frame.
 func _current_focus(world: RideWorld) -> Vector2:
 	if world._free:
-		var camera: Vector3 = world._camera.global_position
+		var camera: Vector3 = world._camera.position
 		return Vector2(camera.x, -camera.z)
 	var state: Dictionary = world._orqwa.ride_state()
 	if state.has("rider_x"):

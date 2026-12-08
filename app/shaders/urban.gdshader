@@ -2,6 +2,7 @@ shader_type spatial;
 // Urban mesh colours carry material codes, not albedo: paving 0, concrete .25,
 // asphalt .5, curb .75. UVs are metres, including on vertical curb and garden-wall faces.
 
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/ground.gdshaderinc"
 
 uniform sampler2D concrete_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -23,7 +24,7 @@ varying vec3 world_position;
 void vertex() {
 	material_code = COLOR.r * 4.0;
 	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 }
 
 void fragment() {

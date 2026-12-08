@@ -207,6 +207,8 @@ const FREE_CAMERA: String = "Free"
 static var shadow_atlas_size: int = 4096
 
 var _orqwa: OrqwaApp
+## The route metres (x, z) drawn at the scene's origin (`SceneShift`, R338).
+var _shift: Vector2 = Vector2.ZERO
 ## A calibration scene owns no rider data and never replaces the loaded course (R151).
 var _benchmark: OrqwaGraphicsBenchmark
 var _chunk_count: int = 0
@@ -631,6 +633,7 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
+	keep_camera_near_origin()
 	if _orqwa != null and _orqwa.world_failed():
 		if _chunk_count > 0:
 			WorldPreparation.restart(self)
@@ -646,7 +649,7 @@ func _process(delta: float) -> void:
 	if _orqwa != null and _orqwa.world_failed():
 		return
 	if _authored.active():
-		_authored.update(_camera.global_position, view_distance(), _camera)
+		_authored.update(_camera.position, view_distance(), _camera)
 	_ground_lods.add_ready()
 	if _rain.emitting:
 		# Round the camera, falling straight whichever way it looks.
@@ -663,7 +666,7 @@ func _process(delta: float) -> void:
 		return
 	_follow_ride(state, delta)
 	if _quality["building_detail"]:
-		var at: Vector3 = _camera.global_position
+		var at: Vector3 = _camera.position
 		_building_detail_streaming.update(
 			Vector2(at.x, at.z), _orqwa.world_building_details, _orqwa.let_go_of_building_details
 		)
@@ -671,6 +674,14 @@ func _process(delta: float) -> void:
 
 ## The rider's own avatar (R46), on a new world and whenever the active rider changes; the
 ## ghost rides the same one.
+## Shifts the world once the camera has gone far from the scene's origin (`SceneShift`).
+func keep_camera_near_origin() -> void:
+	var shift: Vector2 = SceneShift.for_camera(_camera.position, _shift)
+	if shift != _shift:
+		_shift = shift
+		SceneShift.apply(self, shift)
+
+
 func _apply_rider() -> void:
 	var avatar: String = _orqwa.profile().get("avatar", RiderAvatar.RIDERS[0])
 	_avatar.rider = avatar
