@@ -2422,18 +2422,21 @@ impl App {
     /// An I/O error writing the library.
     pub fn add_sample_course(&self, file_name: &str, course: &[u8]) -> std::io::Result<bool> {
         let library = self.courses_dir();
-        if library.exists() {
+        // Earlier releases wrote the library here and renamed it into place, which Windows
+        // and Android's shared storage refuse while a virus or media scanner has the new
+        // course open: what they left behind is no library.
+        let _ = std::fs::remove_dir_all(self.data_dir.join("courses.part"));
+        // There while the sample is written, so a first start cut short writes it again
+        // instead of leaving an empty or half-written library that keeps it out for good.
+        let adding = self.data_dir.join("sample-course.part");
+        if library.exists() && !adding.exists() {
             return Ok(false);
         }
-        // The library appears with its course: a first start cut short leaves no empty
-        // library behind, which would keep the sample out for good.
-        let partial = self.data_dir.join("courses.part");
-        if partial.exists() {
-            std::fs::remove_dir_all(&partial)?;
-        }
-        std::fs::create_dir_all(&partial)?;
-        std::fs::write(partial.join(file_name), course)?;
-        std::fs::rename(&partial, &library)?;
+        std::fs::create_dir_all(&self.data_dir)?;
+        std::fs::write(&adding, b"")?;
+        std::fs::create_dir_all(&library)?;
+        std::fs::write(library.join(file_name), course)?;
+        std::fs::remove_file(&adding)?;
         Ok(true)
     }
 
@@ -6926,22 +6929,39 @@ mod tests {
     fn a_first_start_has_the_sample_course_and_later_ones_leave_the_library_alone() {
         let dir = temp_dir("sample-course");
         let sample = sample_course(&dir);
-        // A first start cut short while writing the library.
-        std::fs::create_dir_all(dir.join("data/courses.part")).unwrap();
-        std::fs::write(dir.join("data/courses.part/sample-climb.oqc"), b"half").unwrap();
+        // A first start cut short while writing the sample.
+        std::fs::create_dir_all(dir.join("data/courses")).unwrap();
+        std::fs::write(dir.join("data/sample-course.part"), b"").unwrap();
+        std::fs::write(dir.join("data/courses/sample-climb.oqc"), b"half").unwrap();
         let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
 
         assert!(app.add_sample_course("sample-climb.oqc", &sample).unwrap());
         let courses = app.courses();
         assert_eq!(courses.len(), 1);
         assert_eq!(courses[0].manifest.name, "Sample climb");
-        assert!(!dir.join("data/courses.part").exists());
+        assert!(!dir.join("data/sample-course.part").exists());
 
         assert!(!app.add_sample_course("sample-climb.oqc", &sample).unwrap());
         assert_eq!(app.courses().len(), 1);
         app.delete_course(&courses[0].path).unwrap();
         assert!(!app.add_sample_course("sample-climb.oqc", &sample).unwrap());
         assert_eq!(app.courses().len(), 0, "the deleted sample came back");
+    }
+
+    #[test]
+    fn a_library_an_earlier_release_failed_to_rename_gets_the_sample_course() {
+        let dir = temp_dir("sample-course-not-renamed");
+        let sample = sample_course(&dir);
+        // Left on Windows and Android when the folder could not be renamed to `courses`.
+        std::fs::create_dir_all(dir.join("data/courses.part")).unwrap();
+        std::fs::write(dir.join("data/courses.part/sample-climb.oqc"), &sample).unwrap();
+        let app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+
+        assert!(app.add_sample_course("sample-climb.oqc", &sample).unwrap());
+        let courses = app.courses();
+        assert_eq!(courses.len(), 1);
+        assert_eq!(courses[0].manifest.name, "Sample climb");
+        assert!(!dir.join("data/courses.part").exists());
     }
 
     #[test]
