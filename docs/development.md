@@ -572,7 +572,9 @@ Additional UI fixtures use the same real controls without hardware or account cr
 World filter, its rounded cover and country, and the course page in English and German.
 Use an isolated `XDG_DATA_HOME`; this mode needs no scenery build or sample ride history.
 `path_card_render_smoke.gd` checks rendered corners for landscape, square and portrait images
-and for the route-only fallback as part of `scripts/check.sh`.
+and for the route-only fallback as part of `scripts/check.sh`. `sky_render_smoke.gd` draws the
+sky alone from high up, level, at every time of day and in every weather, and checks that it
+meets the haze at the horizon without a dark line or an edge (R336).
 
 `SCREENSHOT_SUMMARY_ONLY=1 scripts/screenshots.sh` captures just the quick finish dialog over
 a finished fake-trainer workout as `summary-quick.png`, without rendering a 3D world.
