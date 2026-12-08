@@ -63,6 +63,7 @@ speed that is one change every minute or so, where there was one every frame.
 - New code must not mix the world's own coordinates with global ones; new shaders that pattern
   by world position use `route_position()`. `tests/shadow_render_smoke.gd` checks that shadows
   hold still 9 km out and that the terrain's textures do not move with the shift.
-- Raindrops already falling when the world shifts (they are drawn in global space) are left
-  behind: the rain thins for a moment about once a minute.
+- Raindrops already falling when the world shifts are drawn in global space and stay behind;
+  the rain restarts already falling (`preprocess`), so it does not thin. `world_shift` is the
+  renderer's, shared by every world: each `RideWorld` sets it on entering and leaving the tree.
 - If Godot ever fits its cascades in camera-relative coordinates, the shift may go.

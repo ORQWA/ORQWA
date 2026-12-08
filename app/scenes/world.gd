@@ -625,11 +625,16 @@ func _ready() -> void:
 	_rain.draw_pass_1 = RainStreaks.mesh()
 	# Free of the camera's turn, so the rain falls straight down.
 	_rain.top_level = true
+	# Restarted when the world shifts (drops in flight stay behind), it is already falling.
+	_rain.preprocess = _rain.lifetime
+	# `world_shift` is the renderer's, shared by every world: reset here and on leaving the tree.
+	SceneShift.apply(self, _shift)
 	apply_conditions("Midday", "Clear")
 
 
 func _exit_tree() -> void:
 	_ground_lods.finish()
+	SceneShift.apply(self, Vector2.ZERO)
 
 
 func _process(delta: float) -> void:
@@ -672,16 +677,18 @@ func _process(delta: float) -> void:
 		)
 
 
-## The rider's own avatar (R46), on a new world and whenever the active rider changes; the
-## ghost rides the same one.
 ## Shifts the world once the camera has gone far from the scene's origin (`SceneShift`).
 func keep_camera_near_origin() -> void:
 	var shift: Vector2 = SceneShift.for_camera(_camera.position, _shift)
 	if shift != _shift:
 		_shift = shift
 		SceneShift.apply(self, shift)
+		if _rain.emitting:
+			_rain.restart()
 
 
+## The rider's own avatar (R46), on a new world and whenever the active rider changes; the
+## ghost rides the same one.
 func _apply_rider() -> void:
 	var avatar: String = _orqwa.profile().get("avatar", RiderAvatar.RIDERS[0])
 	_avatar.rider = avatar
