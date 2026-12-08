@@ -77,3 +77,19 @@ measurable (Mobile draws no SSR or SSAO). The one number nobody expected is the 
 compositing at 6.4 million pixels. At 30 fps that is half the budget, hence R337.
 
 Ultra on the same run, for the ceiling: 222 ms a frame (GPU 210 ms) at 200 m.
+
+### Medium on the same run
+
+Medium (3D at 77 %, shadows to 300 m in two 4096 splits, grass, the same window) drew 133 to
+188 ms a frame, 5 to 7.5 fps. Steady frames and what each part costs, in ms:
+
+| Place | Steady frame | Without 3D | Terrain | Sun shadows | Sky | Grass |
+|---|---:|---:|---:|---:|---:|---:|
+| 200 m | 150 | 20.6 (GPU 10.4) | 19 | 36 | 0 | 0 |
+| 1,500 m | 142 | 16.6 (GPU 14.8) | 26 | 23 | 16 | 4 |
+| 3,000 m | 133 | 17.5 (GPU 16.2) | 16 | 13 | 12 | 0 |
+
+Against Low the whole frame doubles and the shadows quadruple: the two 4096 splits to 300 m
+are what Medium adds most of on this GPU, then the sky and the terrain at 2.4 times the
+pixels. SSR and SSAO cost nothing because the Mobile method draws neither. Medium is not a
+preset for this chip; the benchmark's relief of Low (R334) is.
