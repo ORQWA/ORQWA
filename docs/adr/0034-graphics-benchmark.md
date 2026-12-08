@@ -68,3 +68,14 @@ The preview shows rolling live FPS; completion shows measured FPS and physical d
 and each preset's mean FPS and p95 are logged for diagnosis. The native
 [M5 Pro comparison](../benchmarks/graphics-calibration.md) selected Ultra at 81.5 fps after
 these fixes, with the selection budget unchanged.
+
+## Amendment 2026-12-05 — 3D off whenever the world is hidden
+
+The hidden ride's camera and post-processing were suspended only during calibration. Behind the
+start page, the ride summary and video rides, the root viewport still drew the sky (its
+atmosphere, clouds, sun and haze passes), bloom, fog and tone mapping at the window's full
+resolution: about 27 ms a frame on a Galaxy Tab S7, the "floor of a frame with no 3D world" in
+[the tablet measurements](../benchmarks/tablet-frame-rate.md), and about 45 ms on an Intel
+UHD 620 at 3200 × 1800, where the start page alone ran at 21 fps. `main.gd` now turns the
+window's 3D off whenever the world is not visible, and in picture-in-picture as before; the
+benchmark saves and restores that value as it did. Rides draw exactly as before.

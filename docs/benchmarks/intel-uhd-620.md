@@ -1,0 +1,54 @@
+# Intel UHD 620 frame rates
+
+2026-12-05, ThinkPad X1 with touch, Intel Core i7-10510U, Intel UHD Graphics 620 (shared
+memory), 16 GB, Windows, a 3840 × 2160 display at 200 %. ORQWA 0.7.0 (`feat/world-licence-keys`
+at `ce21797`), Godot 4.7.2, Vulkan 1.3.215. The first measurements on an integrated Intel GPU;
+every preset so far was tuned on an Apple M5 Pro and checked on a Galaxy Tab S7
+([tablet frame rate](tablet-frame-rate.md)).
+
+## Conditions
+
+- `ORQWA.exe --print-fps` from PowerShell, windowed. The default window is 1600 × 900 interface
+  units, 3200 × 1800 pixels at this display's scale; `--resolution 1280x720` is read in interface
+  units too and opened at 2560 × 1440. V-Sync was on, as the preset leaves it.
+- Preset Low, chosen by the rider; the graphics benchmark (R151) then run from Settings, which
+  draws its scene with the main viewport's 3D off and logs each preset's mean fps and p95.
+- One run each; the numbers are Godot's one-second fps prints and the benchmark's log lines.
+
+## The start page and a ride
+
+| Where | Forward+, 3200 × 1800 |
+|---|---:|
+| Start page, course gallery (no world drawn) | 19–23 fps (43–53 ms) |
+| Riding a GPX course on Low, open country | 20–26 fps |
+| Riding a GPX course on Low, forest and village | 8–9 fps |
+| Riding a world file on Low | 6–9 fps (the rider's report) |
+
+The start page costs 45 ms a frame with no world: the hidden world's camera and environment
+still render the sky, bloom, fog and tone mapping at full resolution
+([ADR 0034](../adr/0034-graphics-benchmark.md), amendment of 2026-12-05). Open country adds
+little to that floor; forest and village add 60 to 70 ms.
+
+## The benchmark scene
+
+| Preset | Forward+, 3200 × 1800 | Forward Mobile, 3200 × 1800 | Forward+, 2560 × 1440 |
+|---|---:|---:|---:|
+| Low | 9.4 fps, p95 113.9 ms | 13.3 fps, p95 77.7 ms | 11.7 fps, p95 88.2 ms |
+| Medium | 4.3 fps, p95 239.5 ms | 8.3 fps, p95 124.0 ms | 5.2 fps, p95 200.0 ms |
+| High | 2.8 fps, p95 363.5 ms | 5.1 fps, p95 199.4 ms | 3.1 fps, p95 333.5 ms |
+| Ultra | 2.4 fps, p95 430.1 ms | 3.9 fps, p95 268.8 ms | 2.6 fps, p95 401.1 ms |
+
+- The Mobile rendering method (`--rendering-method mobile`) is 1.4 times faster on Low and 1.6
+  to 1.9 times on the other presets. It warned that FSR 1 is Forward+ only, so Low's 0.77 render
+  scale fell back to bilinear scaling there.
+- 1.6 times fewer pixels gave 1.25 times the frame rate on Low: a large part of the frame does
+  not depend on resolution (draw calls, the shadow pass, vertex work, the sky's fixed passes).
+- No preset comes near the benchmark's 60 fps budget; it chose Low and said so.
+
+## What follows
+
+[ADR 0047](../adr/0047-drawing-cheaper.md) sets the plan: the floor first, then trees, occlusion,
+shadows, textures and shaders, and the presets last. The next measurement on this computer runs
+`scripts/perf/windows.ps1` with `TAKE=floor,kinds,effects` at `PIXELS=1920x1080`
+([Measuring frame rate](../development.md#measuring-frame-rate)), so each part's cost is known
+before anything is tuned.
