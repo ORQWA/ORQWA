@@ -841,3 +841,56 @@ fn a_paid_world_in_pieces_asks_for_its_key_as_the_whole_file_does() {
     app.shutdown();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_world_route_can_be_continued_another_day() {
+    let dir = temp_dir("world-continuation");
+    let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+    app.import_course(world(&dir, "Hill", "1.0", true));
+    added(&mut app).unwrap();
+    let climb = app
+        .courses()
+        .into_iter()
+        .find(|c| c.manifest.name.ends_with("Up the hill"))
+        .unwrap();
+    app.open_course(climb.path.clone());
+    run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+    app.build_world(false, WHOLE_WORLD);
+    run_until(&mut app, |e| matches!(e, AppEvent::WorldReady { .. }));
+    app.connect_trainer(TrainerChoice::Fake(FakeRider {
+        power: Watts(250.0),
+        cadence: Rpm(90.0),
+        heart: None,
+    }))
+    .unwrap();
+    app.start_ride(Percent(100.0), DescentMode::Coast, &GhostChoice::None)
+        .unwrap();
+    run_until(&mut app, |e| matches!(e, AppEvent::Connected(_)));
+    for _ in 0..120 {
+        std::thread::sleep(Duration::from_millis(16));
+        app.update(Duration::from_millis(16));
+    }
+    assert!(app.can_save_continuation());
+    app.finish_ride_remembering(true);
+    let point = app
+        .continuation_point()
+        .expect("point saved on a world route");
+    let entry = app
+        .courses()
+        .into_iter()
+        .find(|c| c.path == climb.path)
+        .unwrap();
+    assert!(app.course_continuation(&entry).is_some());
+
+    app.open_course(climb.path.clone());
+    run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+    app.build_world(true, WHOLE_WORLD);
+    run_until(&mut app, |e| matches!(e, AppEvent::WorldReady { .. }));
+    app.continue_ride(Percent(100.0), DescentMode::Coast, &GhostChoice::None)
+        .unwrap();
+    let state = app.ride_state().unwrap();
+    assert_eq!(state.distance, Meters(point.distance_m));
+    assert_eq!(state.ridden, Meters(0.0));
+    app.shutdown();
+    std::fs::remove_dir_all(dir).unwrap();
+}
