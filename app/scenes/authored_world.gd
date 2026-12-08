@@ -240,6 +240,7 @@ func light(world: RideWorld, conditions: Dictionary) -> void:
 		world._environment.fog_light_color = fog["colour"]
 	world._environment.fog_sun_scatter = 0.0
 	world._environment.fog_height_density = 0.0
+	world.copy_haze_to_sky()
 	world._rain.emitting = false
 	world._plant_material.set_shader_parameter("wind_strength", 0.0)
 
