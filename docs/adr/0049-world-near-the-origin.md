@@ -65,5 +65,7 @@ speed that is one change every minute or so, where there was one every frame.
   hold still 9 km out and that the terrain's textures do not move with the shift.
 - Raindrops already falling when the world shifts are drawn in global space and stay behind;
   the rain restarts already falling (`preprocess`), so it does not thin. `world_shift` is the
-  renderer's, shared by every world: each `RideWorld` sets it on entering and leaving the tree.
+  renderer's, shared by every world: a `RideWorld` sets its own on entering the tree and
+  restores the one it found on leaving, so the graphics benchmark's world, made and freed during
+  a ride, gives the ride's shift back (`SceneShift.current`).
 - If Godot ever fits its cascades in camera-relative coordinates, the shift may go.

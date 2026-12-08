@@ -207,8 +207,9 @@ const FREE_CAMERA: String = "Free"
 static var shadow_atlas_size: int = 4096
 
 var _orqwa: OrqwaApp
-## The route metres (x, z) drawn at the scene's origin (`SceneShift`, R338).
+## The route metres (x, z) drawn at the scene's origin, and the renderer's (`SceneShift`, R338).
 var _shift: Vector2 = Vector2.ZERO
+var _shift_before: Vector2 = Vector2.ZERO
 ## A calibration scene owns no rider data and never replaces the loaded course (R151).
 var _benchmark: OrqwaGraphicsBenchmark
 var _chunk_count: int = 0
@@ -625,16 +626,14 @@ func _ready() -> void:
 	_rain.draw_pass_1 = RainStreaks.mesh()
 	# Free of the camera's turn, so the rain falls straight down.
 	_rain.top_level = true
-	# Restarted when the world shifts (drops in flight stay behind), it is already falling.
-	_rain.preprocess = _rain.lifetime
-	# `world_shift` is the renderer's, shared by every world: reset here and on leaving the tree.
+	_shift_before = SceneShift.current
 	SceneShift.apply(self, _shift)
 	apply_conditions("Midday", "Clear")
 
 
 func _exit_tree() -> void:
 	_ground_lods.finish()
-	SceneShift.apply(self, Vector2.ZERO)
+	SceneShift.restore(_shift_before)
 
 
 func _process(delta: float) -> void:
@@ -684,6 +683,7 @@ func keep_camera_near_origin() -> void:
 		_shift = shift
 		SceneShift.apply(self, shift)
 		if _rain.emitting:
+			# Drops in flight stay behind; it restarts already falling (`preprocess`, world.tscn).
 			_rain.restart()
 
 

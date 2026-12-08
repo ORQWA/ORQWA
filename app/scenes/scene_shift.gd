@@ -11,6 +11,11 @@ extends RefCounted
 ## How far the camera may go from the scene's origin, on x or z, before the world is shifted.
 const AFTER_M: float = 512.0
 
+## The shift the shaders add back now. `world_shift` is the renderer's, one for every world in
+## the tree: a world that comes while another is shown (the graphics benchmark during a ride)
+## gives back the one it found when it goes.
+static var current: Vector2 = Vector2.ZERO
+
 
 ## The route metres (x, z) to draw at the scene's origin with the camera at `camera`, in the
 ## world's own space: `shift` while the camera is within `AFTER_M` of it, else the camera's.
@@ -24,4 +29,10 @@ static func for_camera(camera: Vector3, shift: Vector2) -> Vector2:
 ## fog's height and the seasons' snow line read it.
 static func apply(world: Node3D, shift: Vector2) -> void:
 	world.position = Vector3(-shift.x, 0.0, -shift.y)
+	restore(shift)
+
+
+## Gives the shaders `shift` again, as a world leaving the tree does with the one it found.
+static func restore(shift: Vector2) -> void:
+	current = shift
 	RenderingServer.global_shader_parameter_set("world_shift", shift)

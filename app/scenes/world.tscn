@@ -70,6 +70,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 10, -6)
 emitting = false
 amount = 4000
 lifetime = 1.6
+preprocess = 1.6
 visibility_aabb = AABB(-25, -25, -25, 50, 50, 50)
 process_material = SubResource("rain_process")
 

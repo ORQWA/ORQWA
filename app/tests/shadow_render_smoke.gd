@@ -19,6 +19,8 @@ const SHADOWED_SHARE: float = 0.03
 const SHADE: float = 0.04
 ## Textures may differ by rounding alone, however far the world is shifted.
 const TEXTURE_CHANGE: float = 0.01
+## The ride's world, made twice: the ride's and one made and freed while it is shifted.
+const WORLD: PackedScene = preload("res://scenes/world.tscn")
 
 var _failed: bool = false
 
@@ -28,9 +30,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	var world: RideWorld = (
-		(load("res://scenes/world.tscn") as PackedScene).instantiate() as RideWorld
-	)
+	var world: RideWorld = WORLD.instantiate() as RideWorld
 	# A world bound to no app has no course to stream or follow; the test moves its camera.
 	world.process_mode = Node.PROCESS_MODE_DISABLED
 	root.add_child(world)
@@ -63,6 +63,8 @@ func _run() -> void:
 		var worst: float = moved.max()
 		print("%s: worst frame changed %.4f of its pixels" % [preset, worst])
 		_expect(worst < MOVED_SHARE, "%s: shadows moved with the camera (%.4f)" % [preset, worst])
+	await _nested_world_gives_back(world)
+	camera.make_current()
 	await _ground_stays(world, camera)
 	if _failed:
 		quit(1)
@@ -128,6 +130,24 @@ func _creep(world: RideWorld, camera: Camera3D) -> Array[float]:
 		moved.append(_changed(before, image))
 		before = image
 	return moved
+
+
+## A world made and freed while the ride's is shifted, as the graphics benchmark's is during a
+## ride, starts unshifted and gives the shaders the ride's shift back when it goes.
+func _nested_world_gives_back(world: RideWorld) -> void:
+	var shift: Vector2 = world.get("_shift")
+	_expect(shift != Vector2.ZERO, "the ride's world was never shifted")
+	var other: RideWorld = WORLD.instantiate() as RideWorld
+	other.process_mode = Node.PROCESS_MODE_DISABLED
+	root.add_child(other)
+	await process_frame
+	_expect(SceneShift.current == Vector2.ZERO, "a new world started shifted")
+	root.remove_child(other)
+	other.free()
+	_expect(
+		SceneShift.current == shift,
+		"the ride's shift was not given back (%s, not %s)" % [SceneShift.current, shift]
+	)
 
 
 ## Ground with the terrain's own material looks the same drawn without a shift and shifted by
