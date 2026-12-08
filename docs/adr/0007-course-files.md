@@ -1,8 +1,8 @@
 # ADR 0007 — Course files (`.oqc`)
 
 - Status: accepted; amended 2026-10-03 (format 1 bundles inputs only, see below), 2026-10-15,
-  2026-10-19 (a sample course), 2026-10-20 (worlds kept beside, ADR 0025), 2026-10-25 (map
-  detail, ADR 0033)
+  2026-10-19 (a sample course; written without a rename since 2026-12-08), 2026-10-20 (worlds
+  kept beside, ADR 0025), 2026-10-25 (map detail, ADR 0033)
 - Date: 2026-10-02
 
 ## Context
@@ -112,8 +112,12 @@ climbing, 13.1 MB), kept in `core/orqwa-gd/courses/` with how it was made.
   which shares the core, has no use for it. Every platform's export carries it with no extra
   files, and the macOS bundle needs nothing added after it is signed.
 - On start, when the data directory has **no `courses/` yet**, the app writes the library with
-  the sample in it. It is written to `courses.part/` and renamed, so a first start cut short
-  leaves no empty library that would keep the sample out. An existing library is never
+  the sample in it. A marker, `sample-course.part`, stands beside the library while the sample
+  is written, so a first start cut short writes it again instead of leaving an empty library
+  that would keep the sample out. (Until 2026-12-08 the library was written to `courses.part/`
+  and renamed; Windows and Android's shared storage refused the rename while a scanner had the
+  new course open, so riders there started with no library. The app deletes what that left.)
+  An existing library is never
   touched: a rider who deleted the sample does not get it back, and riders updating ORQWA keep
   their library as it is.
 
