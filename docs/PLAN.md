@@ -980,6 +980,10 @@ physically based materials and light, restyled group by group.
     - [ ] Field gates
   - [ ] More geometry on buildings where it shows (eaves, window depth); frame rate on an M1
     at Medium checked after the restyle
+  - [x] Steady shadows far from the start (R338, [ADR 0049](adr/0049-world-near-the-origin.md)):
+    the world is drawn shifted so the camera stays within 512 m of the scene's origin, where
+    Godot's shadow cascades hold still; leaf shadows and sun flecks no longer flicker kilometres
+    into a ride
 - **Exit:** a long hilly course at 60 fps on M1 base at Medium ✅ (#111, 2026-10-08); screenshots
   reviewed against the references (R44)
 
