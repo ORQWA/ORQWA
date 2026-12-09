@@ -651,7 +651,8 @@ physically based materials and light, restyled group by group.
 - [ ] Distant woods read as dense forest (R146, [measurements](benchmarks/distant-forest.md)):
   - [x] Forest ground turns into a baked canopy of crowns with distance, nearer the fewer trees
     are drawn, out to the horizon; tracks and paths end at 1 km
-  - [x] Forest edges on the ground no longer run in a regular 16 m sawtooth from 120 m on (R320)
+  - [x] Forest edges on the ground no longer run in a regular 16 m sawtooth from 120 m on (R320),
+    except on Android, where Adreno drivers drew the pass as flickering blocks (R339)
   - [ ] Forest edges follow the map below the 16 m grid: coverage or edge distance per vertex
     from core, a format change for the maintainer to decide (#720)
   - [ ] Canopy shells from the wood outlines for volume and ridgeline silhouettes, rising with

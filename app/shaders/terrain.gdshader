@@ -121,6 +121,10 @@ float weight(vec3 colour, vec3 kind, float nearest) {
 	return w < 0.001 ? 0.0 : w;
 }
 
+// Forest edges stay on the 16 m grid on the Mobile renderer, Android's (R339): with this pass the
+// Adreno 830's driver draws the whole ground in flickering screen-sized blocks, near the camera
+// too, where the pass does nothing.
+#if CURRENT_RENDERER != RENDERER_MOBILE
 // Keeps the line from forest to `kind` if `colour` lies nearer it than to the lines kept so far:
 // `residual` its squared distance off the line, `t` the share of the way to forest along it,
 // `far` the cover at its other end.
@@ -148,6 +152,8 @@ float forest_edge_offset(vec2 place, float footprint) {
 	}
 	return clamp(offset, -1.0, 1.0);
 }
+
+#endif
 
 // A texture laid on the ground from above, `patches` mixing its two scales: albedo out, the
 // bent normal returned.
@@ -207,6 +213,7 @@ void fragment() {
 	float w_urban = weight(colour, cover_urban, nearest);
 	float w_commercial = weight(colour, cover_commercial, nearest);
 	float total = w_meadow + w_farmland + w_forest + w_industrial + w_rock + w_urban + w_commercial;
+#if CURRENT_RENDERER != RENDERER_MOBILE
 	// Forest edges. Between a forest vertex and another cover's the colour runs along the straight
 	// line between their colours: the line it lies on names the other cover, and how far along
 	// gives t, the share of the way to forest, exactly. t runs from 0 to 1 over one grid cell, so
@@ -274,6 +281,7 @@ void fragment() {
 		w_commercial = w_commercial * keep + r_commercial * rest * shown;
 		total = w_meadow + w_farmland + w_forest + w_industrial + w_rock + w_urban + w_commercial;
 	}
+#endif
 
 	float patches = ground_noise(world_position.xz / 23.0);
 	float bed = smoothstep(0.3, 0.7, cover.a);
