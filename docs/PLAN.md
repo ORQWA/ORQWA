@@ -1332,6 +1332,8 @@ the format and riding it; the realistic Lake Biel world is built in a private re
 - [x] World cards use standard country codes and names on hover; GPX-sized covers fill the same card bounds (R290–R291)
 - [x] Optional close authored scenery loads only on Ultra, fades per object and releases on movement/downgrade (R292)
 - [x] Opt-in ground cover fades by distance and preloads ahead of its cutoff (R314)
+- [x] Room for every faded ground-cover node in view: 16,384 in Godot's instance-uniform buffer,
+  where its default 4,096 overflowed on Ultra (R314)
 - [x] Authored rider and ghost lanes follow the continuous route through hairpins without a coarse road-index correction (R293)
 - [x] Sequential authored and GPX rides prepare the new entry; scene workers finish before their owner exits (R294)
 - [x] ADR 0043: signed world files, sold as downloads without activation (R295–R298)
