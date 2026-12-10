@@ -576,6 +576,10 @@ msgid "Auto (by graphics chip)"
 msgstr ""
 
 #: app/ui/graphics_settings.gd
+msgid "Auto (fast on Low)"
+msgstr ""
+
+#: app/ui/graphics_settings.gd
 msgid "Auto (preset)"
 msgstr ""
 
@@ -1751,6 +1755,10 @@ msgstr ""
 msgid "Far"
 msgstr ""
 
+#: app/ui/graphics_settings.gd
+msgid "Fast (fewer pixels)"
+msgstr ""
+
 #: app/scenes/analysis_tab.gd
 msgid "Fatigue"
 msgstr ""
@@ -2197,6 +2205,10 @@ msgstr ""
 
 #: app/scenes/history_screen.gd core/orqwa-app/src/hud.rs
 msgid "Intensity"
+msgstr ""
+
+#: app/ui/graphics_settings.gd
+msgid "Interface"
 msgstr ""
 
 #: app/ui/workout_editor.gd
@@ -3645,6 +3657,10 @@ msgstr ""
 
 #: app/ui/group_activity_picker.gd
 msgid "Shared with the group"
+msgstr ""
+
+#: app/ui/graphics_settings.gd
+msgid "Sharp"
 msgstr ""
 
 #: app/scenes/button_dialog.gd

@@ -31,6 +31,7 @@ func _run() -> void:
 	await _fullscreen()
 	if not "--fullscreen-only" in OS.get_cmdline_user_args():
 		await _fixed_scale()
+		_fast_interface()
 		await _reflow_grid()
 		await _gallery_settles()
 		await _popup_bounds()
@@ -186,6 +187,29 @@ func _ride_fullscreen(main: Control, ride: RideScreen, box: CheckBox, headless: 
 
 ## The interface keeps the size the system gives it on the screen, whatever the window's (R94):
 ## a larger window shows more rather than larger text, a smaller one less rather than smaller.
+## R337: the interface draws at the display's logical size on Low above 100 %, unless chosen.
+func _fast_interface() -> void:
+	_check(UiScale.fast_for("low", "auto", 2.0), "Auto is fast on Low at 200 %")
+	_check(not UiScale.fast_for("low", "auto", 1.0), "nothing to gain at 100 %")
+	_check(not UiScale.fast_for("medium", "auto", 2.0), "Auto is sharp on Medium")
+	_check(UiScale.fast_for("ultra", "fast", 1.5), "the rider's Fast wins")
+	_check(not UiScale.fast_for("low", "sharp", 2.0), "the rider's Sharp wins")
+	var window: Window = root
+	UiScale.fast_interface = true
+	UiScale.apply(window)
+	_check(
+		(
+			window.content_scale_mode == Window.CONTENT_SCALE_MODE_DISABLED
+			or UiScale.of_screen(window.current_screen) > 1.0
+		),
+		"at one pixel per unit the window draws as before"
+	)
+	_check(UiScale.pixels_per_unit(window) >= 1.0, "pixels per unit are at least one")
+	UiScale.fast_interface = false
+	UiScale.apply(window)
+	_check(window.content_scale_mode == Window.CONTENT_SCALE_MODE_DISABLED, "sharp again")
+
+
 func _fixed_scale() -> void:
 	var main: Control = (load(MAIN_SCENE) as PackedScene).instantiate()
 	root.add_child(main)

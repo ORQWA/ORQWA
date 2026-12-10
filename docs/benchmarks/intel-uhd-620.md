@@ -52,3 +52,44 @@ shadows, textures and shaders, and the presets last. The next measurement on thi
 `scripts/perf/windows.ps1` with `TAKE=floor,kinds,effects` at `PIXELS=1920x1080`
 ([Measuring frame rate](../development.md#measuring-frame-rate)), so each part's cost is known
 before anything is tuned.
+
+## 2026-12-07: the chain, Low, Forward Mobile
+
+The same laptop with the whole chain (#740 to #750, build `perf/renderer@891579e`), started
+on the Mobile rendering method by #750, the generated Lake Biel course (`bielersee.oqc`),
+`scripts/perf/windows.ps1` with `QUALITY=low` and `TAKE=floor,kinds,effects`, a 1728 × 929
+unit window (3456 × 1858 pixels at 200 %), the 3D at half of that. Building the course took
+10 minutes; uploading 114 chunks had an 984 ms frame. The laptop throttles during the
+7-minute run: samples that change nothing drift from 71 ms to 77, 85 and 106 ms at 1,500 m,
+so the steady frame is read from the early samples at each place and only savings above the
+drift count.
+
+| Place | Steady frame | GPU | Without 3D | Terrain | Sun shadows | Sky | Trees |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 200 m | 71 ms | 66 | 19.9 (GPU 15.8) | 8 | 8 | — | — |
+| 1,500 m | 67 ms | 64 | 17.5 (GPU 14.7) | 18 | — | 5 | 1 |
+| 3,000 m | 67 ms | 63 | 17.5 (GPU 13.1) | 14 | — | 7 | 4 |
+
+Render CPU is 5 ms and the main loop waits for the GPU: the frame is the GPU's. Water, roads
+and props cost 2 to 4 ms each; buildings, SSR, SSAO, glow, MSAA and occlusion culling nothing
+measurable (Mobile draws no SSR or SSAO). The one number nobody expected is the floor: 13 to
+16 ms of GPU time before a triangle of world, the 2D interface, the minimap and the
+compositing at 6.4 million pixels. At 30 fps that is half the budget, hence R337.
+
+Ultra on the same run, for the ceiling: 222 ms a frame (GPU 210 ms) at 200 m.
+
+### Medium on the same run
+
+Medium (3D at 77 %, shadows to 300 m in two 4096 splits, grass, the same window) drew 133 to
+188 ms a frame, 5 to 7.5 fps. Steady frames and what each part costs, in ms:
+
+| Place | Steady frame | Without 3D | Terrain | Sun shadows | Sky | Grass |
+|---|---:|---:|---:|---:|---:|---:|
+| 200 m | 150 | 20.6 (GPU 10.4) | 19 | 36 | 0 | 0 |
+| 1,500 m | 142 | 16.6 (GPU 14.8) | 26 | 23 | 16 | 4 |
+| 3,000 m | 133 | 17.5 (GPU 16.2) | 16 | 13 | 12 | 0 |
+
+Against Low the whole frame doubles and the shadows quadruple: the two 4096 splits to 300 m
+are what Medium adds most of on this GPU, then the sky and the terrain at 2.4 times the
+pixels. SSR and SSAO cost nothing because the Mobile method draws neither. Medium is not a
+preset for this chip; the benchmark's relief of Low (R334) is.

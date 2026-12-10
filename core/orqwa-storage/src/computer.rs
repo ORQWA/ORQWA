@@ -77,6 +77,8 @@ pub const GRAPHICS_OPTIONS: &[(&str, &[&str])] = &[
     ("vsync", &["off", "on"]),
     // Godot's rendering method (R332, ADR 0048): "auto" is Mobile on integrated GPUs.
     ("renderer", &["forward_plus", "mobile"]),
+    // The interface at the display's logical size (R337): "auto" is fast on Low.
+    ("interface", &["sharp", "fast"]),
 ];
 
 /// The value of a graphics option that follows the preset.

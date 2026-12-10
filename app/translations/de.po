@@ -2286,6 +2286,18 @@ msgstr "Standard"
 msgid "Mobile (integrated graphics)"
 msgstr "Mobil (integrierte Grafik)"
 
+msgid "Interface"
+msgstr "Oberfläche"
+
+msgid "Sharp"
+msgstr "Scharf"
+
+msgid "Fast (fewer pixels)"
+msgstr "Schnell (weniger Pixel)"
+
+msgid "Auto (fast on Low)"
+msgstr "Auto (schnell bei Niedrig)"
+
 msgid "The renderer changes when ORQWA is next started."
 msgstr "Der Renderer wechselt beim nächsten Start von ORQWA."
 

@@ -5,7 +5,8 @@
 #   $env:COURSE = "C:\...\twann-chasseral.oqc"; $env:PLACES = "2750 9000"
 #   $env:TAKE = "floor,kinds,effects"; scripts\perf\windows.ps1 [label]
 # APP is the executable to run, C:\Program Files\ORQWA\ORQWA.exe unless set. QUALITY, CAMERA,
-# TAKE, FAR, MINIMAP and PIXELS are app/tools/frame_measurer.gd's settings. frames.csv, a
+# TAKE, FAR, MINIMAP and PIXELS are app/tools/frame_measurer.gd's settings; KEEP=1 keeps the
+# scratch profile and its built world for the next run. frames.csv, a
 # screenshot of each place and <label>.log go to OUT_DIR, screenshots\perf unless set.
 param([string]$Label = "frames")
 
@@ -23,12 +24,20 @@ $course = (Resolve-Path $courseFile).Path + $env:COURSE.Substring($courseFile.Le
 
 # ORQWA keeps its data under APPDATA and this computer's settings and kept worlds under
 # LOCALAPPDATA (core/orqwa-app/src/paths.rs): a scratch pair keeps the rider's own untouched.
+# KEEP=1 keeps the scratch pair from the last run, with the world the app built and kept
+# there (R101): the next run of the same course starts riding instead of building it again,
+# which took ten minutes on an i7-10510U. A leftover ORQWA would hold the scratch's log open.
 $scratch = Join-Path $env:TEMP "orqwa-measure"
-if (Test-Path $scratch) { Remove-Item -Recurse -Force $scratch }
+$running = Get-Process ORQWA -ErrorAction SilentlyContinue
+if ($running) { throw "ORQWA is still running (process $($running.Id -join ', ')): close it first" }
+if ($env:KEEP -ne "1" -and (Test-Path $scratch)) { Remove-Item -Recurse -Force $scratch }
 $data = Join-Path $scratch "data"
 $cache = Join-Path $scratch "cache"
 New-Item -ItemType Directory -Force -Path $data, (Join-Path $cache "orqwa") | Out-Null
-Set-Content -Path (Join-Path $cache "orqwa\computer.toml") -Value "check_updates = false"
+$settings = Join-Path $cache "orqwa\computer.toml"
+if (-not (Test-Path $settings)) {
+    Set-Content -Path $settings -Value "check_updates = false`nkeep_worlds = true"
+}
 
 $saved = @{}
 $names = "APPDATA", "LOCALAPPDATA", "ORQWA_MEASURE", "TIMED", "LABEL", "OUT_DIR", "COURSE"
@@ -57,6 +66,6 @@ try {
     foreach ($name in $saved.Keys) {
         [Environment]::SetEnvironmentVariable($name, $saved[$name])
     }
-    if (Test-Path $scratch) { Remove-Item -Recurse -Force $scratch }
+    if ($env:KEEP -ne "1" -and (Test-Path $scratch)) { Remove-Item -Recurse -Force $scratch }
 }
 exit $status
