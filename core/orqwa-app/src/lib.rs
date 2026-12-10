@@ -2929,12 +2929,17 @@ impl App {
             .map_err(|e| AppError::Reported(Failure::new(Kind::SaveSetting, e)))
     }
 
-    /// Applies a completed graphics benchmark and returns every detail to Auto (R151).
+    /// Applies a completed graphics benchmark: the preset, the details it relieved Low by
+    /// (R334) and every other detail Auto (R151).
     ///
     /// # Errors
     /// [`AppError::Reported`] if the settings cannot be saved together.
-    pub fn apply_graphics_benchmark(&mut self, quality: GraphicsQuality) -> Result<(), AppError> {
-        computer::apply_graphics_benchmark(&self.computer, quality)
+    pub fn apply_graphics_benchmark(
+        &mut self,
+        quality: GraphicsQuality,
+        options: &[(&str, &str)],
+    ) -> Result<(), AppError> {
+        computer::apply_graphics_benchmark(&self.computer, quality, options)
             .map_err(|e| AppError::Reported(Failure::new(Kind::SaveSetting, e)))
     }
 

@@ -64,7 +64,7 @@ pub struct PhoneRemote {
 /// values it takes. An option left unset follows the preset ("auto"); the app turns the values
 /// into engine settings.
 pub const GRAPHICS_OPTIONS: &[(&str, &[&str])] = &[
-    ("shadows", &["low", "medium", "high", "ultra"]),
+    ("shadows", &["off", "low", "medium", "high", "ultra"]),
     ("ambient_occlusion", &["off", "on"]),
     ("reflections", &["off", "on"]),
     ("bloom", &["off", "on"]),
@@ -72,7 +72,7 @@ pub const GRAPHICS_OPTIONS: &[(&str, &[&str])] = &[
     ("tree_density", &["low", "medium", "high", "ultra"]),
     ("grass", &["off", "near", "medium", "far"]),
     ("antialiasing", &["off", "fxaa", "msaa_2x", "msaa_4x"]),
-    ("render_scale", &["50", "67", "77", "85", "100"]),
+    ("render_scale", &["33", "40", "50", "67", "77", "85", "100"]),
     ("fps_limit", &["unlimited", "30", "60", "90", "120", "144"]),
     ("vsync", &["off", "on"]),
 ];
@@ -180,14 +180,27 @@ pub fn set_graphics_quality(file: &Path, quality: GraphicsQuality) -> Result<(),
 }
 
 /// Saves the calibrated preset and resets its details together, so the next ride draws
-/// exactly what the benchmark measured (R151).
+/// exactly what the benchmark measured (R151), with the details it relieved Low by (R334) set
+/// and every other one Auto; unknown details are dropped.
 ///
 /// # Errors
 /// On file system errors; the previous settings are kept if the atomic write fails.
-pub fn apply_graphics_benchmark(file: &Path, quality: GraphicsQuality) -> Result<(), ProfileError> {
+pub fn apply_graphics_benchmark(
+    file: &Path,
+    quality: GraphicsQuality,
+    options: &[(&str, &str)],
+) -> Result<(), ProfileError> {
     let mut computer = read(file);
     computer.graphics_quality = Some(quality);
-    computer.graphics.clear();
+    computer.graphics = options
+        .iter()
+        .filter(|(name, value)| {
+            GRAPHICS_OPTIONS
+                .iter()
+                .any(|(known, values)| known == name && values.contains(value))
+        })
+        .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+        .collect();
     save(file, &computer)
 }
 
@@ -451,6 +464,14 @@ mod tests {
             "all follow the preset at first"
         );
 
+        assert!(
+            set_graphics_option(&file, "shadows", "off").unwrap(),
+            "shadows can be turned off for tablets and integrated GPUs"
+        );
+        assert!(
+            set_graphics_option(&file, "render_scale", "33").unwrap(),
+            "a third of the pixels for 4K displays"
+        );
         assert!(set_graphics_option(&file, "shadows", "ultra").unwrap());
         assert!(set_graphics_option(&file, "fps_limit", "60").unwrap());
         set_graphics_quality(&file, GraphicsQuality::Low).unwrap();
@@ -488,7 +509,7 @@ mod tests {
         set_check_updates(&file, false).unwrap();
         set_show_performance(&file, true).unwrap();
 
-        apply_graphics_benchmark(&file, GraphicsQuality::Medium).unwrap();
+        apply_graphics_benchmark(&file, GraphicsQuality::Medium, &[]).unwrap();
 
         assert_eq!(graphics_quality(&file), GraphicsQuality::Medium);
         assert!(graphics_options(&file).is_empty());
@@ -498,6 +519,26 @@ mod tests {
         assert!(show_performance(&file));
     }
 
+    #[test]
+    fn a_benchmark_that_relieved_low_saves_those_details_and_drops_unknown_ones() {
+        let file = temp_file("benchmark-relief");
+        set_graphics_option(&file, "bloom", "off").unwrap();
+        apply_graphics_benchmark(
+            &file,
+            GraphicsQuality::Low,
+            &[
+                ("render_scale", "33"),
+                ("shadows", "off"),
+                ("nothing", "here"),
+            ],
+        )
+        .unwrap();
+        let options = graphics_options(&file);
+        assert_eq!(options.get("render_scale").map(String::as_str), Some("33"));
+        assert_eq!(options.get("shadows").map(String::as_str), Some("off"));
+        assert_eq!(options.len(), 2, "the rest is Auto again: {options:?}");
+        assert_eq!(graphics_quality(&file), GraphicsQuality::Low);
+    }
     #[test]
     fn tree_density_is_kept_independently_of_quality_and_distance() {
         let file = temp_file("tree-density");

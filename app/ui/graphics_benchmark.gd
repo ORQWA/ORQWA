@@ -119,8 +119,15 @@ func _exit_tree() -> void:
 
 func _select_preset() -> void:
 	var quality: String = _run.quality()
-	_world.apply_quality(quality, {"fps_limit": "unlimited", "vsync": "off"})
-	_status.text = tr("Testing %s… Keep this window in front.") % tr(quality.capitalize())
+	var options: Dictionary = {"fps_limit": "unlimited", "vsync": "off"}
+	# Low relieved step by step once no preset reached the budget (R334).
+	var relief: Dictionary = _run.options()
+	options.merge(relief, true)
+	_world.apply_quality(quality, options)
+	var step: String = tr(quality.capitalize())
+	if not relief.is_empty():
+		step += " " + relief_name(relief)
+	_status.text = tr("Testing %s… Keep this window in front.") % step
 	_elapsed = 0.0
 	_last = 0
 	_world.benchmark_camera(0.0)
@@ -147,6 +154,17 @@ func _drawn() -> void:
 		result["width"] = _viewport.size.x
 		result["height"] = _viewport.size.y
 		_finish.call_deferred(result)
+
+
+## The details a step relieves Low by, as the rider reads them: "at 33 %, shadows off".
+static func relief_name(relief: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	if relief.has("render_scale"):
+		var scale: String = relief["render_scale"]
+		parts.append(TranslationServer.translate("at %s %%") % scale)
+	if relief.get("shadows", "") == "off":
+		parts.append(TranslationServer.translate("shadows off"))
+	return ", ".join(parts)
 
 
 ## Escape, closing, a display resize or losing focus leaves settings untouched.
