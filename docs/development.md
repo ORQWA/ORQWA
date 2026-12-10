@@ -39,6 +39,7 @@ does the same.
 | Render the standard views of the 3D world (before and after a visual change) into `screenshots/views/` | `scripts/render-views.sh` |
 | Count what a course's world draws at chosen places (draw calls, primitives), with each kind of geometry, effect or panel taken away in turn; frame times need a Mac ([Measuring frame rate](#measuring-frame-rate)) | `scripts/perf/software.sh` |
 | Export the resource pack that measures frame rate in a copy of the native app on a Mac (`scripts/perf/mac.sh`, on the Mac) | `scripts/perf/pack.sh` |
+| Measure frame rates in the installed app on Windows, with a throwaway profile ([Measuring frame rate](#measuring-frame-rate)) | `scripts\perf\windows.ps1` (PowerShell, on the Windows computer) |
 | Compare measuring runs as a Markdown table for a pull request | `python3 scripts/perf/compare.py screenshots/perf/frames.csv` |
 | Render the 3D models (buildings, plants, clouds) and the riders for review; with `GALLERY=docs/images/models`, also the galleries in `art/README.md` | `scripts/render-models.sh`, `scripts/render-riders.sh` |
 | Redraw the wordmark and the lockups in `docs/brand/` after changing their geometry ([ADR 0026](adr/0026-the-name-orqwa.md)) | `python3 scripts/brand/wordmark.py` |
@@ -629,25 +630,47 @@ With `BENCHMARK_COMPLETE=1`, it also runs all four presets to completion and che
 recommendation and restored rendering settings; software FPS still says nothing about a GPU.
 
 Frame rate needs a real GPU: software Vulkan in the container draws the same draw calls and
-primitives, but its timings say nothing about a GPU. `app/tools/measure_frames.gd` measures a
-course's world either way. It opens a course (a `.oqc`, built offline from its saved inputs, or
-a GPX route), waits for its world, pauses the rider at each distance in `PLACES` once the chunks
-around it are uploaded, and samples the frames there: everything shown (`all`), then with one
-thing taken away at a time, as `TAKE` asks. Each sample appends a row to `frames.csv`: frame rate, median and 95th-percentile frame
+primitives, but its timings say nothing about a GPU. `app/tools/frame_measurer.gd` measures a
+course's world either way. It opens a course (a `.oqc`, built offline from its saved inputs, a
+GPX route, or a world file's route as `<world>.oqx#<route id>`), waits for its world, pauses the
+rider at each distance in `PLACES` once the chunks or sections around it are loaded, and samples
+the frames there: everything shown (`all`), then with one thing taken away at a time, as `TAKE`
+asks. Each sample appends a row to `frames.csv`: frame rate, median and 95th-percentile frame
 time, and the draw calls and primitives in view and in the shadow maps. Each place gets a
 screenshot, the run a log with the world's build and upload times and its geometry by kind.
 
 | `TAKE` | Samples |
 |---|---|
-| `kinds` | Each kind of chunk geometry hidden: terrain, streets and tracks, sidewalks (`urban`), building models and shells, trees, grass, water, props |
+| `floor` | What a frame costs before the world: the sky drawn as a flat colour (`-sky`), then the whole 3D pass off (`-3d`), the interface alone |
+| `kinds` | Each kind of geometry hidden: a course's terrain, streets and tracks, sidewalks (`urban`), building models and shells, trees, grass, water, props; a world file's sections by level (`sections_lod0`…), assets by name (`assets_spruce`, `assets_cover`, …), `horizon` and `backdrops` |
 | `effects` | Each of the preset's effects off: reflections, ambient occlusion, bloom, soft shadows, multisampling, the sun's shadows; two shadow splits; shadows to 300 m |
-| `interface` | The minimap, the whole ride screen, all chunks hidden |
+| `interface` | The minimap, the whole ride screen, all chunks (or a world file's sections) hidden |
 | `distance` | The ground, ways, sidewalks and water of chunks beyond `FAR` metres (600) hidden, each and together: the most that drawing them more cheaply far off could save |
 
 `QUALITY` picks the preset (Ultra unless set), `CAMERA` the camera (0 chase, 1 first person,
-2 drone), `MINIMAP` its view (`close`, `route` or `hidden`).
+2 drone), `MINIMAP` its view (`close`, `route` or `hidden`), `PIXELS` the window's size in
+pixels (`1920x1080`; `--resolution` is read in interface units, so on a 4K display at 200 % it
+opens twice as large).
 
-**On a Mac.** Release builds take neither `-s` nor `--main-pack`. So `scripts/perf/pack.sh`
+**In an installed build.** With `ORQWA_MEASURE=1` in the environment the tool joins the app's
+main scene at start-up (`app/tools/measuring.gd`), in any build on any platform: no pack, no
+`-s`, the shipped Rust extension and the computer's own GPU. The scripts give it a throwaway
+profile, so the rider's data, settings and kept worlds stay untouched and the app does not look
+for updates:
+
+- **Windows**, in PowerShell on the computer itself, measuring the installed app (`APP` names
+  another `ORQWA.exe`):
+
+  ```powershell
+  $env:COURSE = "C:\Users\me\twann-chasseral.oqc"; $env:PLACES = "2750 9000"
+  $env:QUALITY = "low"; $env:TAKE = "floor,kinds,effects"; $env:PIXELS = "1920x1080"
+  scripts\perf\windows.ps1 branch
+  ```
+
+- **macOS**: `scripts/perf/mac.sh - branch` with the same settings measures the installed app
+  directly. A pack (below) is needed only to measure another commit's GDScript.
+
+**On a Mac, another commit.** Release builds take neither `-s` nor `--main-pack`. So `scripts/perf/pack.sh`
 exports the project's resource pack in the container with the tool as its main loop, and
 `scripts/perf/mac.sh` runs a copy of the installed app in `/tmp` with that pack, an ad-hoc
 signature and a throwaway `HOME`: the rider's own profile, rides, settings and kept worlds stay
@@ -686,10 +709,10 @@ tool's settings inside `sh -c` so they reach the container:
 scripts/dev.sh sh -c 'COURSE=core/orqwa-gd/courses/twann-chasseral.oqc PLACES=2750 TAKE=distance scripts/perf/software.sh'
 ```
 
-On Windows the portable Godot editor runs the tool directly with the extension cross-built
+On Windows the portable Godot editor also runs the tool directly with the extension cross-built
 for it (`scripts/build-gdext.sh release windows`):
 `godot --path app -s res://tools/measure_frames.gd`, with `TIMED=1`, an absolute `OUT_DIR` and
-the settings above in the environment.
+the settings above in the environment; `scripts/perf/windows.ps1` measures the installed app.
 
 ## Checking music controls
 

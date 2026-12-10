@@ -3,10 +3,12 @@
 # the app in /tmp gets the measuring pack (scripts/perf/pack.sh) and an ad-hoc signature, and
 # runs with a throwaway HOME, so the rider's own profile, rides, settings and kept worlds stay as
 # they are; it does not look for updates either. Runs on the Mac itself, not in the container:
-#   COURSE=<file.oqc|route.gpx> PLACES="<m> ..." scripts/perf/mac.sh <pack> [label]
-# APP is the app to copy, /Applications/ORQWA.app unless set; its Rust extension is the one
-# measured, so for a Rust change use the macOS app CI built from the branch. QUALITY, CAMERA,
-# TAKE, FAR and MINIMAP are app/tools/measure_frames.gd's settings. frames.csv, a screenshot of
+#   COURSE=<file.oqc|route.gpx|world.oqx#route> PLACES="<m> ..." scripts/perf/mac.sh <pack> [label]
+# `-` as the pack measures the installed app as it is, with ORQWA_MEASURE=1
+# (app/tools/measuring.gd): a pack is needed only to measure another commit's GDScript. APP is
+# the app to copy, /Applications/ORQWA.app unless set; its Rust extension is the one measured, so
+# for a Rust change use the macOS app CI built from the branch. QUALITY, CAMERA, TAKE, FAR,
+# MINIMAP and PIXELS are app/tools/frame_measurer.gd's settings. frames.csv, a screenshot of
 # each place and <label>.log go to OUT_DIR, screenshots/perf unless set.
 set -eu
 
@@ -16,7 +18,10 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 absolute() { echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"; }
-pack="$(absolute "${1:?the pack from scripts/perf/pack.sh}")"
+pack="${1:?the pack from scripts/perf/pack.sh, or - for the installed app}"
+if [ "$pack" != - ]; then
+    pack="$(absolute "$pack")"
+fi
 label="${2:-frames}"
 course="$(absolute "${COURSE:?a course file or GPX route}")"
 app="${APP:-/Applications/ORQWA.app}"
@@ -31,7 +36,12 @@ home="$scratch/home"
 rm -rf "$scratch"
 mkdir -p "$scratch" "$home/Library/Caches/orqwa"
 cp -R "$app" "$copy"
-cp "$pack" "$copy/Contents/Resources/ORQWA.pck"
+measure=0
+if [ "$pack" != - ]; then
+    cp "$pack" "$copy/Contents/Resources/ORQWA.pck"
+else
+    measure=1
+fi
 codesign --force --deep --sign - "$copy" 2>/dev/null
 printf 'check_updates = false\n' >"$home/Library/Caches/orqwa/computer.toml"
 
@@ -39,6 +49,7 @@ printf 'check_updates = false\n' >"$home/Library/Caches/orqwa/computer.toml"
 # `tail -f` on the log.
 status=0
 script -q "$out/$label.log" env HOME="$home" LABEL="$label" OUT_DIR="$out" TIMED=1 \
+    ORQWA_MEASURE="$measure" \
     COURSE="$course" PLACES="${PLACES:?distances along the route in metres}" \
     QUALITY="${QUALITY:-ultra}" CAMERA="${CAMERA:-0}" TAKE="${TAKE:-}" FAR="${FAR:-600}" \
     MINIMAP="${MINIMAP:-close}" \
