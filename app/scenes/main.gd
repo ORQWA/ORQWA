@@ -23,6 +23,8 @@ var _pending_update: Array = []
 var _picture_in_picture: bool = false
 var _clear_color: Color = Color()
 var _quitting: bool = false
+## The ORQWA started on another rendering method (R332), waited for; 0 when this is the one.
+var _relaunched: int = 0
 var _quit_dialog: AcceptDialog
 
 @onready var _orqwa: OrqwaApp = $Orqwa
@@ -35,6 +37,16 @@ var _quit_dialog: AcceptDialog
 func _ready() -> void:
 	var build: String = OrqwaCore.build()
 	print("ORQWA %s" % OrqwaCore.version() + ("" if build.is_empty() else " (%s)" % build))
+	# Before anything is set up: the rendering method the GPU asks for (R332) takes a fresh
+	# start of the engine. This copy then hides and waits for the started one, so whoever
+	# started ORQWA (a launcher, scripts/perf/windows.ps1) sees one process to the end.
+	var renderer: String = _orqwa.graphics_options().get("renderer", "auto")
+	_relaunched = RenderingMethod.relaunch_if_needed(renderer)
+	if _relaunched > 0:
+		get_window().hide()
+		get_tree().root.disable_3d = true
+		Engine.max_fps = 4
+		return
 	UiScale.apply(get_window())
 	UiScale.size_new(get_window())
 	add_child(_idle_pointer)
@@ -391,3 +403,9 @@ func _on_update_available(version: String, page: String, installable: bool) -> v
 
 func _offer_update(version: String, page: String, installable: bool) -> void:
 	_update.offer(version, page, installable)
+
+
+func _process(_delta: float) -> void:
+	# Waiting for the ORQWA started on another rendering method (R332): leave as it leaves.
+	if _relaunched > 0 and not OS.is_process_running(_relaunched):
+		get_tree().quit(OS.get_process_exit_code(_relaunched))
