@@ -33,14 +33,19 @@ const FREE_TURN: float = 1.2
 ## A rider moving further than this between frames jumped: the camera follows at once.
 const JUMP_M: float = 50.0
 ## Graphics presets (R43): Medium targets 60 fps on M1; trees have separate ranges/density (R108).
-## Low's earlier tree LODs save tablet GPUs 2–4 ms per frame.
-## MSAA stays at 2×; 4× previously caused bright distant pixels to spread through bloom.
+## Trees (TreeLevels, R331): full to `tree_full`, medium to `tree_medium`, far to `tree_far`,
+## impostors to `tree_range`, thinned from `tree_thin`, crowded at `tree_crowd` of that.
 const QUALITY: Dictionary[String, Dictionary] = {
 	"low":
 	{
+		"tree_full": 60.0,
+		"tree_medium": 120.0,
+		"tree_far": 220.0,
+		"tree_thin": 300.0,
+		"tree_crowd": 0.5,
 		"tree_density": 0.125,
 		"tree_lod_bias": 0.5,
-		"tree_range": 600.0,
+		"tree_range": 500.0,
 		"model_range": 200.0,
 		"building_detail": false,
 		"grass_range": 0.0,
@@ -60,9 +65,14 @@ const QUALITY: Dictionary[String, Dictionary] = {
 	},
 	"medium":
 	{
+		"tree_full": 110.0,
+		"tree_medium": 200.0,
+		"tree_far": 400.0,
+		"tree_thin": 500.0,
+		"tree_crowd": 0.5,
 		"tree_density": 0.25,
 		"tree_lod_bias": 1.0,
-		"tree_range": 1200.0,
+		"tree_range": 900.0,
 		"model_range": 400.0,
 		"building_detail": false,
 		"grass_range": 60.0,
@@ -82,9 +92,14 @@ const QUALITY: Dictionary[String, Dictionary] = {
 	},
 	"high":
 	{
+		"tree_full": 180.0,
+		"tree_medium": 350.0,
+		"tree_far": 700.0,
+		"tree_thin": 900.0,
+		"tree_crowd": 0.6,
 		"tree_density": 0.5,
 		"tree_lod_bias": 1.0,
-		"tree_range": 2200.0,
+		"tree_range": 1600.0,
 		"model_range": 600.0,
 		"building_detail": false,
 		"grass_range": 120.0,
@@ -104,9 +119,14 @@ const QUALITY: Dictionary[String, Dictionary] = {
 	},
 	"ultra":
 	{
+		"tree_full": 260.0,
+		"tree_medium": 500.0,
+		"tree_far": 1000.0,
+		"tree_thin": 1200.0,
+		"tree_crowd": 0.75,
 		"tree_density": 1.0,
 		"tree_lod_bias": 1.0,
-		"tree_range": 3240.0,
+		"tree_range": 2500.0,
 		"model_range": 900.0,
 		"building_detail": true,
 		"grass_range": 180.0,
@@ -217,6 +237,8 @@ var _rail_material: ShaderMaterial = ShaderMaterial.new()
 ## The railways near the route, on their own lines like the road (#85).
 var _railways: MeshInstance3D
 var _ground_lods: GroundLods = GroundLods.new()
+## The chunks' trees, each at the level of detail its distance asks for (ADR 0047).
+var _tree_levels: TreeLevels = TreeLevels.new()
 ## A world file's world, when the course is one (R282); ORQWA's own world stays empty then.
 var _authored: AuthoredWorld
 
@@ -398,6 +420,7 @@ func apply_quality(name: String, options: Dictionary = {}) -> void:
 	)
 	var distance: float = _quality["distance"]
 	_set_distance(distance)
+	_tree_levels.apply(_quality)
 	var tree_density: float = _quality["tree_density"]
 	TerrainMaterial.set_tree_density(_terrain_material, tree_density)
 	TerrainMaterial.set_forest_edge_detail(_terrain_material, name in ["high", "ultra"])
@@ -603,6 +626,7 @@ func _process(delta: float) -> void:
 	_build_some_chunks()
 	if _orqwa != null and _orqwa.world_failed():
 		return
+	_tree_levels.update(_camera.global_position)
 	if _authored.active():
 		_authored.update(_camera.global_position, view_distance(), _camera)
 	_ground_lods.add_ready()
@@ -892,6 +916,8 @@ func _set_distance(factor: float) -> void:
 	_distance = factor
 	for node: Node in _terrain.find_children("*", "GeometryInstance3D", true, false):
 		var geometry: GeometryInstance3D = node as GeometryInstance3D
+		if geometry.has_meta("tree_level"):
+			continue  # Its trees end one by one at the range `_tree_levels.apply` takes next.
 		if geometry.has_meta("tree"):
 			var tree_range: float = _quality["tree_range"]
 			geometry.visibility_range_end = tree_range

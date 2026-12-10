@@ -149,6 +149,16 @@ Omitted countries stay unknown; worlds not placed on Earth cannot supply them.
   ORQWA's effects reach chosen parts may follow.
 - A rider cannot ride a world route in a group ride until sharing of bought worlds is decided.
 
+- *Amended 2026-12-06 (#751):* copies of placed assets were given their level of detail by
+  their distance from the camera, in a circle, chosen again every 20 m, with the preset's
+  share of the author's reach. A chase camera stands behind the rider, so half of the circle
+  of ground cover lay behind it, trailing up to 20 m, and on Low a fifth of a 26 m reach ended
+  before the rider. Copies are now measured from 8 m ahead of the camera along its view;
+  short-reach assets (a nearest level reaching 80 m or less on the preset: ground cover, rocks)
+  are chosen again every 4 m, the rest every 20 m as before; and a preset
+  shows at least 12 m of any level's reach. The author's reaches stay the author's: the
+  section levels and every longer asset reach switch where they did.
+
 **Amendment (2026-11-23, R288).** `extras.ORQWA_diffuse: true` lets an author disable a dry
 nonmetal surface's specular reflection without making it unlit. This preserves sunlight,
 shadows, normals and vertex colours; terrain layers carry the same response. The flag
