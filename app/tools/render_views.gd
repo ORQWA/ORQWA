@@ -200,8 +200,9 @@ func _run() -> void:
 			var rider: Node3D = world.get_node("Rider")
 			var camera_node: Camera3D = world.get("_camera")
 			world.set("_free", true)
-			camera_node.look_at_from_position(
-				rider.transform * aside, rider.position + Vector3.UP * 2.0, Vector3.UP
+			# In the world's own space: it may be drawn shifted (R338).
+			camera_node.transform = Transform3D(Basis.IDENTITY, rider.transform * aside).looking_at(
+				rider.position + Vector3.UP * 2.0, Vector3.UP
 			)
 		elif spec.size() > 5:
 			for frame: int in range(4):
@@ -364,7 +365,7 @@ func _focus_instance(orqwa: OrqwaApp, world: RideWorld, model: String) -> bool:
 				var placed: Vector3 = (
 					center + Vector3(buffer[offset + 3], buffer[offset + 7], buffer[offset + 11])
 				)
-				var distance_m: float = placed.distance_to(rider.global_position)
+				var distance_m: float = placed.distance_to(rider.position)
 				if distance_m < nearest:
 					nearest = distance_m
 					at = placed
@@ -373,16 +374,19 @@ func _focus_instance(orqwa: OrqwaApp, world: RideWorld, model: String) -> bool:
 		return false
 	world.set("_free", true)
 	var camera: Camera3D = world.get("_camera")
+	# In the world's own space: it may be drawn shifted (R338).
 	if model == "fern":
-		var toward: Vector3 = rider.global_position - at
+		var toward: Vector3 = rider.position - at
 		toward.y = 0.0
-		camera.look_at_from_position(
-			at + toward.normalized() * 1.7 + Vector3.UP * 0.8, at + Vector3.UP * 0.3, Vector3.UP
+		var eye: Vector3 = at + toward.normalized() * 1.7 + Vector3.UP * 0.8
+		camera.transform = Transform3D(Basis.IDENTITY, eye).looking_at(
+			at + Vector3.UP * 0.3, Vector3.UP
 		)
 	else:
 		var along: Vector3 = Vector3(-away.z, 0.0, away.x)
-		camera.look_at_from_position(
-			at - away * 4.0 + along * 3.0 + Vector3.UP * 1.7, at + Vector3.UP * 0.55, Vector3.UP
+		var eye: Vector3 = at - away * 4.0 + along * 3.0 + Vector3.UP * 1.7
+		camera.transform = Transform3D(Basis.IDENTITY, eye).looking_at(
+			at + Vector3.UP * 0.55, Vector3.UP
 		)
 	return true
 
@@ -409,7 +413,7 @@ func _focus_cliff(orqwa: OrqwaApp, world: RideWorld, close_up: bool) -> bool:
 			if normal.y < 0.15 or normal.y > 0.55 or colours[a].a > 0.3:
 				continue
 			var point: Vector3 = center + (vertices[a] + vertices[b] + vertices[c]) / 3.0
-			var distance_m: float = point.distance_to(rider.global_position)
+			var distance_m: float = point.distance_to(rider.position)
 			if distance_m > 800.0:
 				continue
 			var area: float = (vertices[b] - vertices[a]).cross(vertices[c] - vertices[a]).length()
@@ -425,7 +429,7 @@ func _focus_cliff(orqwa: OrqwaApp, world: RideWorld, close_up: bool) -> bool:
 	var distance_m: float = 24.0 if close_up else 100.0
 	camera.fov = 40.0
 	(_main.get_node("RideScreen") as Control).hide()
-	camera.look_at_from_position(
-		at + outward * distance_m + Vector3.UP * distance_m * 0.15, at, Vector3.UP
-	)
+	# In the world's own space: it may be drawn shifted (R338).
+	var eye: Vector3 = at + outward * distance_m + Vector3.UP * distance_m * 0.15
+	camera.transform = Transform3D(Basis.IDENTITY, eye).looking_at(at, Vector3.UP)
 	return true

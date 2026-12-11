@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 // The wind clock: the world advances it, and holds it while the ride is paused.
 global uniform float wind_time;
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/winter.gdshaderinc"
 uniform bool winter_broadleaf = false;
 #include "res://shaders/spring.gdshaderinc"
@@ -29,7 +30,7 @@ vec3 to_linear(vec3 srgb) {
 
 void vertex() {
 	// As vegetation.gdshader, so cards stay on their branches.
-	vec2 place = MODEL_MATRIX[3].xz;
+	vec2 place = (MODEL_MATRIX[3].xz + world_shift);
 	float phase = place.x * 0.13 + place.y * 0.07;
 	float bend = max(VERTEX.y, 0.0) / 10.0;
 	vec2 push = vec2(sin(wind_time * 1.3 + phase), cos(wind_time * 1.1 + phase * 1.7)) * bend * bend;
@@ -42,7 +43,7 @@ void vertex() {
 	tint = mix(tint, autumn_colour(place), autumn_amount(height));
 	flowering = spring_amount(place, height);
 	tint = mix(tint, spring_colour(place), flowering);
-	winter_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	winter_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	winter_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	winter_dormancy = winter_broadleaf ? winter_strength
 		* smoothstep(winter_deciduous_from, winter_deciduous_from + 80.0, winter_position.y) : 0.0;

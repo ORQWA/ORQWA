@@ -1,5 +1,6 @@
 shader_type spatial;
 
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/ground.gdshaderinc"
 #include "res://shaders/bridge_surface.gdshaderinc"
 
@@ -15,7 +16,7 @@ vec3 to_linear(vec3 srgb) {
 }
 
 void vertex() {
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 

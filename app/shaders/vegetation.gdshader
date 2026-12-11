@@ -9,6 +9,7 @@ global uniform float wind_time;
 // Foliage cards have their own shader (foliage.gdshader). Trees sway in the wind, more towards
 // their tops.
 
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/ground.gdshaderinc"
 #include "res://shaders/rock.gdshaderinc"
 #include "res://shaders/winter.gdshaderinc"
@@ -37,14 +38,14 @@ vec3 to_linear(vec3 srgb) {
 void vertex() {
 	model_position = VERTEX;
 	model_normal = NORMAL;
-	winter_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	winter_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	winter_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	if (kind == 3 && winter_strength > 0.0) {
 		float depth = winter_depth(winter_position) * winter_cover(winter_position, winter_normal);
 		VERTEX += (inverse(MODEL_MATRIX) * vec4(0.0, depth, 0.0, 0.0)).xyz;
 	}
 	// Each plant sways out of step with its neighbours: the phase follows where it stands.
-	vec2 place = MODEL_MATRIX[3].xz;
+	vec2 place = (MODEL_MATRIX[3].xz + world_shift);
 	float phase = place.x * 0.13 + place.y * 0.07;
 	float bend = max(VERTEX.y, 0.0) / 10.0;
 	vec2 push = vec2(sin(wind_time * 1.3 + phase), cos(wind_time * 1.1 + phase * 1.7)) * bend * bend;

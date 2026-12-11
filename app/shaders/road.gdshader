@@ -8,6 +8,7 @@ render_mode cull_disabled;
 // meet without a seam. Wet in rain: darker, glossier, with puddles. UV.x runs 0–1 across the
 // road (beyond, the skirts), UV.y is the distance along the route in metres.
 
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/ground.gdshaderinc"
 #include "res://shaders/winter.gdshaderinc"
 #include "res://shaders/autumn_litter.gdshaderinc"
@@ -44,7 +45,7 @@ varying vec3 world_normal;
 varying vec2 world_xz;
 
 void vertex() {
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	world_xz = world_position.xz;
 }

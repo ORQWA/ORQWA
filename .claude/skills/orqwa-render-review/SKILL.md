@@ -144,6 +144,11 @@ them**; delete them and their `.uid` files afterwards), then run a small runner 
   `$SIDE` aside, looking `$AHEAD` and `$LOOK_SIDE`; with `NEAR_MODEL=any` it aims at the model
   instance nearest the rider from eye height instead (good for street-level detail).
 
+The world is drawn shifted so the camera stays near the scene's origin (R338, ADR 0049). Place
+cameras either in the world's own space (`camera.transform`, positions in route metres) or
+wholly in global space (`global_position`, `look_at_from_position` with global points, as the
+templates do); never mix route metres with `global_*` calls.
+
 Runner pattern (one `godot` per shot; each loads the route and builds the world):
 
 ```sh

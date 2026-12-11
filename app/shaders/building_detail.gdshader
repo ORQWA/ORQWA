@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/winter.gdshaderinc"
 #include "res://shaders/building_interior.gdshaderinc"
 
@@ -6,7 +7,7 @@ varying vec3 world_position;
 varying vec3 world_normal;
 
 void vertex() {
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 

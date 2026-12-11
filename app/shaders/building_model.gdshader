@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/winter.gdshaderinc"
 #include "res://shaders/building_interior.gdshaderinc"
 // Materials of the Blender-made building models (R89, ADR 0020, art/buildings): textures baked
@@ -70,7 +71,7 @@ vec3 to_linear(vec3 srgb) {
 void vertex() {
 	roof_tint = INSTANCE_CUSTOM.rgb;
 	variant = INSTANCE_CUSTOM.a;
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	height_up = VERTEX.y;
 	winter_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	window_seed = UV2.x;

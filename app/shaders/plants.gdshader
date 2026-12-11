@@ -6,6 +6,7 @@ shader_type spatial;
 // The wind clock: the world advances it, and holds it while the ride is paused.
 global uniform float wind_time;
 render_mode cull_disabled;
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/winter.gdshaderinc"
 
 uniform float wind_strength : hint_range(0.0, 1.0) = 0.12;
@@ -27,7 +28,7 @@ void vertex() {
 	}
 	// UV.y runs from the root (0) to the tip (1).
 	float bend = UV.y * UV.y;
-	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 world = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	winter_position = world;
 	winter_head = 1.0 - COLOR.a;
 	float gust = sin(wind_time * 1.6 + world.x * 0.31 + world.z * 0.17) * 0.65

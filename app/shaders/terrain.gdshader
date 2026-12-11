@@ -7,6 +7,7 @@ shader_type spatial;
 // Textures are mapped in metres on the world's x and z, at two scales mixed by large patches,
 // so the tile does not show.
 
+#include "res://shaders/route_position.gdshaderinc"
 #include "res://shaders/ground.gdshaderinc"
 #include "res://shaders/rock.gdshaderinc"
 #include "res://shaders/winter.gdshaderinc"
@@ -86,7 +87,7 @@ varying vec3 world_normal;
 varying vec4 cover;
 
 void vertex() {
-	world_position = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_position = route_position((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	cover = COLOR;
 	if (winter_strength > 0.0) {
