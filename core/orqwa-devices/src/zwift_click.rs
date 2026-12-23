@@ -170,7 +170,7 @@ pub(crate) fn varint_fields(mut data: &[u8]) -> Result<Vec<(u64, u64)>, ParseErr
 }
 
 /// A varint and what follows it.
-fn varint(data: &[u8]) -> Result<(u64, &[u8]), ParseError> {
+pub(crate) fn varint(data: &[u8]) -> Result<(u64, &[u8]), ParseError> {
     let mut value = 0u64;
     for (i, &byte) in data.iter().enumerate().take(10) {
         value |= u64::from(byte & 0x7F) << (7 * i);

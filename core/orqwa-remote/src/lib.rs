@@ -20,11 +20,15 @@ use std::sync::{Arc, PoisonError, RwLock, mpsc};
 use std::time::{Duration, Instant};
 
 use fast_qr::{ECL, QRBuilder};
-use orqwa_domain::shifting::{BUTTONS, ButtonAction, Control, Navigation, Shift, ShiftInput};
+use orqwa_domain::shifting::{ButtonAction, Control, Navigation, Shift, ShiftInput};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::AbortHandle;
 use tracing::warn;
+
+/// The buttons on the remote's page: two big ones and a grid of eight. Fewer than a shifter
+/// can have ([`orqwa_domain::shifting::BUTTONS`]): a phone's screen holds no more.
+pub const BUTTONS: u8 = 10;
 
 /// The port the remote listens on until the rider chooses another.
 pub const DEFAULT_PORT: u16 = 8571;

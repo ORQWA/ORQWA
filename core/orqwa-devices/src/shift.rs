@@ -1,6 +1,6 @@
 //! Shift inputs (R7) behind [`ShiftInput`]: the keyboard, whose keys the front end passes on,
-//! and the buttons of a shifter — a Shimano Di2's D-Fly channels or a Zwift Click's + and − —
-//! which do what the rider gave them (#139).
+//! and the buttons of a shifter — a Shimano Di2's D-Fly channels, a Zwift Click's + and − or
+//! a Zwift Ride's handlebar — which do what the rider gave them (#139).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};

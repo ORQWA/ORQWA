@@ -283,6 +283,10 @@ msgstr ""
 msgid "A (right pod)"
 msgstr ""
 
+#: app/scenes/button_dialog.gd
+msgid "A (right)"
+msgstr ""
+
 #: app/ui/segment_list.gd
 msgid "A GPX track of the stretch, such as a segment exported elsewhere"
 msgstr ""
@@ -613,6 +617,10 @@ msgstr ""
 
 #: app/scenes/button_dialog.gd
 msgid "B (right pod)"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "B (right)"
 msgstr ""
 
 #: app/scenes/course_detail.gd app/scenes/history_screen.gd app/scenes/remote_dialog.gd app/scenes/world_detail.gd app/ui/group_voice_dialog.gd app/ui/ride_bar.gd
@@ -1477,6 +1485,10 @@ msgstr ""
 
 #: app/scenes/button_dialog.gd
 msgid "Down (left pod)"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Down (left)"
 msgstr ""
 
 #: app/ui/region_picker.gd
@@ -2355,6 +2367,10 @@ msgstr ""
 msgid "Left (left pod)"
 msgstr ""
 
+#: app/scenes/button_dialog.gd
+msgid "Left (left)"
+msgstr ""
+
 #: app/scenes/courses_tab.gd app/ui/course_card.gd
 msgid "Length"
 msgstr ""
@@ -2433,6 +2449,14 @@ msgstr ""
 
 #: app/ui/graphics_settings.gd
 msgid "Low"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Lower shift button (left)"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Lower shift button (right)"
 msgstr ""
 
 #: app/ui/workout_options.gd
@@ -2891,6 +2915,14 @@ msgstr ""
 msgid "On its own (HUD only)"
 msgstr ""
 
+#: app/scenes/button_dialog.gd
+msgid "On/off button (left)"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "On/off button (right)"
+msgstr ""
+
 #: app/ui/group_listen_card.gd app/ui/group_voice_controls.gd app/ui/group_voice_dialog.gd
 msgid "One at a time"
 msgstr ""
@@ -2961,6 +2993,14 @@ msgstr ""
 
 #: app/ui/ghost_picker.gd
 msgid "Pacer at your FTP"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Paddle (left)"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Paddle (right)"
 msgstr ""
 
 #: app/ui/video_align_dialog.gd
@@ -3427,6 +3467,10 @@ msgstr ""
 msgid "Right (left pod)"
 msgstr ""
 
+#: app/scenes/button_dialog.gd
+msgid "Right (left)"
+msgstr ""
+
 #: app/scenes/courses_tab.gd
 msgid "Rolling"
 msgstr ""
@@ -3669,6 +3713,14 @@ msgstr ""
 
 #: app/ui/ride_bar.gd
 msgid "Show the controls"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Side button (left)"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Side button (right)"
 msgstr ""
 
 #: app/scenes/ride_summary_dialog.gd
@@ -4243,6 +4295,10 @@ msgstr ""
 msgid "Up (left pod)"
 msgstr ""
 
+#: app/scenes/button_dialog.gd
+msgid "Up (left)"
+msgstr ""
+
 #: app/ui/update_dialog.gd
 msgid "Update available"
 msgstr ""
@@ -4269,6 +4325,14 @@ msgstr ""
 
 #: app/scenes/history_screen.gd
 msgid "Uploading to %s…"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Upper shift button (left)"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Upper shift button (right)"
 msgstr ""
 
 #: app/scenes/profile_tab.gd
@@ -4567,6 +4631,10 @@ msgstr ""
 msgid "Y (right pod)"
 msgstr ""
 
+#: app/scenes/button_dialog.gd
+msgid "Y (right)"
+msgstr ""
+
 #: app/ui/continuation_dialog.gd
 msgid "Yes"
 msgstr ""
@@ -4721,6 +4789,10 @@ msgstr ""
 
 #: app/scenes/button_dialog.gd
 msgid "Z (right pod)"
+msgstr ""
+
+#: app/scenes/button_dialog.gd
+msgid "Z (right)"
 msgstr ""
 
 #: app/ui/workout_options.gd

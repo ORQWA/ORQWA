@@ -62,6 +62,16 @@ pod's `0x19` was seen (80 %, #306). Still to see, with `RUST_LOG=orqwa_devices=d
 and the Clicks offer the Battery Service at all, whether reading it makes any of them ask to
 pair, and whether the right Click v2 pod tells its level at all.
 
+## The Zwift Ride's on/off buttons and keepalive (R342, 2026-12-23)
+
+A rider's handlebar confirmed every button and both paddles except the two **on/off buttons**
+(buttons 15 and 16): their bits are BikeControl's, and whether a short tap arrives as a press
+without switching the side off is still to see. Also open: whether the handlebar **falls
+asleep** without the handshake every 3 s (ORQWA sends it, as for a Click v2), whether it works
+the same on the firmware since January 2025 (service `FC82`), and what the paddle messages'
+locations 2 and 3 mean. Check with `RUST_LOG=orqwa_devices=debug` and
+`orqwa-cli gear-check --fake --controller "Zwift Ride"`.
+
 ## Signing the macOS and Windows downloads (2026-10-19)
 
 The macOS app is only signed ad hoc and the Windows `.exe` not at all, so Gatekeeper and

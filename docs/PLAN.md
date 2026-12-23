@@ -57,7 +57,7 @@ scripts/                   container helpers: checks, builds (GDExtension, FFmpe
 ### Key design points
 
 - **Plugin traits**: `RouteImporter`, `TrainerDriver`, `SensorDriver`, `ShiftInput`,
-  `ActivityUploader`, `WorkoutParser`. `ShiftInput` (keyboard, Shimano Di2, Zwift Click, the remote),
+  `ActivityUploader`, `WorkoutParser`. `ShiftInput` (keyboard, Shimano Di2, Zwift Click and Ride, the remote),
   `WorkoutParser` (ZWO, ERG/MRC, FIT) and `ActivityUploader` (intervals.icu, Strava;
   ADR 0013) exist, as does `ElevationModel`; the others
   are not introduced yet: today there is one implementation of each (or none), behind concrete
@@ -348,6 +348,9 @@ Built in rideable steps:
     and the other eight as 3–10, kept awake and the left pod's Zwift lock told in the log;
     written from the community's drivers and checked on a pair (R96): the left pod relays the
     right pod's buttons, which count once
+  - [x] The Zwift Ride's handlebar (R342): one shifter over the left side's connection, its
+    first ten buttons a Click v2's, then the lower shift, side and on/off buttons and the two
+    paddles as buttons 11–18; checked on a handlebar
   - [x] Virtual gears by default (R98): a new rider starts on a single cog (50 × 14), so a
     connected Click shifts from the first ride; the whole profile also changes during a ride
     (ride settings → Profile), kept in the profile and followed by the ride at once: weight,

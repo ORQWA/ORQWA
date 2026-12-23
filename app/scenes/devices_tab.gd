@@ -89,8 +89,8 @@ var _cadence: OptionButton = OptionButton.new()
 var _shifter: OptionButton = OptionButton.new()
 var _button_dialog: ButtonDialog = ButtonDialog.new()
 var _edit_button: Button = Button.new()
-## Which shifter each scanned one is, by its index: the core's "di2", "zwift_click" or
-## "zwift_click_v2".
+## Which shifter each scanned one is, by its index: the core's "di2", "zwift_click",
+## "zwift_click_v2" or "zwift_ride".
 var _shifter_models: Dictionary[int, String] = {}
 ## The scanned devices' names by index, as the core reports their connections.
 var _names: Dictionary[int, String] = {}

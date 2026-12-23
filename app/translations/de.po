@@ -1684,6 +1684,60 @@ msgstr "Links (linke Einheit)"
 msgid "Right (left pod)"
 msgstr "Rechts (linke Einheit)"
 
+msgid "Upper shift button (right)"
+msgstr "Oberer Schalthebel (rechts)"
+
+msgid "Upper shift button (left)"
+msgstr "Oberer Schalthebel (links)"
+
+msgid "Y (right)"
+msgstr "Y (rechts)"
+
+msgid "Z (right)"
+msgstr "Z (rechts)"
+
+msgid "A (right)"
+msgstr "A (rechts)"
+
+msgid "B (right)"
+msgstr "B (rechts)"
+
+msgid "Up (left)"
+msgstr "Hoch (links)"
+
+msgid "Down (left)"
+msgstr "Runter (links)"
+
+msgid "Left (left)"
+msgstr "Links (links)"
+
+msgid "Right (left)"
+msgstr "Rechts (links)"
+
+msgid "Lower shift button (right)"
+msgstr "Unterer Schalthebel (rechts)"
+
+msgid "Lower shift button (left)"
+msgstr "Unterer Schalthebel (links)"
+
+msgid "Side button (right)"
+msgstr "Seitentaste (rechts)"
+
+msgid "Side button (left)"
+msgstr "Seitentaste (links)"
+
+msgid "On/off button (right)"
+msgstr "Ein/Aus-Taste (rechts)"
+
+msgid "On/off button (left)"
+msgstr "Ein/Aus-Taste (links)"
+
+msgid "Paddle (right)"
+msgstr "Paddel (rechts)"
+
+msgid "Paddle (left)"
+msgstr "Paddel (links)"
+
 msgid "Show"
 msgstr "Anzeigen"
 

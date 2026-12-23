@@ -329,8 +329,8 @@ pub struct CoursesView {
 
 /// What the shifter's buttons do (#139): for each button (a Di2's D-Fly channel, a Click's
 /// numbered button), the action of each kind of press by name. A press left out, or with an
-/// unknown action, does nothing. Files from before the Click v2 name four channels; the rest
-/// stay empty.
+/// unknown action, does nothing. Files from before the Click v2 name four channels, those
+/// from before the Zwift Ride ten; the rest stay empty.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 #[allow(clippy::struct_field_names)] // the channels, named as the rider reads them in the file
@@ -345,6 +345,14 @@ struct ButtonsFile {
     channel_8: PressesFile,
     channel_9: PressesFile,
     channel_10: PressesFile,
+    channel_11: PressesFile,
+    channel_12: PressesFile,
+    channel_13: PressesFile,
+    channel_14: PressesFile,
+    channel_15: PressesFile,
+    channel_16: PressesFile,
+    channel_17: PressesFile,
+    channel_18: PressesFile,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -382,6 +390,14 @@ impl From<&ButtonMap> for ButtonsFile {
             channel_8: channel(8),
             channel_9: channel(9),
             channel_10: channel(10),
+            channel_11: channel(11),
+            channel_12: channel(12),
+            channel_13: channel(13),
+            channel_14: channel(14),
+            channel_15: channel(15),
+            channel_16: channel(16),
+            channel_17: channel(17),
+            channel_18: channel(18),
         }
     }
 }
@@ -400,6 +416,14 @@ impl ButtonsFile {
             &self.channel_8,
             &self.channel_9,
             &self.channel_10,
+            &self.channel_11,
+            &self.channel_12,
+            &self.channel_13,
+            &self.channel_14,
+            &self.channel_15,
+            &self.channel_16,
+            &self.channel_17,
+            &self.channel_18,
         ];
         for (button, presses) in (1..).zip(channels) {
             for (press, name) in [
