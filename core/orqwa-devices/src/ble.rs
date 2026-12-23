@@ -29,6 +29,7 @@ use crate::tacx;
 use crate::trainer::TrainerDriver;
 use crate::zwift_click;
 use crate::zwift_click_v2::{self, Answer, Side};
+use crate::zwift_ride;
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
 /// How long a reconnect scans for a device the system no longer knows.
@@ -170,7 +171,7 @@ impl Bluetooth {
             });
         }
         devices.sort_by_key(|d| std::cmp::Reverse(d.rssi));
-        Ok(pair_click_v2_pods(devices))
+        Ok(pair_click_v2_pods(one_ride_controller(devices)))
     }
 
     /// Connects to a discovered device and keeps it connected until the handle is dropped.
@@ -193,6 +194,7 @@ impl Bluetooth {
                 buttons: di2::Buttons::default(),
                 click: zwift_click::Buttons::default(),
                 click_v2: zwift_click_v2::Buttons::default(),
+                ride: zwift_ride::Buttons::default(),
                 keepalive: Vec::new(),
                 answered: Vec::new(),
                 battery: Battery::default(),
@@ -218,7 +220,12 @@ fn zwift_model(
     {
         Some(&zwift_click::DEVICE_TYPE) => Some((ControllerModel::ZwiftClick, None)),
         Some(&device_type) => Side::from_device_type(device_type)
-            .map(|side| (ControllerModel::ZwiftClickV2, Some(side))),
+            .map(|side| (ControllerModel::ZwiftClickV2, Some(side)))
+            .or_else(|| {
+                zwift_ride::side(device_type).map(|side| (ControllerModel::ZwiftRide, Some(side)))
+            }),
+        // A Ride's controllers offer the original Click's service: only their name tells.
+        None if name == zwift_ride::ADVERTISED_NAME => Some((ControllerModel::ZwiftRide, None)),
         None => (properties
             .services
             .iter()
@@ -226,6 +233,31 @@ fn zwift_model(
             || name == zwift_click::NAME)
             .then_some((ControllerModel::ZwiftClick, None)),
     }
+}
+
+/// Keeps one of a Zwift Ride's two controllers, found as devices of their own, as the
+/// handlebar: the left one where it was found, as it relays the right one's buttons, so one
+/// connection tells of them all.
+fn one_ride_controller(devices: Vec<DiscoveredDevice>) -> Vec<DiscoveredDevice> {
+    let is_ride = |device: &DiscoveredDevice| device.model == Some(ControllerModel::ZwiftRide);
+    let has_left = devices
+        .iter()
+        .any(|device| is_ride(device) && device.side == Some(Side::Left));
+    let mut kept = false;
+    devices
+        .into_iter()
+        .filter_map(|mut device| {
+            if !is_ride(&device) {
+                return Some(device);
+            }
+            if kept || (has_left && device.side != Some(Side::Left)) {
+                return None;
+            }
+            kept = true;
+            zwift_ride::NAME.clone_into(&mut device.name);
+            Some(device)
+        })
+        .collect()
 }
 
 /// Joins a Click v2's two pods, found as devices of their own, into one device driven over
@@ -292,7 +324,9 @@ struct Driver {
     click: zwift_click::Buttons,
     /// Decodes a Zwift Click v2's pods' button states.
     click_v2: zwift_click_v2::Buttons,
-    /// Where a Click v2's handshake is written again every [`zwift_click_v2::KEEPALIVE`].
+    /// Decodes a Zwift Ride's handlebar's button states.
+    ride: zwift_ride::Buttons,
+    /// Where a Click v2's or a Ride's handshake is written again every [`zwift_click_v2::KEEPALIVE`].
     keepalive: Vec<(Peripheral, Characteristic)>,
     /// The Click v2's pods that answered the handshake since connecting: later answers are to
     /// the keepalive, every few seconds, so they go to the trace log only.
@@ -582,6 +616,13 @@ impl Driver {
                 self.set_up_zwift_click_v2(peripheral, side).await?;
                 None
             }
+            DeviceKind::Controller if self.device.model == Some(ControllerModel::ZwiftRide) => {
+                self.ride = zwift_ride::Buttons::default();
+                let control = self.start_zwift_click(peripheral).await?;
+                // As a Click v2's pods get it; whether a Ride falls asleep without is unknown.
+                self.keepalive.push((peripheral.clone(), control));
+                None
+            }
             DeviceKind::Controller => {
                 // Indications; the system asks to pair the unit first if it is not yet.
                 let buttons = peripheral
@@ -656,11 +697,12 @@ impl Driver {
         &mut self,
         peripheral: &Peripheral,
     ) -> Result<Characteristic, DeviceError> {
-        // The Click v2's pods keep the characteristics under the Ride's service (#271).
-        let expected = if self.device.model == Some(ControllerModel::ZwiftClickV2) {
-            zwift_click::RIDE_SERVICE
-        } else {
+        // The Click v2's pods keep the characteristics under the Ride's service (#271), as a
+        // Ride on firmware since January 2025 does.
+        let expected = if self.device.model == Some(ControllerModel::ZwiftClick) {
             zwift_click::SERVICE
+        } else {
+            zwift_click::RIDE_SERVICE
         };
         let characteristics = peripheral.characteristics();
         let characteristic = |uuid: &'static str| {
@@ -847,6 +889,12 @@ impl Driver {
                     .presses(side, value, Instant::now())
                     .inspect_err(|error| warn!(device = %name, %error, "invalid Click v2 buttons"))
                     .ok()?
+            } else if self.device.model == Some(ControllerModel::ZwiftRide) {
+                debug!(device = %name, ?value, "Ride buttons");
+                self.ride
+                    .presses(value, Instant::now())
+                    .inspect_err(|error| warn!(device = %name, %error, "invalid Ride buttons"))
+                    .ok()?
             } else {
                 debug!(device = %name, ?value, "Click buttons");
                 self.click
@@ -894,6 +942,13 @@ impl Driver {
                 Answer::Unknown => {
                     warn!(device = %name, pod, ?value, "unexpected Click v2 answer");
                 }
+            }
+        } else if self.device.model == Some(ControllerModel::ZwiftRide) {
+            // Answers to the keepalive follow every few seconds.
+            if value.starts_with(zwift_click::HANDSHAKE) {
+                trace!(device = %name, "Ride handshake answered");
+            } else {
+                warn!(device = %name, ?value, "unexpected Ride answer");
             }
         } else if value == zwift_click::HANDSHAKE {
             debug!(device = %name, "Click session started");

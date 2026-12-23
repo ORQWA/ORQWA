@@ -24,11 +24,11 @@ pub(crate) struct DeviceArgs {
     /// Also connect a heart-rate sensor, optionally selected by name.
     #[arg(long, num_args = 0..=1, default_missing_value = "")]
     hr: Option<String>,
-    /// Also connect a shifter (a Shimano Di2 or a Zwift Click, v1 or v2) whose buttons shift, optionally by name.
+    /// Also connect a shifter (a Shimano Di2, a Zwift Click, v1 or v2, or a Zwift Ride) whose buttons shift, optionally by name.
     #[arg(long, num_args = 0..=1, default_missing_value = "")]
     controller: Option<String>,
     /// The button that shifts up: a Di2's D-Fly channel (1-4), or 1 for a Click's + (a Click v2's
-    /// Y, Z, A and B are 3-6, its arrows 7-10).
+    /// Y, Z, A and B are 3-6, its arrows 7-10; a Zwift Ride's go on to 18).
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=i64::from(BUTTONS)))]
     pub(crate) up_channel: u8,
     /// The button that shifts down: a Di2's D-Fly channel, or 2 for a Click's −.

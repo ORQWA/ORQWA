@@ -224,8 +224,8 @@ pub struct ButtonPress {
 }
 
 /// The buttons a controller can have assigned: a Di2 has four D-Fly channels, a Zwift Click v2
-/// ten buttons on its two pods.
-pub const BUTTONS: u8 = 10;
+/// ten buttons on its two pods, a Zwift Ride sixteen and two paddles on its handlebar.
+pub const BUTTONS: u8 = 18;
 
 /// Which shifter a controller is: their buttons and their protocols differ, so each has its
 /// own [`ButtonMap`] (R84).
@@ -237,6 +237,10 @@ pub enum ControllerModel {
     ZwiftClick,
     /// The Zwift Click v2 (R77): two pods, + and − and eight more buttons, presses and holds.
     ZwiftClickV2,
+    /// The Zwift Ride's handlebar: the Click v2's ten buttons where a Click v2 has them, a
+    /// second shift button, a side button and the on/off button on each side, and two
+    /// paddles; presses and holds.
+    ZwiftRide,
     /// The phone remote (#228): ten buttons on a page in the phone's browser, two big ones
     /// first, each acting the moment it is pressed; no holds.
     PhoneRemote,
@@ -244,10 +248,11 @@ pub enum ControllerModel {
 
 impl ControllerModel {
     /// Every model whose buttons the rider assigns.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Di2,
         Self::ZwiftClick,
         Self::ZwiftClickV2,
+        Self::ZwiftRide,
         Self::PhoneRemote,
     ];
 
@@ -261,6 +266,7 @@ impl ControllerModel {
             Self::Di2 => "di2",
             Self::ZwiftClick => "zwift_click",
             Self::ZwiftClickV2 => "zwift_click_v2",
+            Self::ZwiftRide => "zwift_ride",
             Self::PhoneRemote => "phone_remote",
         }
     }
@@ -427,9 +433,9 @@ mod tests {
 
         assert_eq!(pressed(1), Some(ButtonAction::ShiftUp));
         assert_eq!(pressed(2), Some(ButtonAction::ShiftDown));
-        assert!(
-            (3..=BUTTONS).all(|button| matches!(pressed(button), Some(ButtonAction::Control(_))))
-        );
+        // The remote's page has ten buttons.
+        assert!((3..=10).all(|button| matches!(pressed(button), Some(ButtonAction::Control(_)))));
+        assert!((11..=BUTTONS).all(|button| pressed(button).is_none()));
         assert!(
             (1..=BUTTONS).all(|button| map.action(button, Press::Long).is_none()),
             "a page has no holds"
@@ -488,16 +494,19 @@ mod tests {
     }
 
     #[test]
-    fn buttons_beyond_the_ten_do_nothing() {
+    fn buttons_beyond_the_last_do_nothing() {
         let mut map = ButtonMap::NONE;
 
         map.assign(0, Press::Short, Some(ButtonAction::ShiftUp));
-        map.assign(11, Press::Short, Some(ButtonAction::ShiftUp));
+        map.assign(BUTTONS + 1, Press::Short, Some(ButtonAction::ShiftUp));
 
         assert_eq!(map, ButtonMap::NONE);
         assert_eq!(map.action(0, Press::Short), None);
-        assert_eq!(map.action(11, Press::Short), None);
-        map.assign(10, Press::Short, Some(ButtonAction::ShiftUp));
-        assert_eq!(map.action(10, Press::Short), Some(ButtonAction::ShiftUp));
+        assert_eq!(map.action(BUTTONS + 1, Press::Short), None);
+        map.assign(BUTTONS, Press::Short, Some(ButtonAction::ShiftUp));
+        assert_eq!(
+            map.action(BUTTONS, Press::Short),
+            Some(ButtonAction::ShiftUp)
+        );
     }
 }

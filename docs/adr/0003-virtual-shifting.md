@@ -213,3 +213,48 @@ Checked on a KICKR CORE the same day (`orqwa-cli gear-check`, Zwift Click v1 shi
 trainer follows the scaled Crr and Cw as well as the grade. On the flat, gear 24 held 18.5 km/h
 at about 100 W and gear 5 24 km/h at about 40 W, where the road alone would take about 44 and
 79 W. The easiest gears cannot go below what the trainer brakes at the least.
+
+## Amendment 2026-12-23: the Zwift Ride (R342)
+
+The Ride's handlebar followed, as a driver of its own (`orqwa_devices::zwift_ride`), written
+from [Makinolo's account](https://www.makinolo.com/blog/2024/07/26/zwift-ride-protocol/) and
+BikeControl's code (read for the protocol, nothing copied) and **checked on a rider's
+handlebar** on Linux, with `orqwa-cli gear-check --fake --controller "Zwift Ride"` and
+`RUST_LOG=orqwa_devices=debug`, each button pressed once:
+
+- **Two devices, one connection.** Both sides advertise as "Zwift SF2" with Zwift's company id
+  `0x094A`, device type **7** for the right and **8** for the left. ORQWA shows them as one
+  device, "Zwift Ride", and connects the left alone where it was found: its frames carry the
+  right side's buttons and both paddles, as they do for Zwift's own app. A Click v2 needs both
+  pods connected and each pod's own bits read; the Ride needs neither. Without manufacturer
+  data the name tells a Ride from an original Click, whose service it offers.
+- **The Click v2's plain protocol.** That handlebar still had the original Click's service
+  `00000001-19ca-…` (firmware from before January 2025; later firmware has `FC82`, and the
+  driver takes either). `RideOn` written to `…0003` is answered with `RideOn` on `…0004`. No
+  key exchange, no lock.
+- **Buttons** on `…0002` as message `0x23`, field 1 the map, a bit clear while its button is
+  down. The first ten are bit for bit a Click v2's, with the upper shift buttons where it has
+  + (`0x1000`, right) and − (`0x100`, left); then the lower shift buttons `0x2000` and `0x200`
+  and the side buttons `0x4000` and `0x400`. All fourteen cleared the bit BikeControl's code
+  reads for them. The on/off buttons (`0x8000`, `0x800`) are BikeControl's alone: nobody
+  pressed them. While a button is down the handlebar repeats its state about ten times a
+  second, so a hold is told as a Click's is. Idle, it sends `0x15` once a second.
+- **Paddles** in field 2 of the same message, as Makinolo has it (BikeControl's comment says
+  field 3): a nested message of four entries, each a nested message of a location (0 the left
+  paddle, 1 the right) and a zigzag-coded travel from −100 to 100, 0 when let go. The sign is
+  the way the paddle is pushed; locations 2 and 3 stayed 0 except 3, which rose to 100 when
+  the right paddle was pushed past its end. ORQWA neither steers nor brakes, so each paddle is
+  a **button**: down once pushed 80 of 100 either way, up again below 40. The gap keeps a
+  paddle held near the edge from fluttering, and the height keeps hands off it: a hand
+  reaching for the side button moved the paddle a quarter of its way.
+- **Keepalive.** `RideOn` is written again every 3 s, as for a Click v2's pods. The handlebar
+  answered each one and the link held. Whether it would fall asleep without is not known
+  (OPEN-QUESTIONS).
+- **Battery.** The left side told its level (99 %) on connecting; the Devices tab shows it as
+  the left battery. The right side's is not told over the left's connection.
+
+The buttons are numbered so that the first ten are a Click v2's and the default map fits
+(1 shifts up, 2 down): upper shift buttons 1 and 2, Y, Z, A, B 3–6, ↑, ↓, ←, → 7–10, lower
+shift buttons 11 and 12, side buttons 13 and 14, on/off buttons 15 and 16, paddles 17 (right)
+and 18 (left). The button map grew from ten to eighteen buttons for it; settings files from
+before keep their ten channels. The phone remote keeps its ten. The Play stays out.

@@ -21,6 +21,7 @@ pub mod tacx;
 pub mod trainer;
 pub mod zwift_click;
 pub mod zwift_click_v2;
+pub mod zwift_ride;
 
 pub use bytes::ParseError;
 pub use handle::{DeviceError, DeviceEvent, DeviceHandle};
