@@ -1,19 +1,21 @@
 //! Riding without a route: resistance is set from the keyboard.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use orqwa_devices::DeviceEvent;
 use orqwa_domain::telemetry::{SimulationParameters, Telemetry, TrainerControl};
 use orqwa_domain::units::{GradePercent, MetersPerSecond, Percent, Watts};
 
-use crate::devices::{Devices, field, next_event, stdin_lines};
+use crate::devices::{Devices, HeartRateSource, field, next_event, stdin_lines};
 
 const HELP: &str = "Commands: g <grade %> | p <watts> (ERG) | r <resistance %> | q";
 
 pub(crate) async fn run(devices: &mut Devices) -> Result<()> {
     println!("{HELP}");
     let mut state = Telemetry::default();
+    let mut trainer_heart = HeartRateSource::default();
+    let mut strap_heart = HeartRateSource::default();
     let mut input = stdin_lines();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
 
@@ -22,10 +24,16 @@ pub(crate) async fn run(devices: &mut Devices) -> Result<()> {
             event = devices.trainer.next_event() => {
                 let event = event.context("trainer driver stopped")?;
                 report(devices.trainer.name(), &event, &mut state);
+                if trainer_heart.lost(&event, Instant::now()) {
+                    state.heart_rate = None;
+                }
             }
             event = next_event(devices.sensor.as_mut()) => {
                 let (name, event) = event.context("heart-rate driver stopped")?;
                 report(&name, &event, &mut state);
+                if strap_heart.lost(&event, Instant::now()) {
+                    state.heart_rate = None;
+                }
             }
             line = input.recv() => {
                 let Some(line) = line else { break };
