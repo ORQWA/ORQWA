@@ -46,7 +46,12 @@ pub(crate) async fn run(devices: &mut Devices) -> Result<()> {
 fn report(name: &str, event: &DeviceEvent, state: &mut Telemetry) {
     match event {
         DeviceEvent::Connected => println!("{name}: connected"),
-        DeviceEvent::Disconnected => println!("{name}: disconnected, reconnecting…"),
+        DeviceEvent::Disconnected => {
+            println!("{name}: disconnected, reconnecting…");
+            // Readings from before the drop would look like the rider's now. Another device's
+            // are back with its next report.
+            *state = Telemetry::default();
+        }
         DeviceEvent::Failed(reason) => println!("{name}: {reason}, trying again"),
         DeviceEvent::Telemetry(telemetry) => state.merge(telemetry),
         DeviceEvent::Buttons(presses) => println!("{name}: {presses:?}"),
@@ -125,6 +130,16 @@ mod tests {
         );
         assert_eq!(parse_input("q"), Ok(Input::Quit));
         assert_eq!(parse_input(""), Ok(Input::Nothing));
+    }
+
+    #[test]
+    fn a_dropped_device_leaves_no_old_readings() {
+        let mut state = Telemetry {
+            power: Some(Watts(120.0)),
+            ..Telemetry::default()
+        };
+        report("KICKR", &DeviceEvent::Disconnected, &mut state);
+        assert_eq!(state, Telemetry::default());
     }
 
     #[test]

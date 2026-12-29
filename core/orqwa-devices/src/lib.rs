@@ -11,6 +11,7 @@ pub mod ble;
 mod bytes;
 pub mod cycling_power;
 pub mod di2;
+pub mod direct_connect;
 pub mod fake;
 pub mod ftms;
 mod handle;

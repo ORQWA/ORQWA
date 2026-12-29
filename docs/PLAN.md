@@ -13,7 +13,8 @@ renders and presents. Rationale in [ADR 0001](adr/0001-stack-godot-rust.md).
 core/                      Rust workspace (tokio + tracing)
   orqwa-domain/            newtype units (SI internally), profiles, plugin traits
   orqwa-physics/           speed integration, grade scaling, descent modes, virtual gears
-  orqwa-devices/           btleplug FTMS + Tacx FE-C over BLE + sensors/shifters, fake trainer
+  orqwa-devices/           btleplug FTMS + Tacx FE-C over BLE + sensors/shifters, Direct Connect
+                           over the network, fake trainer
   orqwa-routes/            GPX import, snapping to the map's roads, smoothing, DEM correction,
                            climb detection
   orqwa-terrain/           elevation tiles (Mapterhorn, AWS fallback), disk cache, height lookup
@@ -156,6 +157,11 @@ scripts/                   container helpers: checks, builds (GDExtension, FFmpe
 - [x] Tacx FE-C over Bluetooth driver (R110, ADR 0028): NEO 2 Smart discovery, power/cadence/
   speed, SIM / ERG / resistance, latest control restored after reconnection; protocol tests
 - [x] NEO 2 Smart discovery, readings, control modes and reconnection confirmed on hardware
+- [ ] Trainers over the network (R343, [ADR 0050](adr/0050-trainers-over-the-network.md)):
+  - [x] Wahoo's Direct Connect: FTMS and the paired strap's heart rate over TCP, by address in
+    `orqwa-cli ride --trainer-address`; protocol and reconnection tests
+  - [x] Readings, the strap's heart rate, slope, ERG and reconnection confirmed on a KICKR CORE 2
+  - [ ] Found by mDNS, chosen and remembered in the app
 - [x] Fake trainer
 - [x] `orqwa-cli scan` / `orqwa-cli ride`
 - [x] macOS CLI artifact from CI

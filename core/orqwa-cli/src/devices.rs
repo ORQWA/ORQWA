@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
 use orqwa_devices::ble::{Bluetooth, DeviceKind, DiscoveredDevice};
+use orqwa_devices::direct_connect::{self, Address};
 use orqwa_devices::fake::{self, FakeHeart, FakeRider};
 use orqwa_devices::{DeviceEvent, DeviceHandle};
 use orqwa_domain::shifting::BUTTONS;
@@ -18,6 +19,11 @@ pub(crate) struct DeviceArgs {
     /// Trainer name (case-insensitive substring); defaults to the strongest signal.
     #[arg(long, conflicts_with = "fake")]
     trainer: Option<String>,
+    /// Connect a trainer with Wahoo's Direct Connect over the network instead of Bluetooth, by
+    /// its IP address or name, optionally with a port. Also reports the heart rate of a strap
+    /// paired with the trainer, unless --hr connects one.
+    #[arg(long, value_name = "HOST[:PORT]", conflicts_with_all = ["fake", "trainer"])]
+    trainer_address: Option<Address>,
     /// Use the fake trainer instead of Bluetooth.
     #[arg(long)]
     fake: bool,
@@ -46,9 +52,10 @@ pub(crate) struct DeviceArgs {
 }
 
 impl DeviceArgs {
-    /// Whether a heart rate is asked for: from a strap, or the fake rider's simulated heart.
+    /// Whether a heart rate is asked for: from a strap, one paired with a trainer on the
+    /// network, or the fake rider's simulated heart.
     pub(crate) fn heart_rate(&self) -> bool {
-        self.fake || self.hr.is_some()
+        self.fake || self.hr.is_some() || self.trainer_address.is_some()
     }
 }
 
@@ -60,7 +67,8 @@ pub(crate) struct Devices {
 }
 
 pub(crate) async fn connect(args: &DeviceArgs) -> Result<Devices> {
-    let bluetooth = if !args.fake || args.hr.is_some() || args.controller.is_some() {
+    let bluetooth_trainer = !args.fake && args.trainer_address.is_none();
+    let bluetooth = if bluetooth_trainer || args.hr.is_some() || args.controller.is_some() {
         let bluetooth = Bluetooth::new().await?;
         println!("Scanning for {} s…", args.scan_seconds);
         let devices = bluetooth
@@ -71,7 +79,8 @@ pub(crate) async fn connect(args: &DeviceArgs) -> Result<Devices> {
         None
     };
 
-    let trainer = match &bluetooth {
+    let trainer = match (&bluetooth, &args.trainer_address) {
+        (_, Some(address)) => direct_connect::connect(address.clone(), args.hr.is_none()),
         _ if args.fake => fake::spawn(
             FakeRider {
                 power: Watts(args.fake_power),
@@ -81,7 +90,7 @@ pub(crate) async fn connect(args: &DeviceArgs) -> Result<Devices> {
             },
             Duration::from_millis(250),
         ),
-        Some((bluetooth, devices)) => bluetooth.connect(
+        (Some((bluetooth, devices)), None) => bluetooth.connect(
             pick(
                 devices,
                 DeviceKind::Trainer,
@@ -91,7 +100,7 @@ pub(crate) async fn connect(args: &DeviceArgs) -> Result<Devices> {
                 anyhow!("{error:#}; --fake rides without one, e.g. to check a shifter")
             })?,
         ),
-        None => unreachable!("Bluetooth is opened whenever the trainer is not fake"),
+        (None, None) => unreachable!("Bluetooth is opened for a trainer that needs it"),
     };
     // Straps only advertise while worn and not connected elsewhere; ride on without one.
     let sensor = match (&bluetooth, &args.hr) {
