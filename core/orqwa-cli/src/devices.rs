@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow};
 use clap::Args;
 use orqwa_app::READING_AGE;
-use orqwa_devices::ble::{Bluetooth, DeviceKind, DiscoveredDevice};
+use orqwa_devices::ble::DeviceKind;
 use orqwa_devices::direct_connect::{self, Address};
+use orqwa_devices::discovery::{self, FoundDevice};
 use orqwa_devices::fake::{self, FakeHeart, FakeRider};
 use orqwa_devices::{DeviceEvent, DeviceHandle};
 use orqwa_domain::shifting::BUTTONS;
@@ -18,7 +19,8 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Args)]
 pub(crate) struct DeviceArgs {
-    /// Trainer name (case-insensitive substring); defaults to the strongest signal.
+    /// Trainer name (case-insensitive substring), over Bluetooth or on the network; defaults to
+    /// the strongest signal.
     #[arg(long, conflicts_with = "fake")]
     trainer: Option<String>,
     /// Connect a trainer with Wahoo's Direct Connect over the network instead of Bluetooth, by
@@ -48,7 +50,7 @@ pub(crate) struct DeviceArgs {
     /// Cadence of the fake rider in rpm.
     #[arg(long, default_value_t = 90.0)]
     fake_cadence: f64,
-    /// Bluetooth scan duration in seconds.
+    /// How long to scan for devices, in seconds.
     #[arg(long, default_value_t = 5)]
     scan_seconds: u64,
 }
@@ -69,57 +71,40 @@ pub(crate) struct Devices {
 }
 
 pub(crate) async fn connect(args: &DeviceArgs) -> Result<Devices> {
-    let bluetooth_trainer = !args.fake && args.trainer_address.is_none();
-    let bluetooth = if bluetooth_trainer || args.hr.is_some() || args.controller.is_some() {
-        let bluetooth = Bluetooth::new().await?;
+    let find_trainer = !args.fake && args.trainer_address.is_none();
+    let devices = if find_trainer || args.hr.is_some() || args.controller.is_some() {
         println!("Scanning for {} s…", args.scan_seconds);
-        let devices = bluetooth
-            .scan(Duration::from_secs(args.scan_seconds))
-            .await?;
-        Some((bluetooth, devices))
+        discovery::scan(None, Duration::from_secs(args.scan_seconds), find_trainer).await?
     } else {
-        None
+        Vec::new()
     };
 
     // Straps only advertise while worn and not connected elsewhere; ride on without one.
-    let strap = match (&bluetooth, &args.hr) {
-        (Some((bluetooth, devices)), Some(name)) => {
-            match pick(devices, DeviceKind::HeartRateSensor, name) {
-                Ok(device) => Some((bluetooth, device)),
-                Err(error) => {
-                    eprintln!("Continuing without the strap: {error:#}");
-                    None
-                }
+    let optional = |kind, name: &Option<String>, what: &str| {
+        pick(&devices, kind, name.as_deref()?)
+            .inspect_err(|error| eprintln!("Continuing without {what}: {error:#}"))
+            .ok()
+    };
+    let strap = optional(DeviceKind::HeartRateSensor, &args.hr, "the strap");
+    let trainer = if find_trainer {
+        let found = pick(
+            &devices,
+            DeviceKind::Trainer,
+            args.trainer.as_deref().unwrap_or(""),
+        )
+        .map_err(|error| anyhow!("{error:#}; --fake rides without one, e.g. to check a shifter"))?;
+        match found {
+            FoundDevice::Network(trainer) => {
+                direct_connect::connect_found(trainer, strap.is_none())
             }
+            found @ FoundDevice::Bluetooth(..) => found.connect(),
         }
-        _ => None,
+    } else {
+        trainer_with_heart(args, strap.is_none())
     };
-    let trainer = match &bluetooth {
-        Some((bluetooth, devices)) if bluetooth_trainer => bluetooth.connect(
-            pick(
-                devices,
-                DeviceKind::Trainer,
-                args.trainer.as_deref().unwrap_or(""),
-            )
-            .map_err(|error| {
-                anyhow!("{error:#}; --fake rides without one, e.g. to check a shifter")
-            })?,
-        ),
-        _ => trainer_with_heart(args, strap.is_none()),
-    };
-    let sensor = strap.map(|(bluetooth, device)| bluetooth.connect(device));
-    let controller = match (&bluetooth, &args.controller) {
-        (Some((bluetooth, devices)), Some(name)) => {
-            match pick(devices, DeviceKind::Controller, name) {
-                Ok(device) => Some(bluetooth.connect(device)),
-                Err(error) => {
-                    eprintln!("Continuing without a controller: {error:#}");
-                    None
-                }
-            }
-        }
-        _ => None,
-    };
+    let sensor = strap.map(FoundDevice::connect);
+    let controller = optional(DeviceKind::Controller, &args.controller, "a controller")
+        .map(FoundDevice::connect);
     Ok(Devices {
         trainer,
         sensor,
@@ -210,14 +195,14 @@ pub(crate) fn kind_label(kind: DeviceKind) -> &'static str {
 }
 
 /// Selects the strongest device of `kind` whose name contains `name` (case-insensitive).
-fn pick(devices: &[DiscoveredDevice], kind: DeviceKind, name: &str) -> Result<DiscoveredDevice> {
+fn pick(devices: &[FoundDevice], kind: DeviceKind, name: &str) -> Result<FoundDevice> {
     let wanted = name.to_lowercase();
     devices
         .iter()
-        .find(|d| d.kind == kind && d.name.to_lowercase().contains(&wanted))
+        .find(|d| d.kind() == kind && d.name().to_lowercase().contains(&wanted))
         .cloned()
         .with_context(|| {
-            let found: Vec<_> = devices.iter().map(|d| d.name.as_str()).collect();
+            let found: Vec<_> = devices.iter().map(FoundDevice::name).collect();
             let kind = kind_label(kind);
             if name.is_empty() {
                 format!("no {kind} found (found: {found:?})")

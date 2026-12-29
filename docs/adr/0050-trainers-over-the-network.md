@@ -33,9 +33,23 @@ rate of the strap paired with the trainer (KICKR Bridge).
 - Ten seconds without a message count as a lost connection: the trainer reports about once a
   second even when nobody pedals, and TCP alone takes minutes to notice a device without power.
 - A control the trainer refuses is logged and the connection kept, since the next one follows.
-- First by address only, in `orqwa-cli ride --trainer-address <host>`. Finding trainers by mDNS
-  and choosing them in the app follow separately, with the dependency and the systems'
-  local-network permissions that needs.
+- `orqwa-cli ride --trainer-address <host>` connects by address. Trainers are found by mDNS
+  (R344) with [`mdns-sd`](https://github.com/keepsimple1/mdns-sd) (MIT or Apache-2.0, actively
+  maintained, no async runtime of its own), rather than each system's own service (Bonjour, Avahi,
+  Windows' DNS-SD), which would be three implementations and a daemon Linux may not run.
+- `discovery::scan` searches Bluetooth and the network at once and only fails if Bluetooth does
+  and the network has nothing either. The network's trainers come after the Bluetooth devices, so
+  a row's search still takes the nearest one over Bluetooth unless the rider chose otherwise.
+- A trainer on the network is known by the MAC address it announces, which stays when its IP
+  address changes; after a drop it is looked up again by it. Remembered identifiers start with
+  `network:`, telling them from Bluetooth's. Found only the other way, the trainer is ridden that
+  way without replacing what the rider chose.
+- The reconnection at start searches the network only for riders whose trainer is there, as
+  macOS 15 and later ask before an app may. The app states its reason
+  (`NSLocalNetworkUsageDescription`) and the service it looks for (`NSBonjourServices`).
+- The heart rate of a strap paired with the trainer counts while the rider's own is not connected.
+- Not on Android yet: it drops multicast unless an app holds a `MulticastLock`, which needs its
+  own change and a tablet to check it on.
 
 ## Consequences
 

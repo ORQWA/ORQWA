@@ -88,7 +88,7 @@ impl DiscoveredDevice {
 }
 
 /// Access to the system's Bluetooth adapter.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Bluetooth {
     adapter: Adapter,
 }

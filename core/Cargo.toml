@@ -47,6 +47,8 @@ embedded-io-adapters = { version = "0.7.0", features = ["std"] }
 futures = "0.3.34"
 geo-types = "0.7.20"
 image-webp = "0.2.4"
+# Finds trainers on the local network by mDNS (ADR 0050).
+mdns-sd = { version = "0.23.1", default-features = false, features = ["async"] }
 # statm only: the default sums all of /proc/self/smaps, slow enough to show as stutter in the
 # ride's frame-time graph beside it.
 memory-stats = { version = "1.2.0", features = ["always_use_statm"] }

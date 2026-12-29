@@ -385,8 +385,9 @@ func _on_devices_found(devices: Array) -> void:
 			remembered.append(index)
 		var label: String = device["name"]
 		_names[index] = device["name"]
-		if device["rssi"] != null:
-			label += "  (%d dBm)" % device["rssi"]
+		var signal_text: String = _signal_text(device)
+		if not signal_text.is_empty():
+			label += "  (%s)" % signal_text
 		var kind: String = device["kind"]
 		var option: OptionButton = _heart_rate
 		if kind == "trainer":
@@ -496,6 +497,14 @@ func _open_found() -> void:
 	_found_panel.popup(Rect2i(Vector2i(roundi(left), roundi(top)), Vector2i.ZERO))
 
 
+## How a found device is reached: its Bluetooth signal, or that it is on the local network
+## (R344), which tells apart a trainer listed both ways; "" where neither is known.
+func _signal_text(device: Dictionary) -> String:
+	if device.get("network", false):
+		return tr("Network")
+	return "" if device["rssi"] == null else "%d dBm" % device["rssi"]
+
+
 ## A found device's line: its row's caption (or none, under the one before), its name and its
 ## signal where the scan heard one. Device names are never translated; the captions are, here.
 func _add_found(caption: String, device: Dictionary) -> void:
@@ -503,7 +512,7 @@ func _add_found(caption: String, device: Dictionary) -> void:
 	cells[0].text = caption
 	cells[0].add_theme_color_override("font_color", UiTheme.MUTED)
 	cells[1].text = device["name"]
-	cells[2].text = "" if device["rssi"] == null else "%d dBm" % device["rssi"]
+	cells[2].text = _signal_text(device)
 	cells[2].add_theme_color_override("font_color", UiTheme.MUTED)
 	cells[2].horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for cell: Label in cells:
@@ -593,7 +602,8 @@ func _process(delta: float) -> void:
 
 
 ## Shows what the role's device reports: the trainer's and the power meter's power and
-## cadence, a cadence sensor's cadence, a strap's heart rate, nothing while it is quiet; and
+## cadence, a cadence sensor's cadence, the heart rate of a strap, also of one paired with the
+## trainer (R344), nothing while it is quiet; and
 ## how full its batteries are, where it tells (R97).
 func _show_reading(role: String, reading: Dictionary) -> void:
 	var parts: PackedStringArray = PackedStringArray()
@@ -603,7 +613,7 @@ func _show_reading(role: String, reading: Dictionary) -> void:
 	if role in [TRAINER, POWER_METER, CADENCE] and reading.get("cadence") != null:
 		var cadence: float = reading["cadence"]
 		parts.append(tr("%d rpm") % roundi(cadence))
-	if role == HEART_RATE and reading.get("heart_rate") != null:
+	if role in [TRAINER, HEART_RATE] and reading.get("heart_rate") != null:
 		var heart_rate: float = reading["heart_rate"]
 		parts.append(tr("%d bpm") % roundi(heart_rate))
 	var battery: String = _battery_text(reading)

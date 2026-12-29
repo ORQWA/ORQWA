@@ -17,7 +17,7 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use orqwa_app::paths;
-use orqwa_devices::ble::Bluetooth;
+use orqwa_devices::discovery;
 use orqwa_domain::profile::Profile;
 use orqwa_domain::units::{BeatsPerMinute, Kilograms, Percent, Watts};
 use orqwa_domain::workout::Target;
@@ -533,21 +533,22 @@ fn print_census_values(regions: &[(String, orqwa_osm::detail::BuildingCensus, f6
 }
 
 async fn scan(seconds: u64) -> Result<()> {
-    let bluetooth = Bluetooth::new().await?;
     println!("Scanning for {seconds} s…");
-    let devices = bluetooth.scan(Duration::from_secs(seconds)).await?;
+    let devices = discovery::scan(None, Duration::from_secs(seconds), true).await?;
     if devices.is_empty() {
         println!("No trainers, power meters, sensors or shifters found.");
     }
     for device in &devices {
-        let rssi = device
-            .rssi
-            .map_or_else(|| "?".to_owned(), |rssi| format!("{rssi} dBm"));
+        let signal = match device.rssi() {
+            Some(rssi) => format!("{rssi} dBm"),
+            None if device.is_network() => "network".to_owned(),
+            None => "?".to_owned(),
+        };
         println!(
             "{:<11} {:>8}  {}",
-            devices::kind_label(device.kind),
-            rssi,
-            device.name
+            devices::kind_label(device.kind()),
+            signal,
+            device.name()
         );
     }
     Ok(())

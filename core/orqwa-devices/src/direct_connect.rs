@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 use std::fmt;
+use std::net::IpAddr;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use tracing::{debug, info, warn};
 use crate::ftms::{self, ControlResult, ResistanceRange};
 use crate::handle::{DeviceError, DeviceEvent, DeviceHandle, DriverChannels};
 use crate::heart_rate;
+use crate::network::{self, NetworkTrainer};
 use crate::trainer::TrainerDriver;
 
 /// The TCP port trainers listen on.
@@ -32,6 +34,8 @@ const ENABLE_NOTIFICATIONS: u8 = 0x05;
 const NOTIFICATION: u8 = 0x06;
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(2);
+/// How long a dropped trainer is looked for before its last address is tried again.
+const LOOK_UP: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 /// A trainer reports about once a second even when nobody pedals. TCP alone would take minutes
@@ -72,6 +76,16 @@ pub struct Address {
 #[error("{0:?} is not an address such as 192.168.1.20 or kickr.local:36866")]
 pub struct InvalidAddress(String);
 
+impl Address {
+    #[cfg_attr(target_os = "android", allow(dead_code))] // no discovery there yet
+    pub(crate) fn new(ip: IpAddr, port: u16) -> Self {
+        Self {
+            host: ip.to_string(),
+            port,
+        }
+    }
+}
+
 impl FromStr for Address {
     type Err = InvalidAddress;
 
@@ -106,12 +120,29 @@ impl fmt::Display for Address {
 /// Must be called within a Tokio runtime.
 #[must_use]
 pub fn connect(address: Address, strap: bool) -> DeviceHandle {
-    spawn(address, strap, SILENCE_TIMEOUT)
+    spawn(address.to_string(), None, address, strap, SILENCE_TIMEOUT)
 }
 
-fn spawn(address: Address, strap: bool, silence: Duration) -> DeviceHandle {
-    DeviceHandle::spawn(address.to_string(), true, move |channels| {
+/// Connects a trainer found on the network and keeps it connected until the handle is dropped,
+/// also when its address changes; `strap` as for [`connect`].
+///
+/// Must be called within a Tokio runtime.
+#[must_use]
+pub fn connect_found(trainer: NetworkTrainer, strap: bool) -> DeviceHandle {
+    let id = Some(trainer.id().to_owned());
+    spawn(trainer.name, id, trainer.address, strap, SILENCE_TIMEOUT)
+}
+
+fn spawn(
+    name: String,
+    id: Option<String>,
+    address: Address,
+    strap: bool,
+    silence: Duration,
+) -> DeviceHandle {
+    DeviceHandle::spawn(name, true, move |channels| {
         Driver {
+            id,
             address,
             strap,
             silence,
@@ -294,6 +325,8 @@ impl Connection {
 }
 
 struct Driver {
+    /// A trainer found by a search is looked up by this after a drop.
+    id: Option<String>,
     address: Address,
     strap: bool,
     silence: Duration,
@@ -325,6 +358,21 @@ impl Driver {
                 () = sleep(RECONNECT_DELAY) => {}
                 () = events.closed() => return,
             }
+            tokio::select! {
+                () = self.look_up() => {}
+                () = events.closed() => return,
+            }
+        }
+    }
+
+    /// Finds the address of a trainer that dropped: its router may have given it another.
+    /// Not found, it is tried where it was.
+    async fn look_up(&mut self) {
+        let Some(id) = &self.id else { return };
+        match network::look_up(id, LOOK_UP).await {
+            Ok(Some(trainer)) => self.address = trainer.address,
+            Ok(None) => debug!(device = %self.address, "not found on the network"),
+            Err(error) => debug!(device = %self.address, %error, "cannot look it up"),
         }
     }
 
@@ -724,7 +772,13 @@ mod tests {
     #[tokio::test]
     async fn a_trainer_gone_silent_is_connected_again() {
         let (trainer, address, _written) = FakeTrainer::new(&[ftms::SERVICE]).await;
-        let mut handle = spawn(address, true, Duration::from_millis(200));
+        let mut handle = spawn(
+            address.to_string(),
+            None,
+            address,
+            true,
+            Duration::from_millis(200),
+        );
         // Kept open: only the silence tells that the trainer is gone.
         let _silent = trainer.serve(2).await;
         event_where(&mut handle, |e| *e == DeviceEvent::Disconnected).await;

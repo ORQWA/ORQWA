@@ -365,7 +365,8 @@ impl INode for OrqwaApp {
 impl OrqwaApp {
     /// A scan finished: an array of dictionaries `{index, name, kind ("trainer",
     /// "power_meter", "cadence_sensor", "heart_rate" or "controller"), model (a controller's
-    /// "di2" or "zwift_click", else ""), rssi, remembered}`.
+    /// "di2" or "zwift_click", else ""), rssi, network (found on the local network, not over
+    /// Bluetooth), remembered}`.
     #[signal]
     fn devices_found(devices: VarArray);
 
@@ -5246,7 +5247,8 @@ fn kind_of(name: &str) -> Option<DeviceKind> {
     .find(|&kind| kind_name(kind) == name)
 }
 
-/// Scanned devices as `[{index, name, kind, model, rssi, remembered}]` for `devices_found`.
+/// Scanned devices as `[{index, name, kind, model, rssi, network, remembered}]` for
+/// `devices_found`.
 fn device_array(devices: Vec<orqwa_app::DeviceInfo>) -> VarArray {
     let mut array = VarArray::new();
     for device in devices {
@@ -5263,6 +5265,7 @@ fn device_array(devices: Vec<orqwa_app::DeviceInfo>) -> VarArray {
                 "kind" => kind,
                 "model" => model,
                 "rssi" => &rssi,
+                "network" => device.network,
                 "remembered" => device.remembered,
             }
             .to_variant(),

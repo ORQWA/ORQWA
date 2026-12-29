@@ -253,8 +253,13 @@ func _found_devices() -> void:
 		"rssi": null,
 		"remembered": false,
 	}
-	tab._on_devices_found([_click(), near_trainer, strap, far_trainer])
-	_check(result.visible and result.text == "Found 4 device(s)", "a link: %s" % result.text)
+	# In reach both ways, the trainer is listed twice: told apart by how it is reached.
+	var network_trainer: Dictionary = near_trainer.duplicate()
+	network_trainer["index"] = 4
+	network_trainer["rssi"] = null
+	network_trainer["network"] = true
+	tab._on_devices_found([_click(), near_trainer, strap, far_trainer, network_trainer])
+	_check(result.visible and result.text == "Found 5 device(s)", "a link: %s" % result.text)
 	result.pressed.emit()
 	_check(panel.visible, "the link opens the list")
 	# Each line's caption, name and signal.
@@ -268,6 +273,7 @@ func _found_devices() -> void:
 		[
 			"Trainer | KICKR CORE | -48 dBm",
 			" | Tacx Neo 2T | ",
+			" | KICKR CORE | Network",
 			"Heart rate | Polar H9 | -62 dBm",
 			"Shifter | Zwift Click | -50 dBm",
 		]
