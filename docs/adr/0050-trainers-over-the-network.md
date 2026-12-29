@@ -38,7 +38,9 @@ rate of the strap paired with the trainer (KICKR Bridge).
   maintained, no async runtime of its own), rather than each system's own service (Bonjour, Avahi,
   Windows' DNS-SD), which would be three implementations and a daemon Linux may not run.
 - `discovery::scan` searches Bluetooth and the network at once and only fails if Bluetooth does
-  and the network has nothing either. The network's trainers come after the Bluetooth devices, so
+  and the network has nothing either. macOS leaves Bluetooth waiting for a permission nobody
+  gave, so three seconds after the scan's time the network's trainers are shown without it. The
+  network's trainers come after the Bluetooth devices, so
   a row's search still takes the nearest one over Bluetooth unless the rider chose otherwise.
 - A trainer on the network is known by the MAC address it announces, which stays when its IP
   address changes; after a drop it is looked up again by it. Remembered identifiers start with

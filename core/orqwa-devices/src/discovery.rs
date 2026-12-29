@@ -1,13 +1,19 @@
 //! Looking for devices over Bluetooth and the local network at once (R344).
 
+use std::future::Future;
 use std::time::Duration;
 
+use tokio::time::timeout;
 use tracing::warn;
 
 use crate::ble::{Bluetooth, ControllerModel, DeviceKind, DiscoveredDevice};
 use crate::direct_connect;
 use crate::handle::{DeviceError, DeviceHandle};
 use crate::network::{self, NetworkTrainer};
+
+/// How much longer than the scan Bluetooth may take before the network's trainers are shown
+/// without it.
+const BLUETOOTH_GRACE: Duration = Duration::from_secs(3);
 
 /// A device found by a [`scan`].
 #[derive(Debug, Clone)]
@@ -114,11 +120,28 @@ pub async fn scan(
             .inspect_err(|error| warn!(%error, "cannot look for trainers on the network"))
             .unwrap_or_default()
     };
-    let (near, trainers) = tokio::join!(near, trainers);
-    joined(
-        near,
-        trainers.into_iter().map(FoundDevice::Network).collect(),
-    )
+    let trainers = async {
+        let trainers = trainers.await;
+        trainers.into_iter().map(FoundDevice::Network).collect()
+    };
+    both(near, trainers, duration + BLUETOOTH_GRACE).await
+}
+
+/// Joins what was found near by and on the network. Bluetooth may never answer: macOS leaves it
+/// waiting for a permission that nobody gives. After `patience` that no longer holds up what was
+/// found on the network; without anything there, the rider may still be answering.
+async fn both<T>(
+    near: impl Future<Output = Result<Vec<T>, DeviceError>>,
+    network: impl Future<Output = Vec<T>>,
+    patience: Duration,
+) -> Result<Vec<T>, DeviceError> {
+    let mut near = std::pin::pin!(near);
+    let (in_time, network) = tokio::join!(timeout(patience, near.as_mut()), network);
+    match in_time {
+        Ok(near) => joined(near, network),
+        Err(_) if network.is_empty() => near.await,
+        Err(_) => joined(Err(DeviceError::Timeout), network),
+    }
 }
 
 fn joined<T>(near: Result<Vec<T>, DeviceError>, network: Vec<T>) -> Result<Vec<T>, DeviceError> {
@@ -138,6 +161,26 @@ fn joined<T>(near: Result<Vec<T>, DeviceError>, network: Vec<T>) -> Result<Vec<T
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn bluetooth_that_never_answers_does_not_hide_the_network() {
+        let found = both(
+            std::future::pending(),
+            async { vec!["KICKR"] },
+            Duration::from_secs(8),
+        );
+        assert_eq!(found.await.unwrap(), ["KICKR"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_rider_slow_to_allow_bluetooth_still_finds_their_devices() {
+        let slow = async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(vec!["strap"])
+        };
+        let found = both(slow, async { Vec::new() }, Duration::from_secs(8));
+        assert_eq!(found.await.unwrap(), ["strap"]);
+    }
 
     #[test]
     fn a_trainer_on_the_network_is_found_without_bluetooth() {
