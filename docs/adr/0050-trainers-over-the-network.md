@@ -65,5 +65,11 @@ Test rides on the KICKR CORE 2 confirmed power, cadence, speed, the strap's hear
 and fixed resistance. After the trainer lost its power, ORQWA was connected again within about 20
 seconds of noticing, with the slope as set before and the strap's heart rate back at once.
 
-Not known yet: whether the trainer accepts several apps at once over the network, and how other
-Direct Connect trainers behave. Each needs its own hardware check, as in ADR 0028.
+The KICKR CORE 2 takes one app at a time over the network: while ORQWA was connected it refused
+a second connection, and took it once ORQWA had quit.
+
+Its Zwift service (`0xFC82`) answers `RideOn` over the network and then reports the trainer's own
+riding data. A Click v2 whose buttons were pressed nearby did not come through it (2026-12-29), so
+shifters stay on Bluetooth; how Zwift has the trainer relay them is not documented.
+
+Not known yet: how other Direct Connect trainers behave. Each needs its own hardware check, as in ADR 0028.
