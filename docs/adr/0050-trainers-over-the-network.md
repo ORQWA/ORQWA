@@ -68,11 +68,13 @@ seconds of noticing, with the slope as set before and the strap's heart rate bac
 The KICKR CORE 2 takes one app at a time over the network: while ORQWA was connected it refused
 a second connection, and took it once ORQWA had quit.
 
-Its Zwift service (`0xFC82`) answers `RideOn` over the network, then reports the trainer's own
-riding data and the bridged strap's heart rate. No Click v2 showed up in it in several listens on
-2026-12-29, though it was not confirmed that buttons were pressed during them. Shifters stay on
-Bluetooth; how Zwift has the trainer relay them is not documented. The bridged heart rate falls to
-0 for seconds at a time now and then, which ORQWA takes as no reading.
+It connects by itself to a strap and a Click v2 it has bridged before, and a shifter it holds is
+not found over Bluetooth. Its Zwift service (`0xFC82`) tells nothing of the buttons until an app
+writes `RideOn`, and `RideOn` makes the trainer let go of both: the heart rate falls to 0 and the
+Click is found over Bluetooth again, until the app disconnects (2026-12-29). Zwift presumably then
+tells the trainer which devices to take; that command is not documented. So ORQWA does not write
+`RideOn` to a trainer, and shifters stay on Bluetooth. The bridged heart rate also falls to 0 for
+seconds at a time now and then, which ORQWA takes as no reading.
 
 Not known yet: how other Direct Connect trainers behave. Each needs its own hardware check, as in
 ADR 0028.
