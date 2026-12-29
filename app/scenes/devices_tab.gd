@@ -425,6 +425,7 @@ func _on_devices_found(devices: Array) -> void:
 		var chosen: int = option.get_item_metadata(option.selected)
 		if found and not remembered.has(chosen):
 			option.select(first)
+	_show_linked_trainer()
 	# Chosen is connected (R76): the devices used last, or the ones preferred, right away. A
 	# device a row has or waits for that the scan did not list (asleep, out of reach) stays
 	# its choice by name: missing it is not the rider choosing none, which would forget it.
@@ -434,7 +435,7 @@ func _on_devices_found(devices: Array) -> void:
 			(role == searched and found)
 			or kept.is_empty()
 			or kept == FAKE_TRAINER_NAME
-			or _lists(role, kept)
+			or (_lists(role, kept) and not _is_linked_unlisted(role))
 		):
 			_choose(role)
 		else:
@@ -442,6 +443,28 @@ func _on_devices_found(devices: Array) -> void:
 	_show_buttons()
 	if not searched.is_empty() and not found:
 		_set_state(searched, "missing")
+
+
+## A trainer in reach both ways is listed twice by one name (R344): the row shows the one in
+## use, connected or on its way.
+func _show_linked_trainer() -> void:
+	var linked: int = -1 if _orqwa == null else _orqwa.linked_trainer()
+	if linked < 0 or _names.get(linked, "") != _names.get(_chosen(TRAINER), ""):
+		return
+	for i: int in range(_trainer.item_count):
+		if _trainer.get_item_metadata(i) == linked:
+			_trainer.select(i)
+
+
+## Whether the role's connected device is not in the scan the way it is connected, though the
+## same trainer is the other way: the scan must not replace a connection that works.
+func _is_linked_unlisted(role: String) -> bool:
+	return (
+		role == TRAINER
+		and _states[role] == "connected"
+		and _orqwa != null
+		and _orqwa.linked_trainer() < 0
+	)
 
 
 ## The scan's result as a link in the accent colour, and the panel it opens: a caption, a
@@ -724,7 +747,9 @@ func _choose_trainer() -> bool:
 	if chosen == REMEMBERED:
 		return _look_again(TRAINER)
 	var expected: String = FAKE_TRAINER_NAME if chosen == FAKE_TRAINER else _names.get(chosen, "")
-	if _keeps(TRAINER, expected):
+	# By name alone, choosing the network would be nothing new while Bluetooth is in use.
+	var in_use: bool = chosen == FAKE_TRAINER or _orqwa.linked_trainer() == chosen
+	if in_use and _keeps(TRAINER, expected):
 		return true
 	_expected[TRAINER] = expected
 	var connecting: bool = (

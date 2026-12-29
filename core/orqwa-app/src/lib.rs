@@ -3164,6 +3164,14 @@ impl App {
         Ok(())
     }
 
+    /// Which device of the last scan the trainer in use is, connected or on its way. Its name
+    /// does not tell: in reach over Bluetooth and on the network, it is listed twice (R344).
+    #[must_use]
+    pub fn linked_trainer(&self) -> Option<usize> {
+        let linked = self.trainer_id.as_deref()?;
+        self.discovered.iter().position(|d| d.id() == linked)
+    }
+
     /// Reconnects the trainer, power meter, heart-rate sensor and shifter used last (R41):
     /// scans in the background and connects them when found, reporting
     /// [`AppEvent::DevicesFound`] (with the remembered devices marked) and
@@ -8457,6 +8465,29 @@ mod tests {
         // Its Wi-Fi is off: the same trainer over Bluetooth is better than none.
         assert_eq!(find(&both[..2], "network:00-11"), Some(1));
         assert_eq!(find(&both[..1], "network:00-11"), None);
+    }
+
+    #[test]
+    fn choosing_the_network_replaces_the_same_trainer_over_bluetooth() {
+        let dir = temp_dir("trainer-both-ways");
+        let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        link(&mut app, DeviceRole::Trainer, "bluetooth-id");
+        assert_eq!(app.linked_trainer(), None, "not in the scan");
+        // Nothing listens there: what counts is which one is being connected.
+        let trainer = network::NetworkTrainer::new(
+            "Fake trainer".to_owned(),
+            "00-11",
+            "127.0.0.1:9".parse().unwrap(),
+        );
+        app.discovered = vec![FoundDevice::Network(trainer)];
+        app.connect_trainer(TrainerChoice::Discovered(0)).unwrap();
+        assert_eq!(app.linked_trainer(), Some(0));
+        assert_eq!(
+            linked_id(&app, DeviceRole::Trainer).as_deref(),
+            Some("network:00-11")
+        );
+        assert_eq!(app.remembered().trainer.unwrap().id, "network:00-11");
+        app.shutdown();
     }
 
     #[test]

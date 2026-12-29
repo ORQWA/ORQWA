@@ -17,6 +17,7 @@ func _run() -> void:
 	_device_states()
 	_missed_devices()
 	_found_devices()
+	await _trainer_both_ways()
 	await _rider_devices()
 	await _phone_remote()
 	if not _failed:
@@ -284,6 +285,43 @@ func _found_devices() -> void:
 	_check(not result.visible, "nothing to list when nothing was found")
 	_check(tab._scan_label.text == "Found 0 device(s)", "says so: %s" % tab._scan_label.text)
 	tab.free()
+
+
+## A trainer in reach over Bluetooth and on the network has one name twice (R344): choosing the
+## other way asks the core to connect it, also while the first is on its way or connected.
+func _trainer_both_ways() -> void:
+	var orqwa: OrqwaApp = OrqwaApp.new()
+	root.add_child(orqwa)
+	await process_frame
+	var tab: DevicesTab = DevicesTab.new()
+	root.add_child(tab)
+	tab.bind(orqwa)
+	var bluetooth: Dictionary = {
+		"index": 0,
+		"name": "KICKR CORE",
+		"kind": "trainer",
+		"model": null,
+		"rssi": -48,
+		"network": false,
+		"remembered": false,
+	}
+	var network: Dictionary = bluetooth.duplicate()
+	network.merge({"index": 1, "rssi": null, "network": true}, true)
+	tab._on_devices_found([bluetooth, network])
+	var trainer: OptionButton = tab._options["trainer"]
+	for state: String in ["connecting", "connected"]:
+		tab._expected["trainer"] = "KICKR CORE"
+		tab._set_state("trainer", state)
+		trainer.select(2)
+		tab._choose("trainer")
+		# The core made no such scan and refuses: it was asked, rather than the choice ignored.
+		_check(tab.state_of("trainer") == "failed", "chosen while %s: asked the core" % state)
+	# A scan that lists a connected trainer only the other way leaves its connection alone.
+	tab._set_state("trainer", "connected")
+	tab._on_devices_found([network])
+	_check(tab.state_of("trainer") == "connected", "a working connection stays")
+	tab.free()
+	orqwa.free()
 
 
 ## Each rider has their own devices (R82): switching riders starts the rows afresh with the

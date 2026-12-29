@@ -20,6 +20,17 @@ pub struct NetworkTrainer {
 }
 
 impl NetworkTrainer {
+    /// The trainer called `name` at `address`; `unique` tells it from all others, such as its
+    /// MAC address.
+    #[must_use]
+    pub fn new(name: String, unique: &str, address: Address) -> Self {
+        Self {
+            name,
+            id: format!("{ID_PREFIX}{unique}"),
+            address,
+        }
+    }
+
     /// An identifier that stays when the trainer's address changes, and is the same on every
     /// computer.
     #[must_use]
@@ -69,7 +80,7 @@ mod mdns {
     use tokio::time::{Instant, timeout_at};
     use tracing::debug;
 
-    use super::{Address, DeviceError, Duration, ID_PREFIX, NetworkTrainer};
+    use super::{Address, DeviceError, Duration, NetworkTrainer};
     use crate::ftms;
 
     const SERVICE: &str = "_wahoo-fitness-tnp._tcp.local.";
@@ -143,11 +154,8 @@ mod mdns {
             .map_or(service.fullname.as_str(), |name| name.trim_end_matches('.'));
         let name = instance_name_unescaped(name);
         let unique = text("mac-address").unwrap_or(&name);
-        Some(NetworkTrainer {
-            id: format!("{ID_PREFIX}{unique}"),
-            address: Address::new(ip, service.port),
-            name,
-        })
+        let address = Address::new(ip, service.port);
+        Some(NetworkTrainer::new(name.clone(), unique, address))
     }
 }
 

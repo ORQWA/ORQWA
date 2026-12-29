@@ -2772,6 +2772,17 @@ impl OrqwaApp {
         self.command(|app| app.connect_trainer(choice))
     }
 
+    /// The index in the last scan of the trainer in use, connected or on its way; -1 if there is
+    /// none or the scan did not list it the way it is connected (R344).
+    #[func]
+    fn linked_trainer(&self) -> i64 {
+        self.app
+            .as_ref()
+            .and_then(App::linked_trainer)
+            .and_then(|index| i64::try_from(index).ok())
+            .unwrap_or(-1)
+    }
+
     /// Connects a scanned trainer by its index.
     #[func]
     fn connect_trainer(&mut self, index: i64) -> bool {
