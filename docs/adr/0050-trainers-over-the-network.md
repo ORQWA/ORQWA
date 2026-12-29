@@ -63,7 +63,9 @@ control the trainer, which is the trainer's design and not something ORQWA adds.
 
 Test rides on the KICKR CORE 2 confirmed power, cadence, speed, the strap's heart rate, slope, ERG
 and fixed resistance. After the trainer lost its power, ORQWA was connected again within about 20
-seconds of noticing, with the slope as set before and the strap's heart rate back at once.
+seconds of noticing, with the slope as set before and the strap's heart rate back at once. In the macOS app
+(2026-12-29) the trainer was found and chosen, followed a climb, came back after a loss of power
+during the ride and was connected again after a restart.
 
 The KICKR CORE 2 takes one app at a time over the network: while ORQWA was connected it refused
 a second connection, and took it once ORQWA had quit.

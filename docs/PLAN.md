@@ -164,7 +164,7 @@ scripts/                   container helpers: checks, builds (GDExtension, FFmpe
     KICKR CORE 2
   - [x] Found by mDNS, chosen, remembered and reconnected in the app beside the Bluetooth devices;
     the paired strap's heart rate counts while the rider's own is not connected (R344)
-  - [ ] Finding and riding one in the macOS app confirmed on a KICKR CORE 2
+  - [x] Finding and riding one in the macOS app confirmed on a KICKR CORE 2
   - [ ] Found on Android, which needs a multicast lock
 - [x] Fake trainer
 - [x] `orqwa-cli scan` / `orqwa-cli ride`
