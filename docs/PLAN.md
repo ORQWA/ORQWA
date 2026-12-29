@@ -160,7 +160,8 @@ scripts/                   container helpers: checks, builds (GDExtension, FFmpe
 - [ ] Trainers over the network (R343, [ADR 0050](adr/0050-trainers-over-the-network.md)):
   - [x] Wahoo's Direct Connect: FTMS and the paired strap's heart rate over TCP, by address in
     `orqwa-cli ride --trainer-address`; protocol and reconnection tests
-  - [x] Readings, the strap's heart rate, slope, ERG and reconnection confirmed on a KICKR CORE 2
+  - [x] Readings, the strap's heart rate, slope, ERG, resistance and reconnection confirmed on a
+    KICKR CORE 2
   - [ ] Found by mDNS, chosen and remembered in the app
 - [x] Fake trainer
 - [x] `orqwa-cli scan` / `orqwa-cli ride`

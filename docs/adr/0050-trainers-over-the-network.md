@@ -45,10 +45,9 @@ shifters bridged by the trainer are left out: Wahoo documents pairing them in Zw
 The connection is neither encrypted nor authenticated: anyone on the same network can read and
 control the trainer, which is the trainer's design and not something ORQWA adds.
 
-A test ride on the KICKR CORE 2 confirmed power, cadence, speed, the strap's heart rate, slope,
-ERG, and reconnection after the trainer lost its power. Not checked on it: fixed resistance,
-whether the restored slope is felt after a reconnection (nobody pedalled then), and how soon the
-strap's heart rate comes back once the trainer has restarted (not within 17 seconds).
+Test rides on the KICKR CORE 2 confirmed power, cadence, speed, the strap's heart rate, slope, ERG
+and fixed resistance. After the trainer lost its power, ORQWA was connected again within about 20
+seconds of noticing, with the slope as set before and the strap's heart rate back at once.
 
 Not known yet: whether the trainer accepts several apps at once over the network, and how other
 Direct Connect trainers behave. Each needs its own hardware check, as in ADR 0028.
