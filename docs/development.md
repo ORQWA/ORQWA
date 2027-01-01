@@ -469,6 +469,18 @@ targets, fixed resistance, release on pause, virtual gears and reconnection. A m
 passes joins the wiki's tested devices. Existing device screenshots still apply; the
 adapter adds no controls or layout changes.
 
+Trainers with Wahoo's Direct Connect (R343, [ADR 0050](adr/0050-trainers-over-the-network.md))
+are driven by `direct_connect.rs` over TCP. This needs no radio, so it works from the container
+too, where names ending in `.local` do not resolve: use the trainer's IP address, which
+`dns-sd -G v4 <name>.local` tells on macOS.
+
+```sh
+scripts/dev.sh sh -c 'cd core && cargo run -p orqwa-cli -- ride --trainer-address 192.168.1.20'
+```
+
+Without a route, `g 3` sets a slope of 3 %, `p 150` an ERG target, `r 20` a resistance and `q`
+quits.
+
 ## Refreshing screenshots
 
 For separate HUD layouts (R207, #483), `SCREENSHOT_HUD_LAYOUTS_ONLY=1 scripts/screenshots.sh`

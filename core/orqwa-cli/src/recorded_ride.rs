@@ -11,7 +11,7 @@ use orqwa_domain::units::MetersPerSecond;
 use orqwa_session::{Ride, RideState};
 
 use crate::RideArgs;
-use crate::devices::{Devices, field, next_event, stdin_lines};
+use crate::devices::{Devices, HeartRateSource, field, next_event, stdin_lines};
 
 const TICK: Duration = Duration::from_millis(250);
 
@@ -23,12 +23,16 @@ pub(crate) async fn run(mut ride: Ride, args: &RideArgs, devices: &mut Devices) 
     // The clock starts once the trainer is connected, so waiting is not recorded.
     let mut started: Option<(SystemTime, Instant)> = None;
     let mut last_tick = Instant::now();
+    let mut trainer_heart = HeartRateSource::default();
+    let mut strap_heart = HeartRateSource::default();
 
     println!("Waiting for the trainer… type q (or Ctrl+C) to stop and save.");
     loop {
         tokio::select! {
             event = devices.trainer.next_event() => {
-                match event.context("trainer driver stopped")? {
+                let event = event.context("trainer driver stopped")?;
+                trainer_heart.feed(&mut ride, &event, Instant::now());
+                match event {
                     DeviceEvent::Connected => {
                         println!("{}: connected", devices.trainer.name());
                         if started.is_none() {
@@ -41,24 +45,24 @@ pub(crate) async fn run(mut ride: Ride, args: &RideArgs, devices: &mut Devices) 
                         println!("{}: disconnected, reconnecting…", devices.trainer.name());
                         ride.on_trainer_lost();
                     }
-                    DeviceEvent::Telemetry(telemetry) => ride.on_telemetry(&telemetry),
                     DeviceEvent::Failed(reason) => {
                         println!("{}: {reason}, trying again", devices.trainer.name());
                     }
                     DeviceEvent::Battery(battery) => {
                         println!("{}: battery {battery}", devices.trainer.name());
                     }
-                    DeviceEvent::Buttons(_) => {}
+                    DeviceEvent::Telemetry(_) | DeviceEvent::Buttons(_) => {}
                 }
             }
             event = next_event(devices.sensor.as_mut()) => {
-                match event.context("heart-rate driver stopped")? {
-                    (_, DeviceEvent::Telemetry(telemetry)) => ride.on_telemetry(&telemetry),
+                let (name, event) = event.context("heart-rate driver stopped")?;
+                strap_heart.feed(&mut ride, &event, Instant::now());
+                match (name, event) {
                     (name, DeviceEvent::Connected) => println!("{name}: connected"),
                     (name, DeviceEvent::Disconnected) => println!("{name}: disconnected"),
                     (name, DeviceEvent::Failed(reason)) => println!("{name}: {reason}, trying again"),
                     (name, DeviceEvent::Battery(battery)) => println!("{name}: battery {battery}"),
-                    (_, DeviceEvent::Buttons(_)) => {}
+                    (_, DeviceEvent::Telemetry(_) | DeviceEvent::Buttons(_)) => {}
                 }
             }
             event = next_event(devices.controller.as_mut()) => {

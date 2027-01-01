@@ -56,6 +56,12 @@ pub enum DeviceError {
     /// The Bluetooth stack reported an error.
     #[error("Bluetooth error: {0}")]
     Bluetooth(#[from] btleplug::Error),
+    /// The network connection to the device could not be made, or was lost.
+    #[error("network error: {0}")]
+    Network(#[from] std::io::Error),
+    /// The device on the network did not answer as a trainer does.
+    #[error("Direct Connect error: {0}")]
+    Protocol(#[from] crate::direct_connect::ProtocolError),
 }
 
 /// A running device. Dropping the handle stops its driver and disconnects the device in the
