@@ -2169,6 +2169,12 @@ msgstr "Gerätetreiber wurde beendet"
 msgid "no Bluetooth adapter found"
 msgstr "kein Bluetooth-Adapter gefunden"
 
+msgid "Direct Connect error: the trainer went silent"
+msgstr "Direct-Connect-Fehler: Der Trainer antwortet nicht mehr"
+
+msgid "Network"
+msgstr "Netzwerk"
+
 msgid "What the buttons of %s do"
 msgstr "Was die Tasten von %s tun"
 

@@ -10,6 +10,8 @@ class MacOSPrivacyTests(unittest.TestCase):
         self.info = {
             "CFBundleIdentifier": "org.orqwa.bike",
             "NSMicrophoneUsageDescription": "Test your microphone or speak in group voice.",
+            "NSLocalNetworkUsageDescription": "Find trainers.",
+            "NSBonjourServices": ["_wahoo-fitness-tnp._tcp"],
         }
         self.entitlements = {"com.apple.security.device.audio-input": True}
 
@@ -28,6 +30,15 @@ class MacOSPrivacyTests(unittest.TestCase):
             with self.subTest(value=value):
                 info = self.info | {"NSMicrophoneUsageDescription": value}
                 self.assertIn("usage description", problems(info, self.entitlements)[0])
+
+    def test_trainers_on_the_network_need_a_reason_and_their_service(self):
+        for key, problem in (
+            ("NSLocalNetworkUsageDescription", "local network"),
+            ("NSBonjourServices", "Bonjour"),
+        ):
+            with self.subTest(key=key):
+                info = {k: v for k, v in self.info.items() if k != key}
+                self.assertIn(problem, problems(info, self.entitlements)[0])
 
     def test_settings_entry_belongs_to_the_app(self):
         self.info["CFBundleIdentifier"] = "org.godotengine.godot"

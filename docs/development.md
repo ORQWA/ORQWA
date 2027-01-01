@@ -478,6 +478,14 @@ too, where names ending in `.local` do not resolve: use the trainer's IP address
 scripts/dev.sh sh -c 'cd core && cargo run -p orqwa-cli -- ride --trainer-address 192.168.1.20'
 ```
 
+Trainers are found by mDNS in `network.rs`, which `discovery.rs` joins with the Bluetooth scan
+(R344). Docker keeps multicast from the local network, so only a native build finds a real
+trainer. Within the container, a test announces one and finds it:
+
+```sh
+scripts/dev.sh sh -c 'cd core && cargo test -p orqwa-devices -- --ignored announced'
+```
+
 Without a route, `g 3` sets a slope of 3 %, `p 150` an ERG target, `r 20` a resistance and `q`
 quits.
 

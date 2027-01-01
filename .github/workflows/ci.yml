@@ -241,7 +241,7 @@ jobs:
           test -d app/.godot
           "$godot" --headless --path app --export-release "macOS" "$PWD/dist/ORQWA-macos-arm64.zip"
           test -s dist/ORQWA-macos-arm64.zip
-      - name: Check exported microphone privacy metadata
+      - name: Check exported privacy metadata
         run: |
           ditto -x -k dist/ORQWA-macos-arm64.zip "$RUNNER_TEMP/macos-privacy"
           python3 scripts/release/macos_privacy.py "$RUNNER_TEMP/macos-privacy/ORQWA.app"

@@ -59,6 +59,9 @@ pub enum DeviceError {
     /// The network connection to the device could not be made, or was lost.
     #[error("network error: {0}")]
     Network(#[from] std::io::Error),
+    /// The local network could not be searched for trainers.
+    #[error("cannot search the network: {0}")]
+    Discovery(String),
     /// The device on the network did not answer as a trainer does.
     #[error("Direct Connect error: {0}")]
     Protocol(#[from] crate::direct_connect::ProtocolError),

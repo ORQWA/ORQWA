@@ -1435,6 +1435,10 @@ msgstr ""
 msgid "Devices"
 msgstr ""
 
+#: app/translations/extra-msgids.txt
+msgid "Direct Connect error: the trainer went silent"
+msgstr ""
+
 #: app/ui/ride_options.gd
 msgid "Direction"
 msgstr ""
@@ -2593,6 +2597,10 @@ msgstr ""
 
 #: core/orqwa-upload/src/strava.rs
 msgid "Needs a Strava subscription. Create an API application on Strava with Authorization Callback Domain localhost, then copy its Client ID and Client Secret here."
+msgstr ""
+
+#: app/scenes/devices_tab.gd
+msgid "Network"
 msgstr ""
 
 #: app/ui/ui_theme.gd

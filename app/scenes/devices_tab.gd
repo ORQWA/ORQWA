@@ -385,8 +385,9 @@ func _on_devices_found(devices: Array) -> void:
 			remembered.append(index)
 		var label: String = device["name"]
 		_names[index] = device["name"]
-		if device["rssi"] != null:
-			label += "  (%d dBm)" % device["rssi"]
+		var signal_text: String = _signal_text(device)
+		if not signal_text.is_empty():
+			label += "  (%s)" % signal_text
 		var kind: String = device["kind"]
 		var option: OptionButton = _heart_rate
 		if kind == "trainer":
@@ -424,6 +425,7 @@ func _on_devices_found(devices: Array) -> void:
 		var chosen: int = option.get_item_metadata(option.selected)
 		if found and not remembered.has(chosen):
 			option.select(first)
+	_show_linked_trainer()
 	# Chosen is connected (R76): the devices used last, or the ones preferred, right away. A
 	# device a row has or waits for that the scan did not list (asleep, out of reach) stays
 	# its choice by name: missing it is not the rider choosing none, which would forget it.
@@ -433,7 +435,7 @@ func _on_devices_found(devices: Array) -> void:
 			(role == searched and found)
 			or kept.is_empty()
 			or kept == FAKE_TRAINER_NAME
-			or _lists(role, kept)
+			or (_lists(role, kept) and not _is_linked_unlisted(role))
 		):
 			_choose(role)
 		else:
@@ -441,6 +443,28 @@ func _on_devices_found(devices: Array) -> void:
 	_show_buttons()
 	if not searched.is_empty() and not found:
 		_set_state(searched, "missing")
+
+
+## A trainer in reach both ways is listed twice by one name (R344): the row shows the one in
+## use, connected or on its way.
+func _show_linked_trainer() -> void:
+	var linked: int = -1 if _orqwa == null else _orqwa.linked_trainer()
+	if linked < 0 or _names.get(linked, "") != _names.get(_chosen(TRAINER), ""):
+		return
+	for i: int in range(_trainer.item_count):
+		if _trainer.get_item_metadata(i) == linked:
+			_trainer.select(i)
+
+
+## Whether the role's connected device is not in the scan the way it is connected, though the
+## same trainer is the other way: the scan must not replace a connection that works.
+func _is_linked_unlisted(role: String) -> bool:
+	return (
+		role == TRAINER
+		and _states[role] == "connected"
+		and _orqwa != null
+		and _orqwa.linked_trainer() < 0
+	)
 
 
 ## The scan's result as a link in the accent colour, and the panel it opens: a caption, a
@@ -496,6 +520,14 @@ func _open_found() -> void:
 	_found_panel.popup(Rect2i(Vector2i(roundi(left), roundi(top)), Vector2i.ZERO))
 
 
+## How a found device is reached: its Bluetooth signal, or that it is on the local network
+## (R344), which tells apart a trainer listed both ways; "" where neither is known.
+func _signal_text(device: Dictionary) -> String:
+	if device.get("network", false):
+		return tr("Network")
+	return "" if device["rssi"] == null else "%d dBm" % device["rssi"]
+
+
 ## A found device's line: its row's caption (or none, under the one before), its name and its
 ## signal where the scan heard one. Device names are never translated; the captions are, here.
 func _add_found(caption: String, device: Dictionary) -> void:
@@ -503,7 +535,7 @@ func _add_found(caption: String, device: Dictionary) -> void:
 	cells[0].text = caption
 	cells[0].add_theme_color_override("font_color", UiTheme.MUTED)
 	cells[1].text = device["name"]
-	cells[2].text = "" if device["rssi"] == null else "%d dBm" % device["rssi"]
+	cells[2].text = _signal_text(device)
 	cells[2].add_theme_color_override("font_color", UiTheme.MUTED)
 	cells[2].horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	for cell: Label in cells:
@@ -593,7 +625,8 @@ func _process(delta: float) -> void:
 
 
 ## Shows what the role's device reports: the trainer's and the power meter's power and
-## cadence, a cadence sensor's cadence, a strap's heart rate, nothing while it is quiet; and
+## cadence, a cadence sensor's cadence, the heart rate of a strap, also of one paired with the
+## trainer (R344), nothing while it is quiet; and
 ## how full its batteries are, where it tells (R97).
 func _show_reading(role: String, reading: Dictionary) -> void:
 	var parts: PackedStringArray = PackedStringArray()
@@ -603,7 +636,7 @@ func _show_reading(role: String, reading: Dictionary) -> void:
 	if role in [TRAINER, POWER_METER, CADENCE] and reading.get("cadence") != null:
 		var cadence: float = reading["cadence"]
 		parts.append(tr("%d rpm") % roundi(cadence))
-	if role == HEART_RATE and reading.get("heart_rate") != null:
+	if role in [TRAINER, HEART_RATE] and reading.get("heart_rate") != null:
 		var heart_rate: float = reading["heart_rate"]
 		parts.append(tr("%d bpm") % roundi(heart_rate))
 	var battery: String = _battery_text(reading)
@@ -714,7 +747,9 @@ func _choose_trainer() -> bool:
 	if chosen == REMEMBERED:
 		return _look_again(TRAINER)
 	var expected: String = FAKE_TRAINER_NAME if chosen == FAKE_TRAINER else _names.get(chosen, "")
-	if _keeps(TRAINER, expected):
+	# By name alone, choosing the network would be nothing new while Bluetooth is in use.
+	var in_use: bool = chosen == FAKE_TRAINER or _orqwa.linked_trainer() == chosen
+	if in_use and _keeps(TRAINER, expected):
 		return true
 	_expected[TRAINER] = expected
 	var connecting: bool = (

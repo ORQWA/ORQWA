@@ -48,8 +48,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
-use orqwa_devices::ble::{Bluetooth, ControllerModel, DeviceKind, DiscoveredDevice};
+use orqwa_devices::ble::{Bluetooth, ControllerModel, DeviceKind};
+use orqwa_devices::discovery::{self, FoundDevice};
 use orqwa_devices::fake::{self, FakeRider};
+use orqwa_devices::network;
 use orqwa_devices::{DeviceEvent, DeviceHandle};
 use orqwa_domain::battery::Battery;
 use orqwa_domain::files::UsedFiles;
@@ -175,6 +177,8 @@ pub struct DeviceInfo {
     pub model: Option<ControllerModel>,
     /// Signal strength in dBm, if known.
     pub rssi: Option<i16>,
+    /// Whether it was found on the local network rather than over Bluetooth (R344).
+    pub network: bool,
     /// Whether this is the trainer or sensor used last (R41).
     pub remembered: bool,
 }
@@ -540,7 +544,7 @@ struct LoadedWorld {
 }
 
 enum JobResult {
-    Scan(Result<(Bluetooth, Vec<DiscoveredDevice>), String>),
+    Scan(Result<Vec<FoundDevice>, String>),
     // Loading results carry the load they belong to; those of an abandoned load are dropped.
     Route(u64, Result<Box<Imported>, Failure>),
     Video(u64, Result<Box<(Imported, video::VideoSource)>, Failure>),
@@ -768,9 +772,12 @@ pub struct App {
     jobs_tx: mpsc::Sender<JobResult>,
     jobs_rx: mpsc::Receiver<JobResult>,
     bluetooth: Option<Bluetooth>,
-    discovered: Vec<DiscoveredDevice>,
+    discovered: Vec<FoundDevice>,
     trainer: Option<DeviceHandle>,
     sensor: Option<DeviceHandle>,
+    /// When the trainer last told a heart rate, from a strap paired with it; `None` once its
+    /// loss was dealt with.
+    trainer_heart: Option<Instant>,
     /// Identifiers of the connected Bluetooth trainer and sensor, to avoid reconnecting them.
     trainer_id: Option<String>,
     /// When the current trainer last reported itself connected; `None` while it is not. A
@@ -965,6 +972,7 @@ impl App {
             discovered: Vec::new(),
             trainer: None,
             sensor: None,
+            trainer_heart: None,
             trainer_id: None,
             trainer_connected: None,
             sensor_id: None,
@@ -1172,21 +1180,19 @@ impl App {
         Ok(())
     }
 
-    /// Scans for trainers and heart-rate sensors; reports [`AppEvent::DevicesFound`].
+    /// Scans for trainers, sensors and shifters over Bluetooth, and for trainers on the local
+    /// network (R344); reports [`AppEvent::DevicesFound`].
     pub fn scan(&mut self, duration: Duration) {
+        self.scan_for(duration, true);
+    }
+
+    fn scan_for(&mut self, duration: Duration, network: bool) {
         let tx = self.jobs_tx.clone();
         let existing = self.bluetooth.clone();
         self.runtime.spawn(async move {
-            let result = async {
-                let bluetooth = match existing {
-                    Some(bluetooth) => bluetooth,
-                    None => Bluetooth::new().await?,
-                };
-                let devices = bluetooth.scan(duration).await?;
-                Ok((bluetooth, devices))
-            }
-            .await
-            .map_err(|e: orqwa_devices::DeviceError| e.to_string());
+            let result = discovery::scan(existing, duration, network)
+                .await
+                .map_err(|e| e.to_string());
             let _ = tx.send(JobResult::Scan(result));
         });
     }
@@ -3129,6 +3135,7 @@ impl App {
     pub fn connect_trainer(&mut self, choice: TrainerChoice) -> Result<(), AppError> {
         let _runtime = self.runtime.enter();
         self.forget_reports(DeviceKind::Trainer);
+        self.trainer_heart_lost();
         let handle = match choice {
             TrainerChoice::Fake(mut rider) => {
                 self.trainer_id = None;
@@ -3145,14 +3152,24 @@ impl App {
                 if self.trainer.is_some() && self.trainer_id.as_deref() == Some(id.as_str()) {
                     return Ok(());
                 }
-                self.remember(DeviceRole::Trainer, &device);
+                if !self.stands_in(&device) {
+                    self.remember(DeviceRole::Trainer, &device);
+                }
                 self.trainer_id = Some(id);
-                self.bluetooth()?.connect(device)
+                device.connect()
             }
         };
         self.trainer = Some(handle);
         self.trainer_connected = None;
         Ok(())
+    }
+
+    /// Which device of the last scan the trainer in use is, connected or on its way. Its name
+    /// does not tell: in reach over Bluetooth and on the network, it is listed twice (R344).
+    #[must_use]
+    pub fn linked_trainer(&self) -> Option<usize> {
+        let linked = self.trainer_id.as_deref()?;
+        self.discovered.iter().position(|d| d.id() == linked)
     }
 
     /// Reconnects the trainer, power meter, heart-rate sensor and shifter used last (R41):
@@ -3171,7 +3188,12 @@ impl App {
             return false;
         }
         self.reconnecting = true;
-        self.scan(RECONNECT_SCAN);
+        // Not for riders without a trainer there: macOS asks before an app may search the
+        // network, which should not greet them at every start.
+        let network = remembered
+            .trainer
+            .is_some_and(|trainer| network::is_network_id(&trainer.id));
+        self.scan_for(RECONNECT_SCAN, network);
         true
     }
 
@@ -3309,10 +3331,22 @@ impl App {
         profiles::remembered_devices(&self.data_dir, &self.profile.id)
     }
 
-    fn remember(&self, role: DeviceRole, device: &DiscoveredDevice) {
+    /// Whether `device` is the trainer used last, reached the other way (Bluetooth or network)
+    /// because the scan did not find it the way the rider chose: it is ridden, and the choice
+    /// kept for the next time.
+    fn stands_in(&self, device: &FoundDevice) -> bool {
+        let found = |id: &str| self.discovered.iter().any(|d| d.id() == id);
+        self.remembered().trainer.is_some_and(|chosen| {
+            chosen.name == device.name()
+                && network::is_network_id(&chosen.id) != device.is_network()
+                && !found(&chosen.id)
+        })
+    }
+
+    fn remember(&self, role: DeviceRole, device: &FoundDevice) {
         let remembered = profiles::RememberedDevice {
             id: device.id(),
-            name: device.name.clone(),
+            name: device.name().to_owned(),
         };
         if let Err(error) =
             profiles::remember_device(&self.data_dir, &self.profile.id, role, remembered)
@@ -3358,6 +3392,7 @@ impl App {
     fn let_go(&mut self, role: DeviceRole) {
         match role {
             DeviceRole::Trainer => {
+                self.trainer_heart_lost();
                 self.trainer = None;
                 self.trainer_id = None;
                 self.trainer_connected = None;
@@ -3429,15 +3464,7 @@ impl App {
             (remembered.controller, DeviceKind::Controller),
         ] {
             let Some(wanted) = wanted else { continue };
-            let found = self
-                .discovered
-                .iter()
-                .position(|d| d.kind == kind && d.id() == wanted.id)
-                .or_else(|| {
-                    self.discovered
-                        .iter()
-                        .position(|d| d.kind == kind && d.name == wanted.name)
-                });
+            let found = remembered_among(&self.discovered, kind, &wanted);
             let connected = match (found, kind) {
                 (Some(index), DeviceKind::Trainer) => {
                     self.connect_trainer(TrainerChoice::Discovered(index))
@@ -3455,17 +3482,38 @@ impl App {
         missing
     }
 
-    /// Whether a scanned device is one of the remembered ones.
-    fn is_remembered(&self, device: &DiscoveredDevice) -> bool {
-        let remembered = self.remembered();
-        let wanted = match device.kind {
-            DeviceKind::Trainer => remembered.trainer,
-            DeviceKind::HeartRateSensor => remembered.heart_rate,
-            DeviceKind::PowerMeter => remembered.power_meter,
-            DeviceKind::CadenceSensor => remembered.cadence_sensor,
-            DeviceKind::Controller => remembered.controller,
-        };
-        wanted.is_some_and(|w| w.is(&device.id(), &device.name))
+    /// Forgets the heart rate of a strap paired with the trainer, unless the rider's own strap
+    /// is the one that counts.
+    fn trainer_heart_lost(&mut self) {
+        if self.trainer_heart.take().is_some()
+            && self.sensor_connected.is_none()
+            && let Some(active) = &mut self.ride
+        {
+            active.ride.on_heart_rate_lost();
+        }
+    }
+
+    /// Takes the trainer's readings into the ride. The heart rate of a strap paired with the
+    /// trainer counts while the rider's own strap is not connected (R344).
+    fn trainer_reported(&mut self, telemetry: Telemetry) {
+        let own_strap = self.sensor_connected.is_some();
+        if let Some(active) = &mut self.ride {
+            active.ride.on_telemetry(&Telemetry {
+                heart_rate: telemetry.heart_rate.filter(|_| !own_strap),
+                ..telemetry
+            });
+        }
+        if telemetry.heart_rate.is_some() {
+            self.trainer_heart = Some(Instant::now());
+        } else if self
+            .trainer_heart
+            .is_some_and(|at| at.elapsed() > READING_AGE)
+        {
+            // Not at the first reading without one: some trainers tell it in every other.
+            self.trainer_heart_lost();
+        }
+        self.readings
+            .insert(DeviceKind::Trainer, (telemetry, Instant::now()));
     }
 
     /// Connects a heart-rate sensor, replacing any previous one.
@@ -3482,7 +3530,7 @@ impl App {
         self.remember(DeviceRole::HeartRate, &device);
         self.forget_reports(DeviceKind::HeartRateSensor);
         self.sensor_id = Some(id);
-        self.sensor = Some(self.bluetooth()?.connect(device));
+        self.sensor = Some(device.connect());
         self.sensor_connected = None;
         Ok(())
     }
@@ -3529,7 +3577,7 @@ impl App {
         self.remember(DeviceRole::PowerMeter, &device);
         self.forget_reports(DeviceKind::PowerMeter);
         self.power_meter_id = Some(id);
-        self.power_meter = Some(self.bluetooth()?.connect(device));
+        self.power_meter = Some(device.connect());
         self.power_meter_connected = None;
         if let Some(active) = &mut self.ride {
             // The meter replaced may have left its values.
@@ -3555,7 +3603,7 @@ impl App {
         self.remember(DeviceRole::CadenceSensor, &device);
         self.forget_reports(DeviceKind::CadenceSensor);
         self.cadence_sensor_id = Some(id);
-        self.cadence_sensor = Some(self.bluetooth()?.connect(device));
+        self.cadence_sensor = Some(device.connect());
         self.cadence_sensor_connected = None;
         if let Some(active) = &mut self.ride {
             active.ride.on_cadence_sensor_lost();
@@ -3597,8 +3645,8 @@ impl App {
         self.remember(DeviceRole::Controller, &device);
         self.forget_reports(DeviceKind::Controller);
         // A scan finds every shifter with its model: the Di2 fallback is never taken.
-        let model = device.model.unwrap_or(ControllerModel::Di2);
-        let handle = self.bluetooth()?.connect(device);
+        let model = device.model().unwrap_or(ControllerModel::Di2);
+        let handle = device.connect();
         self.controller_id = Some(id);
         let buttons = Arc::clone(&self.buttons);
         self.add_shift_input(Box::new(orqwa_devices::shift::Controller::new(
@@ -4880,18 +4928,10 @@ impl App {
         });
     }
 
-    fn bluetooth(&self) -> Result<&Bluetooth, AppError> {
-        self.bluetooth.as_ref().ok_or(AppError::UnknownDevice)
-    }
-
-    fn discovered_device(
-        &self,
-        index: usize,
-        kind: DeviceKind,
-    ) -> Result<DiscoveredDevice, AppError> {
+    fn discovered_device(&self, index: usize, kind: DeviceKind) -> Result<FoundDevice, AppError> {
         self.discovered
             .get(index)
-            .filter(|d| d.kind == kind)
+            .filter(|d| d.kind() == kind)
             .cloned()
             .ok_or(AppError::UnknownDevice)
     }
@@ -4900,9 +4940,7 @@ impl App {
     fn poll_jobs(&mut self, events: &mut Vec<AppEvent>) {
         while let Ok(result) = self.jobs_rx.try_recv() {
             match result {
-                JobResult::Scan(Ok((bluetooth, devices))) => {
-                    self.scanned(bluetooth, devices, events);
-                }
+                JobResult::Scan(Ok(devices)) => self.scanned(devices, events),
                 result if self.background_result(&result) => self.in_background(result),
                 JobResult::World(load, loaded) if load != self.world_load => {
                     // Deleting its store takes a while.
@@ -5007,25 +5045,37 @@ impl App {
 
     /// Takes the devices a scan found, and connects the remembered ones if it was to
     /// reconnect them.
-    fn scanned(
-        &mut self,
-        bluetooth: Bluetooth,
-        devices: Vec<DiscoveredDevice>,
-        events: &mut Vec<AppEvent>,
-    ) {
+    fn scanned(&mut self, devices: Vec<FoundDevice>, events: &mut Vec<AppEvent>) {
+        let remembered = self.remembered();
+        let used_last: Vec<usize> = [
+            (remembered.trainer, DeviceKind::Trainer),
+            (remembered.heart_rate, DeviceKind::HeartRateSensor),
+            (remembered.power_meter, DeviceKind::PowerMeter),
+            (remembered.cadence_sensor, DeviceKind::CadenceSensor),
+            (remembered.controller, DeviceKind::Controller),
+        ]
+        .into_iter()
+        .filter_map(|(wanted, kind)| remembered_among(&devices, kind, &wanted?))
+        .collect();
         let infos = devices
             .iter()
             .enumerate()
             .map(|(index, d)| DeviceInfo {
                 index,
-                name: d.name.clone(),
-                kind: d.kind,
-                model: d.model,
-                rssi: d.rssi,
-                remembered: self.is_remembered(d),
+                name: d.name().to_owned(),
+                kind: d.kind(),
+                model: d.model(),
+                rssi: d.rssi(),
+                network: d.is_network(),
+                remembered: used_last.contains(&index),
             })
             .collect();
-        self.bluetooth = Some(bluetooth);
+        for device in &devices {
+            if let FoundDevice::Bluetooth(bluetooth, _) = device {
+                self.bluetooth = Some(bluetooth.clone());
+                break;
+            }
+        }
         self.discovered = devices;
         events.push(AppEvent::DevicesFound(infos));
         if std::mem::take(&mut self.reconnecting) {
@@ -5099,10 +5149,10 @@ impl App {
     }
 
     fn poll_trainer(&mut self, events: &mut Vec<AppEvent>) {
-        let Some(trainer) = &mut self.trainer else {
-            return;
-        };
         loop {
+            let Some(trainer) = &mut self.trainer else {
+                return;
+            };
             match trainer.try_next_event() {
                 Ok(Some(DeviceEvent::Connected)) => {
                     self.trainer_connected = Some(SystemTime::now());
@@ -5126,6 +5176,7 @@ impl App {
                     if self.trainer_connected.take().is_some() {
                         events.push(AppEvent::Disconnected(trainer.name().to_owned()));
                     }
+                    self.trainer_heart_lost();
                 }
                 Ok(Some(DeviceEvent::Failed(reason))) => {
                     self.failures.insert(DeviceKind::Trainer, reason.clone());
@@ -5134,13 +5185,7 @@ impl App {
                         reason,
                     });
                 }
-                Ok(Some(DeviceEvent::Telemetry(telemetry))) => {
-                    if let Some(active) = &mut self.ride {
-                        active.ride.on_telemetry(&telemetry);
-                    }
-                    self.readings
-                        .insert(DeviceKind::Trainer, (telemetry, Instant::now()));
-                }
+                Ok(Some(DeviceEvent::Telemetry(telemetry))) => self.trainer_reported(telemetry),
                 Ok(Some(DeviceEvent::Battery(battery))) => {
                     self.batteries.insert(DeviceKind::Trainer, battery);
                 }
@@ -5152,6 +5197,7 @@ impl App {
                     self.trainer_connected = None;
                     self.readings.remove(&DeviceKind::Trainer);
                     self.batteries.remove(&DeviceKind::Trainer);
+                    self.trainer_heart_lost();
                     break;
                 }
             }
@@ -5190,6 +5236,39 @@ impl App {
             poll_sensor(slot, connected, what, ride, feed, &mut reports, events);
         }
     }
+}
+
+/// Which of the scanned `devices` is the `wanted` one used last: by its identifier, else by its
+/// name, as the identifier differs on another computer. A trainer in reach both over Bluetooth
+/// and on the network has one name twice: the way it was used last comes first.
+fn remembered_among(
+    devices: &[FoundDevice],
+    kind: DeviceKind,
+    wanted: &profiles::RememberedDevice,
+) -> Option<usize> {
+    let ids: Vec<(DeviceKind, String, &str)> = devices
+        .iter()
+        .map(|d| (d.kind(), d.id(), d.name()))
+        .collect();
+    best_match(&ids, kind, wanted)
+}
+
+fn best_match(
+    devices: &[(DeviceKind, String, &str)],
+    kind: DeviceKind,
+    wanted: &profiles::RememberedDevice,
+) -> Option<usize> {
+    let network = network::is_network_id(&wanted.id);
+    let position = |matches: &dyn Fn(&str, &str) -> bool| {
+        devices
+            .iter()
+            .position(|(k, id, name)| *k == kind && matches(id, name))
+    };
+    position(&|id, _| id == wanted.id)
+        .or_else(|| {
+            position(&|id, name| name == wanted.name && network::is_network_id(id) == network)
+        })
+        .or_else(|| position(&|_, name| name == wanted.name))
 }
 
 /// Where the sensors' last readings, batteries and failures are kept (R80, R97).
@@ -8360,6 +8439,94 @@ mod tests {
                 .heart_rate
                 .is_none()
         );
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_trainer_in_reach_both_ways_is_reconnected_the_way_it_was_used() {
+        let trainer = |id: &str| (DeviceKind::Trainer, id.to_owned(), "KICKR CORE");
+        let strap = (
+            DeviceKind::HeartRateSensor,
+            "strap".to_owned(),
+            "KICKR CORE",
+        );
+        let both = [strap, trainer("bluetooth-id"), trainer("network:00-11")];
+        let find = |devices: &[_], id: &str| {
+            let wanted = profiles::RememberedDevice {
+                id: id.to_owned(),
+                name: "KICKR CORE".to_owned(),
+            };
+            best_match(devices, DeviceKind::Trainer, &wanted)
+        };
+        assert_eq!(find(&both, "network:00-11"), Some(2));
+        assert_eq!(find(&both, "bluetooth-id"), Some(1));
+        // Another computer knows it by another Bluetooth identifier.
+        assert_eq!(find(&both, "another-id"), Some(1));
+        // Its Wi-Fi is off: the same trainer over Bluetooth is better than none.
+        assert_eq!(find(&both[..2], "network:00-11"), Some(1));
+        assert_eq!(find(&both[..1], "network:00-11"), None);
+    }
+
+    #[test]
+    fn choosing_the_network_replaces_the_same_trainer_over_bluetooth() {
+        let dir = temp_dir("trainer-both-ways");
+        let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        link(&mut app, DeviceRole::Trainer, "bluetooth-id");
+        assert_eq!(app.linked_trainer(), None, "not in the scan");
+        // Nothing listens there: what counts is which one is being connected.
+        let trainer = network::NetworkTrainer::new(
+            "Fake trainer".to_owned(),
+            "00-11",
+            "127.0.0.1:9".parse().unwrap(),
+        );
+        app.discovered = vec![FoundDevice::Network(trainer)];
+        app.connect_trainer(TrainerChoice::Discovered(0)).unwrap();
+        assert_eq!(app.linked_trainer(), Some(0));
+        assert_eq!(
+            linked_id(&app, DeviceRole::Trainer).as_deref(),
+            Some("network:00-11")
+        );
+        assert_eq!(app.remembered().trainer.unwrap().id, "network:00-11");
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_strap_paired_with_the_trainer_counts_until_the_riders_own_is_connected() {
+        use orqwa_domain::units::BeatsPerMinute;
+        let dir = temp_dir("trainer-heart");
+        let mut app = App::new(dir.join("data"), dir.join("cache")).unwrap();
+        app.load_route(write_graded_route(&dir, 5.0), true);
+        run_until(&mut app, |e| matches!(e, AppEvent::RouteLoaded(_)));
+        link(&mut app, DeviceRole::Trainer, "network:00-11");
+        run_until(&mut app, |e| matches!(e, AppEvent::Connected(_)));
+        app.start_ride(Percent(50.0), DescentMode::Coast, &GhostChoice::None)
+            .unwrap();
+        let beating = |bpm| Telemetry {
+            heart_rate: Some(BeatsPerMinute(bpm)),
+            ..Telemetry::default()
+        };
+        let heart = |app: &App| app.ride.as_ref().unwrap().ride.state().telemetry.heart_rate;
+
+        app.trainer_reported(beating(120.0));
+        assert_eq!(heart(&app), Some(BeatsPerMinute(120.0)));
+
+        app.sensor_connected = Some(SystemTime::now());
+        app.ride
+            .as_mut()
+            .unwrap()
+            .ride
+            .on_telemetry(&beating(140.0));
+        app.trainer_reported(beating(121.0));
+        assert_eq!(heart(&app), Some(BeatsPerMinute(140.0)));
+
+        app.let_go(DeviceRole::HeartRate);
+        assert_eq!(heart(&app), None);
+        app.trainer_reported(beating(122.0));
+        assert_eq!(heart(&app), Some(BeatsPerMinute(122.0)));
+
+        // A dropped trainer's strap leaves no old heart rate to show and record.
+        app.let_go(DeviceRole::Trainer);
+        assert_eq!(heart(&app), None);
         app.shutdown();
     }
 
